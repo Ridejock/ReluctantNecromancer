@@ -508,16 +508,23 @@ private:
         if (raiseText_ != nullptr)
             Emerald::DrawDebugText(renderer, {28.0f, 196.0f}, raiseText_, raiseColor_, 2);
 
+        const f32 lineH_ = 20.0f;
+        const f32 margin_ = 10.0f;
+        const i32 stripLines_ = m_ShowControls ? 2 : 0;
+        const f32 stripTop_ =
+            static_cast<f32>(pixels.y) - margin_ - static_cast<f32>(stripLines_) * lineH_;
         if (state_.m_FeedbackTicks > 0) {
-            Emerald::DrawDebugText(renderer, {28.0f, static_cast<f32>(pixels.y) - 52.0f},
-                                   state_.m_Feedback, {0.95f, 0.93f, 0.82f, 1.0f}, 2);
+            const f32 feedbackY_ = stripLines_ > 0 ? stripTop_ - lineH_
+                                                  : static_cast<f32>(pixels.y) - margin_ - lineH_;
+            Emerald::DrawDebugText(renderer, {28.0f, feedbackY_}, state_.m_Feedback,
+                                   {0.95f, 0.93f, 0.82f, 1.0f}, 2);
         }
 
         if (m_ShowControls) {
-            Emerald::DrawDebugText(renderer, {16.0f, static_cast<f32>(pixels.y) - 46.0f},
+            Emerald::DrawDebugText(renderer, {16.0f, stripTop_},
                                    "WASD MOVE  LMB BOLT  RMB RAISE  E RECALL  Q ASSAULT  F RELEASE",
                                    {0.90f, 0.92f, 0.84f, 1.0f}, 2);
-            Emerald::DrawDebugText(renderer, {16.0f, static_cast<f32>(pixels.y) - 26.0f},
+            Emerald::DrawDebugText(renderer, {16.0f, stripTop_ + lineH_},
                                    "ENTER CONTINUE  R RETRY  F2 DEBUG  TAB HUD",
                                    {0.90f, 0.92f, 0.84f, 1.0f}, 2);
         }

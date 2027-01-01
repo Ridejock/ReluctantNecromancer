@@ -2209,3 +2209,192 @@ TEST(CrowdCampaignAndArcherJsonChecks)
     CHECK(error_.find("campaign.encounters[1]") != std::string::npos);
     CHECK(error_.find("unresolved unit reference") != std::string::npos);
 }
+
+TEST(CarriedIdentityBumpsNextUnitId)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    Rn::Sim sim_;
+    std::string error_;
+    const std::vector<Rn::RosterMember> roster_{{3, "undead_archer", Rn::UnitRole::Archer}};
+    CHECK(sim_.StartWithRoster(catalog_, roster_, error_));
+    const u32 spawned_ = sim_.DebugSpawn("crown_infantry", {500.0f, 360.0f});
+    CHECK(spawned_ != 0);
+    CHECK(sim_.FindUnit(spawned_)->m_Identity != 3);
+    CHECK(sim_.FindUnit(spawned_)->m_Id != 3);
+    i32 seen_ = 0;
+    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+        if (unit_.m_Identity == 3)
+            ++seen_;
+    }
+    CHECK_EQ(seen_, 1);
+}
+
+TEST(ArcherRepositionEndsAndDoesNotShootOutOfRange)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    const u32 archer_ = sim_.DebugSpawn("crown_archer", {400.0f, 360.0f});
+    sim_.DebugSetUnitPosition(archer_, {400.0f, 360.0f});
+    sim_.DebugSetPlayerPosition({440.0f, 360.0f});
+    sim_.Step({});
+    CHECK(sim_.FindUnit(archer_)->m_Repositioning);
+
+    sim_.DebugSetUnitPosition(archer_, {400.0f, 360.0f});
+    sim_.DebugSetPlayerPosition({520.0f, 360.0f});
+    sim_.Step({});
+    CHECK(!sim_.FindUnit(archer_)->m_Repositioning);
+    CHECK(sim_.FindUnit(archer_)->m_State != Rn::UnitState::Reposition);
+
+    Rn::Sim far_;
+    CHECK(far_.Start(catalog_, error_));
+    const u32 shooter_ = far_.DebugSpawn("crown_archer", {300.0f, 360.0f});
+    far_.DebugSetUnitPosition(shooter_, {300.0f, 360.0f});
+    far_.DebugSetPlayerPosition({560.0f, 360.0f});
+    const i32 hp_ = far_.Player()->m_Health;
+    for (int i_ = 0; i_ < 40; ++i_) {
+        far_.DebugSetUnitPosition(shooter_, {300.0f, 360.0f});
+        far_.DebugSetPlayerPosition({560.0f, 360.0f});
+        far_.Step({});
+    }
+    CHECK(far_.GetState().m_Projectiles.empty());
+    CHECK_EQ(far_.Player()->m_Health, hp_);
+}
+
+TEST(RecallArcherLeashAndNoChase)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Sim chase_;
+    std::string error_;
+    CHECK(chase_.Start(catalog_, error_));
+    chase_.DebugSetPlayerPosition({400.0f, 360.0f});
+    const u32 ally_ = RaiseRole(chase_, "crown_archer", {400.0f, 400.0f});
+    CHECK(ally_ != 0);
+    const u32 enemy_ = chase_.DebugSpawn("crown_infantry", {400.0f, 240.0f});
+    chase_.DebugSetPlayerPosition({400.0f, 360.0f});
+    chase_.DebugSetUnitPosition(ally_, {400.0f, 480.0f});
+    chase_.DebugSetUnitPosition(enemy_, {400.0f, 240.0f});
+    Rn::InputFrame recall_;
+    recall_.m_Recall = true;
+    chase_.Step(recall_);
+    for (int i_ = 0; i_ < 45; ++i_) {
+        chase_.DebugSetPlayerPosition({400.0f, 360.0f});
+        chase_.DebugSetUnitPosition(enemy_, {400.0f, 240.0f});
+        chase_.Step({});
+    }
+    CHECK(chase_.FindUnit(ally_)->m_Position.y > 360.0f);
+    CHECK(chase_.FindUnit(ally_)->m_Position.y < 470.0f);
+    CHECK(Rn::Distance(chase_.FindUnit(ally_)->m_Position, {400.0f, 240.0f}) >
+          Rn::Distance(chase_.FindUnit(ally_)->m_Position, chase_.Player()->m_Position));
+
+    Rn::Sim leash_;
+    CHECK(leash_.Start(catalog_, error_));
+    leash_.DebugSetPlayerPosition({300.0f, 360.0f});
+    const u32 leashed_ = RaiseRole(leash_, "crown_archer", {330.0f, 360.0f});
+    CHECK(leashed_ != 0);
+    const u32 nearEnemy_ = leash_.DebugSpawn("crown_infantry", {530.0f, 360.0f});
+    leash_.DebugSetPlayerPosition({300.0f, 360.0f});
+    leash_.DebugSetUnitPosition(leashed_, {500.0f, 360.0f});
+    leash_.DebugSetUnitPosition(nearEnemy_, {530.0f, 360.0f});
+    leash_.Step(recall_);
+    const f32 outsideX_ = leash_.FindUnit(leashed_)->m_Position.x;
+    bool shotOutside_ = false;
+    for (int i_ = 0; i_ < 40; ++i_) {
+        leash_.DebugSetPlayerPosition({300.0f, 360.0f});
+        leash_.DebugSetUnitPosition(nearEnemy_, {530.0f, 360.0f});
+        leash_.Step({});
+        if (!leash_.GetState().m_Projectiles.empty())
+            shotOutside_ = true;
+    }
+    CHECK(leash_.FindUnit(leashed_)->m_Position.x < outsideX_ - 20.0f);
+    CHECK(!shotOutside_);
+    CHECK(Rn::Distance(leash_.FindUnit(leashed_)->m_Position, leash_.Player()->m_Position) <=
+          catalog_.m_Combat.m_Orders.m_RecallLeash + 8.0f);
+}
+
+TEST(ArcherAttackStateDoesNotDealMelee)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    const u32 archer_ = sim_.DebugSpawn("crown_archer", {400.0f, 360.0f});
+    sim_.DebugSetUnitPosition(archer_, {400.0f, 360.0f});
+    sim_.DebugSetPlayerPosition({540.0f, 360.0f});
+    bool hit_ = false;
+    for (int i_ = 0; i_ < 80; ++i_) {
+        sim_.DebugSetUnitPosition(archer_, {400.0f, 360.0f});
+        sim_.DebugSetPlayerPosition({540.0f, 360.0f});
+        sim_.Step({});
+        if (sim_.Player()->m_Health < 100) {
+            hit_ = true;
+            break;
+        }
+    }
+    CHECK(hit_);
+    const i32 afterArrow_ = sim_.Player()->m_Health;
+    CHECK_EQ(afterArrow_, 92);
+    for (int i_ = 0; i_ < 8; ++i_) {
+        sim_.DebugSetUnitPosition(archer_, {400.0f, 360.0f});
+        sim_.DebugSetPlayerPosition({540.0f, 360.0f});
+        sim_.Step({});
+        CHECK_EQ(sim_.Player()->m_Health, afterArrow_);
+    }
+}
+
+TEST(AssaultArcherMovesTowardDistantPoint)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    sim_.DebugSetPlayerPosition({200.0f, 360.0f});
+    const u32 ally_ = RaiseRole(sim_, "crown_archer", {240.0f, 360.0f});
+    CHECK(ally_ != 0);
+    const u32 enemy_ = sim_.DebugSpawn("crown_infantry", {300.0f, 620.0f});
+    sim_.DebugSetUnitPosition(ally_, {300.0f, 360.0f});
+    sim_.DebugSetUnitPosition(enemy_, {300.0f, 620.0f});
+    Rn::InputFrame assault_;
+    assault_.m_Assault = true;
+    assault_.m_Aim = {470.0f, 620.0f};
+    sim_.Step(assault_);
+    const f32 startX_ = sim_.FindUnit(ally_)->m_Position.x;
+    const f32 startY_ = sim_.FindUnit(ally_)->m_Position.y;
+    for (int i_ = 0; i_ < 40; ++i_) {
+        sim_.DebugSetUnitPosition(enemy_, {300.0f, 620.0f});
+        sim_.Step({});
+    }
+    CHECK(sim_.FindUnit(ally_)->m_Position.x > startX_ + 20.0f);
+    CHECK(sim_.FindUnit(ally_)->m_Position.y > startY_ + 8.0f);
+}
+
+TEST(UnknownCrowdFieldAndMissingWindupFail)
+{
+    std::string error_;
+    std::string combat_ = kCombatJson;
+    const auto crowdPos_ = combat_.find("\"allySoftPush\": 18");
+    CHECK(crowdPos_ != std::string::npos);
+    combat_.replace(crowdPos_, std::string("\"allySoftPush\": 18").size(),
+                    "\"allySoftPush\": 18, \"extra\": 1");
+    bool ok_ = LoadTemp(kMiniUnits, combat_, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("unknown field") != std::string::npos);
+    CHECK(error_.find("crowd") != std::string::npos);
+
+    std::string units_ = kMiniUnits;
+    const auto windupPos_ = units_.find("\"windup\": 0.28,");
+    CHECK(windupPos_ != std::string::npos);
+    units_.replace(windupPos_, std::string("\"windup\": 0.28,").size(), "");
+    ok_ = LoadTemp(units_, kCombatJson, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("windup") != std::string::npos);
+}
