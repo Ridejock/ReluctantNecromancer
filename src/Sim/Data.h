@@ -17,4 +17,7 @@ namespace Rn {
                                         const std::filesystem::path& encounterPath, Catalog& catalog,
                                         std::string& error);
 
+[[nodiscard]] bool LoadEncounterFile(const std::filesystem::path& encounterPath, Catalog& catalog,
+                                     std::string& error);
+
 } // namespace Rn

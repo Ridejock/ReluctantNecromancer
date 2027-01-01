@@ -34,6 +34,7 @@ FetchContent_MakeAvailable(Emerald)
 
 # Headless simulation: no Emerald, no window, no GPU. JSON stays in Data.cpp.
 add_library(ReluctantNecromancerSim STATIC
+    src/Sim/Campaign.cpp
     src/Sim/Data.cpp
     src/Sim/Hash.cpp
     src/Sim/Sim.cpp)

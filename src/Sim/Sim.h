@@ -9,6 +9,7 @@ namespace Rn {
 
 struct Unit {
     u32 m_Id = 0;
+    u32 m_Identity = 0;
     std::string m_DefId;
     Faction m_Faction = Faction::Enemy;
     UnitRole m_Role = UnitRole::Infantry;
@@ -27,6 +28,15 @@ struct Unit {
     UnitState m_State = UnitState::Idle;
     u32 m_TargetId = 0;
     i32 m_RiseTicks = 0;
+    i32 m_WindupTicks = 0;
+    bool m_Repositioning = false;
+    f32 m_ProjectileSpeed = 0.0f;
+    f32 m_ProjectileRadius = 0.0f;
+    i32 m_WindupDuration = 0;
+    f32 m_PreferredRange = 0.0f;
+    f32 m_MinRange = 0.0f;
+    f32 m_RepositionDistance = 0.0f;
+    f32 m_Hysteresis = 0.0f;
     bool m_Alive = true;
     bool m_DebugLockTarget = false;
 };
@@ -46,6 +56,8 @@ struct Projectile {
     f32 m_Radius = 4.0f;
     i32 m_Damage = 0;
     f32 m_RemainingRange = 0.0f;
+    Faction m_Faction = Faction::Player;
+    ProjectileKind m_Kind = ProjectileKind::SoulBolt;
     bool m_Alive = true;
 };
 
@@ -77,8 +89,11 @@ struct SimState {
 class Sim {
 public:
     [[nodiscard]] bool Start(const Catalog& catalog, std::string& error);
+    [[nodiscard]] bool StartWithRoster(const Catalog& catalog, const std::vector<RosterMember>& roster,
+                                       std::string& error);
     void Reset();
     void Step(const InputFrame& input);
+    [[nodiscard]] std::vector<RosterMember> LivingBoundRoster() const;
 
     [[nodiscard]] const SimState& GetState() const { return m_State; }
     [[nodiscard]] const Catalog& GetCatalog() const { return m_Catalog; }
@@ -93,6 +108,8 @@ public:
     [[nodiscard]] i32 WaveCount() const;
     [[nodiscard]] i32 NextWaveTicks() const;
     [[nodiscard]] i32 UpcomingWaveNumber() const;
+    [[nodiscard]] i32 DisplayedWaveNumber() const;
+    [[nodiscard]] bool WavesComplete() const;
     [[nodiscard]] bool CurrentWaveSpawned() const;
 
     // Test helpers: still go through the same spawn/damage rules as play.
@@ -101,6 +118,8 @@ public:
     void DebugSetUnitPosition(u32 id, const Vec2& position);
     void DebugDamage(u32 id, i32 amount);
     void DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange);
+    void DebugSetArrow(const Vec2& position, const Vec2& velocity, f32 remainingRange, Faction faction,
+                       i32 damage);
     void DebugForceTarget(u32 unitId, u32 targetId);
 
 private:
@@ -112,15 +131,19 @@ private:
     void TryOrders(const InputFrame& input);
     void TryRelease(const InputFrame& input);
     void UpdateAi();
+    void UpdateArcher(Unit& unit);
+    void FireArrow(Unit& unit, const Unit& target);
     void MoveUnits();
     void SeparateUnits();
+    void SoftPushAlliesFromPlayer();
     void ResolveAttacks();
     void UpdateProjectiles();
     void ResolveDeaths();
     void UpdateWaves();
     void CheckEnd();
     void SpawnWave(const WaveDef& wave);
-    u32 SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction);
+    u32 SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction, u32 identity = 0);
+    void SpawnCarriedArmy(const std::vector<RosterMember>& roster);
     void KillUnit(Unit& unit);
     void RecountSlots();
     [[nodiscard]] Unit* FindUnitMut(u32 id);

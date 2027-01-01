@@ -1,0 +1,41 @@
+{
+  "id": "m2_shieldbearer_test",
+  "arena": {
+    "width": 1280,
+    "height": 720
+  },
+  "player": {
+    "unit": "necromancer",
+    "x": 260,
+    "y": 360
+  },
+  "bindingSlots": 7,
+  "waves": [
+    {
+      "delay": 1.0,
+      "spawns": [
+        { "unit": "crown_infantry", "x": 820, "y": 360 }
+      ]
+    },
+    {
+      "delay": 2.0,
+      "requireRaise": true,
+      "raiseTimeout": 12,
+      "spawns": [
+        { "unit": "crown_infantry", "x": 100, "y": 200 },
+        { "unit": "crown_shieldbearer", "x": 1140, "y": 360 },
+        { "unit": "crown_archer", "x": 1180, "y": 180 },
+        { "unit": "crown_infantry", "x": 100, "y": 520 }
+      ]
+    },
+    {
+      "delay": 2.4,
+      "spawns": [
+        { "unit": "crown_shieldbearer", "x": 1160, "y": 280 },
+        { "unit": "crown_infantry", "x": 1180, "y": 440 },
+        { "unit": "crown_archer", "x": 1200, "y": 140 },
+        { "unit": "crown_infantry", "x": 90, "y": 360 }
+      ]
+    }
+  ]
+}

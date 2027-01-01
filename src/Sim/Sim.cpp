@@ -36,6 +36,12 @@ f32 SweepCircle(const Vec2& start, const Vec2& delta, f32 radius, const Vec2& ce
 
 bool Sim::Start(const Catalog& catalog, std::string& error)
 {
+    return StartWithRoster(catalog, {}, error);
+}
+
+bool Sim::StartWithRoster(const Catalog& catalog, const std::vector<RosterMember>& roster,
+                          std::string& error)
+{
     m_Catalog = catalog;
     const UnitDef* playerDef_ = m_Catalog.FindUnit(m_Catalog.m_Encounter.m_PlayerUnit);
     if (playerDef_ == nullptr) {
@@ -44,6 +50,8 @@ bool Sim::Start(const Catalog& catalog, std::string& error)
         return false;
     }
     Reset();
+    SpawnCarriedArmy(roster);
+    m_Start = m_State;
     m_Started = true;
     return true;
 }
@@ -53,6 +61,7 @@ void Sim::Reset()
     m_State = {};
     m_State.m_BindingMax = m_Catalog.m_Encounter.m_BindingSlots;
     m_State.m_Order = OrderKind::Recall;
+    m_State.m_HasAssaultPoint = false;
     const UnitDef* playerDef_ = m_Catalog.FindUnit(m_Catalog.m_Encounter.m_PlayerUnit);
     if (playerDef_ != nullptr) {
         m_State.m_PlayerId =
@@ -62,6 +71,17 @@ void Sim::Reset()
         m_State.m_WaveWait = m_Catalog.m_Encounter.m_Waves.front().m_DelayTicks;
     SetFeedback("WASD MOVE  LMB SOUL BOLT  RMB RAISE");
     m_Start = m_State;
+}
+
+std::vector<RosterMember> Sim::LivingBoundRoster() const
+{
+    std::vector<RosterMember> roster_;
+    for (const Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction != Faction::Ally)
+            continue;
+        roster_.push_back({unit_.m_Identity, unit_.m_DefId, unit_.m_Role});
+    }
+    return roster_;
 }
 
 void Sim::Step(const InputFrame& input)
@@ -215,6 +235,20 @@ i32 Sim::UpcomingWaveNumber() const
     return m_State.m_WaveIndex + 1;
 }
 
+bool Sim::WavesComplete() const
+{
+    return m_State.m_Phase == BattlePhase::Victory || m_State.m_WaveIndex >= WaveCount();
+}
+
+i32 Sim::DisplayedWaveNumber() const
+{
+    if (WavesComplete())
+        return WaveCount();
+    if (m_State.m_WaveSpawned)
+        return UpcomingWaveNumber();
+    return MaxI(1, UpcomingWaveNumber() - (m_State.m_WaveIndex > 0 ? 1 : 0));
+}
+
 bool Sim::CurrentWaveSpawned() const
 {
     return m_State.m_WaveSpawned;
@@ -269,8 +303,26 @@ void Sim::DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 rem
     bolt_.m_Radius = m_Catalog.m_Combat.m_SoulBolt.m_Radius;
     bolt_.m_Damage = m_Catalog.m_Combat.m_SoulBolt.m_Damage;
     bolt_.m_RemainingRange = remainingRange;
+    bolt_.m_Faction = Faction::Player;
+    bolt_.m_Kind = ProjectileKind::SoulBolt;
     bolt_.m_Alive = true;
     m_State.m_Projectiles.push_back(bolt_);
+}
+
+void Sim::DebugSetArrow(const Vec2& position, const Vec2& velocity, f32 remainingRange,
+                        Faction faction, i32 damage)
+{
+    Projectile arrow_;
+    arrow_.m_Id = m_State.m_NextId++;
+    arrow_.m_Position = position;
+    arrow_.m_Velocity = velocity;
+    arrow_.m_Radius = 4.0f;
+    arrow_.m_Damage = damage;
+    arrow_.m_RemainingRange = remainingRange;
+    arrow_.m_Faction = faction;
+    arrow_.m_Kind = ProjectileKind::Arrow;
+    arrow_.m_Alive = true;
+    m_State.m_Projectiles.push_back(arrow_);
 }
 
 void Sim::SetFeedback(std::string text)
@@ -332,6 +384,8 @@ void Sim::TryFire(const InputFrame& input)
     bolt_.m_Radius = m_Catalog.m_Combat.m_SoulBolt.m_Radius;
     bolt_.m_Damage = m_Catalog.m_Combat.m_SoulBolt.m_Damage;
     bolt_.m_RemainingRange = m_Catalog.m_Combat.m_SoulBolt.m_Range;
+    bolt_.m_Faction = Faction::Player;
+    bolt_.m_Kind = ProjectileKind::SoulBolt;
     bolt_.m_Alive = true;
     m_State.m_Projectiles.push_back(bolt_);
     m_State.m_SoulBoltCooldown = m_Catalog.m_Combat.m_SoulBolt.m_IntervalTicks;
@@ -485,6 +539,11 @@ void Sim::UpdateAi()
             unit_.m_TargetId = PickAllyTarget(unit_);
         }
 
+        if (unit_.m_Role == UnitRole::Archer) {
+            UpdateArcher(unit_);
+            continue;
+        }
+
         const Unit* target_ = unit_.m_TargetId != 0 ? FindUnit(unit_.m_TargetId) : nullptr;
         if (target_ != nullptr && target_->m_Alive) {
             const f32 dist_ = Distance(unit_.m_Position, target_->m_Position);
@@ -527,6 +586,159 @@ void Sim::UpdateAi()
     }
 }
 
+void Sim::UpdateArcher(Unit& unit)
+{
+    const Unit* player_ = Player();
+    const Unit* target_ = unit.m_TargetId != 0 ? FindUnit(unit.m_TargetId) : nullptr;
+    const bool ally_ = unit.m_Faction == Faction::Ally;
+    const bool recall_ = ally_ && m_State.m_Order == OrderKind::Recall;
+    const f32 leash_ = m_Catalog.m_Combat.m_Orders.m_RecallLeash;
+
+    auto regroup_ = [&]() {
+        unit.m_WindupTicks = 0;
+        unit.m_Repositioning = false;
+        if (player_ == nullptr) {
+            unit.m_State = UnitState::Idle;
+            unit.m_Velocity = {};
+            return;
+        }
+        const f32 dist_ = Distance(unit.m_Position, player_->m_Position);
+        if (dist_ > m_Catalog.m_Combat.m_Orders.m_RecallFollow) {
+            unit.m_State = UnitState::Regroup;
+            unit.m_Velocity = Normalize(player_->m_Position - unit.m_Position) * unit.m_Speed;
+        } else {
+            unit.m_State = UnitState::Idle;
+            unit.m_Velocity = {};
+        }
+    };
+
+    auto gatherAssault_ = [&]() {
+        unit.m_WindupTicks = 0;
+        unit.m_Repositioning = false;
+        if (!m_State.m_HasAssaultPoint) {
+            unit.m_State = UnitState::Idle;
+            unit.m_Velocity = {};
+            return;
+        }
+        const f32 dist_ = Distance(unit.m_Position, m_State.m_AssaultPoint);
+        if (dist_ > m_Catalog.m_Combat.m_Orders.m_AssaultHold) {
+            unit.m_State = UnitState::Seek;
+            unit.m_Velocity = Normalize(m_State.m_AssaultPoint - unit.m_Position) * unit.m_Speed;
+        } else {
+            unit.m_State = UnitState::Hold;
+            unit.m_Velocity = {};
+        }
+    };
+
+    if (recall_ && player_ != nullptr && Distance(unit.m_Position, player_->m_Position) > leash_) {
+        unit.m_TargetId = 0;
+        regroup_();
+        return;
+    }
+
+    if (target_ == nullptr || !target_->m_Alive) {
+        if (ally_ && recall_)
+            regroup_();
+        else if (ally_)
+            gatherAssault_();
+        else {
+            unit.m_State = UnitState::Idle;
+            unit.m_Velocity = {};
+            unit.m_WindupTicks = 0;
+        }
+        return;
+    }
+
+    const f32 dist_ = Distance(unit.m_Position, target_->m_Position);
+    const f32 shootRange_ = unit.m_AttackRange + target_->m_Radius;
+    const bool inShootRange_ = dist_ <= shootRange_;
+
+    if (recall_ && !inShootRange_) {
+        // Recall archers shoot from inside the leash and do not chase out of formation.
+        unit.m_TargetId = 0;
+        regroup_();
+        return;
+    }
+
+    const f32 leaveRange_ = unit.m_MinRange + unit.m_Hysteresis;
+    if (unit.m_Repositioning) {
+        if (dist_ >= leaveRange_)
+            unit.m_Repositioning = false;
+    } else if (dist_ < unit.m_MinRange) {
+        unit.m_Repositioning = true;
+    }
+
+    if (unit.m_Repositioning) {
+        unit.m_WindupTicks = 0;
+        unit.m_State = UnitState::Reposition;
+        Vec2 away_ = unit.m_Position - target_->m_Position;
+        if (LengthSquared(away_) < 0.0001f)
+            away_ = {1.0f, 0.0f};
+        Vec2 dest_ = unit.m_Position + Normalize(away_) * unit.m_RepositionDistance;
+        if (recall_ && player_ != nullptr) {
+            const Vec2 fromPlayer_ = dest_ - player_->m_Position;
+            if (Length(fromPlayer_) > leash_)
+                dest_ = player_->m_Position + Normalize(fromPlayer_) * leash_;
+        }
+        dest_ = ClampToArena(dest_, unit.m_Radius);
+        unit.m_Velocity = Normalize(dest_ - unit.m_Position) * unit.m_Speed;
+        return;
+    }
+
+    if (inShootRange_) {
+        unit.m_Velocity = {};
+        if (unit.m_AttackCooldown > 0) {
+            unit.m_State = UnitState::Attack;
+            unit.m_WindupTicks = 0;
+            return;
+        }
+        if (unit.m_WindupTicks <= 0 && unit.m_State != UnitState::Windup)
+            unit.m_WindupTicks = unit.m_WindupDuration;
+        unit.m_State = UnitState::Windup;
+        if (unit.m_WindupTicks > 0)
+            --unit.m_WindupTicks;
+        if (unit.m_WindupTicks <= 0) {
+            FireArrow(unit, *target_);
+            unit.m_AttackCooldown = unit.m_AttackIntervalTicks;
+            unit.m_State = UnitState::Attack;
+        }
+        return;
+    }
+
+    unit.m_WindupTicks = 0;
+    unit.m_State = UnitState::Seek;
+    Vec2 goal_ = target_->m_Position;
+    const Vec2 toTarget_ = target_->m_Position - unit.m_Position;
+    if (Length(toTarget_) > 0.001f)
+        goal_ = target_->m_Position - Normalize(toTarget_) * unit.m_PreferredRange;
+    if (ally_ && m_State.m_Order == OrderKind::Assault && m_State.m_HasAssaultPoint) {
+        const f32 fromPoint_ = Distance(unit.m_Position, m_State.m_AssaultPoint);
+        if (fromPoint_ > m_Catalog.m_Combat.m_Orders.m_AssaultEngage)
+            goal_ = m_State.m_AssaultPoint;
+    }
+    unit.m_Velocity = Normalize(goal_ - unit.m_Position) * unit.m_Speed;
+}
+
+void Sim::FireArrow(Unit& unit, const Unit& target)
+{
+    Vec2 dir_ = target.m_Position - unit.m_Position;
+    if (LengthSquared(dir_) < 0.0001f)
+        dir_ = {1.0f, 0.0f};
+    else
+        dir_ = Normalize(dir_);
+    Projectile arrow_;
+    arrow_.m_Id = m_State.m_NextId++;
+    arrow_.m_Position = unit.m_Position + dir_ * (unit.m_Radius + 2.0f);
+    arrow_.m_Velocity = dir_ * unit.m_ProjectileSpeed;
+    arrow_.m_Radius = unit.m_ProjectileRadius;
+    arrow_.m_Damage = unit.m_AttackDamage;
+    arrow_.m_RemainingRange = unit.m_AttackRange + 40.0f;
+    arrow_.m_Faction = unit.m_Faction;
+    arrow_.m_Kind = ProjectileKind::Arrow;
+    arrow_.m_Alive = true;
+    m_State.m_Projectiles.push_back(arrow_);
+}
+
 void Sim::MoveUnits()
 {
     for (Unit& unit_ : m_State.m_Units) {
@@ -557,11 +769,12 @@ void Sim::SeparateUnits()
                 dist_ = 1.0f;
             }
             const Vec2 push_ = delta_ * ((minDist_ - dist_) * 0.5f / dist_);
+            const f32 pass_ = m_Catalog.m_Combat.m_Crowd.m_PlayerPassPush;
             // Allies yield to the player so they never trap the necromancer.
             if (a_.m_Faction == Faction::Player) {
-                b_.m_Position += push_ * 2.0f;
+                b_.m_Position += push_ * (2.0f * pass_);
             } else if (b_.m_Faction == Faction::Player) {
-                a_.m_Position -= push_ * 2.0f;
+                a_.m_Position -= push_ * (2.0f * pass_);
             } else {
                 a_.m_Position -= push_;
                 b_.m_Position += push_;
@@ -570,12 +783,42 @@ void Sim::SeparateUnits()
             b_.m_Position = ClampToArena(b_.m_Position, b_.m_Radius);
         }
     }
+    SoftPushAlliesFromPlayer();
+}
+
+void Sim::SoftPushAlliesFromPlayer()
+{
+    Unit* player_ = FindPlayerMut();
+    if (player_ == nullptr || !player_->m_Alive)
+        return;
+    const f32 reach_ = player_->m_Radius + m_Catalog.m_Combat.m_Crowd.m_AllySoftPush;
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction != Faction::Ally)
+            continue;
+        Vec2 delta_ = unit_.m_Position - player_->m_Position;
+        f32 dist_ = Length(delta_);
+        const f32 minDist_ = player_->m_Radius + unit_.m_Radius;
+        if (dist_ >= reach_ && dist_ >= minDist_)
+            continue;
+        if (dist_ < 0.001f) {
+            delta_ = {1.0f, 0.0f};
+            dist_ = 1.0f;
+        }
+        const f32 want_ = MaxI(static_cast<i32>(minDist_ + 0.5f), static_cast<i32>(reach_));
+        if (dist_ >= static_cast<f32>(want_) && dist_ >= minDist_)
+            continue;
+        const f32 push_ = (minDist_ > dist_ ? minDist_ - dist_ : (reach_ - dist_) * 0.35f);
+        unit_.m_Position += Normalize(delta_) * push_;
+        unit_.m_Position = ClampToArena(unit_.m_Position, unit_.m_Radius);
+    }
 }
 
 void Sim::ResolveAttacks()
 {
     for (Unit& unit_ : m_State.m_Units) {
         if (!unit_.m_Alive || unit_.m_Faction == Faction::Player)
+            continue;
+        if (unit_.m_Role == UnitRole::Archer)
             continue;
         if (unit_.m_State != UnitState::Attack || unit_.m_AttackCooldown > 0)
             continue;
@@ -612,7 +855,16 @@ void Sim::UpdateProjectiles()
         Unit* hit_ = nullptr;
         f32 bestT_ = 2.0f;
         for (Unit& unit_ : m_State.m_Units) {
-            if (!unit_.m_Alive || unit_.m_Faction != Faction::Enemy)
+            if (!unit_.m_Alive)
+                continue;
+            bool eligible_ = false;
+            if (bolt_.m_Faction == Faction::Enemy)
+                eligible_ = unit_.m_Faction == Faction::Player || unit_.m_Faction == Faction::Ally;
+            else
+                eligible_ = unit_.m_Faction == Faction::Enemy;
+            if (!eligible_)
+                continue;
+            if (unit_.m_Faction == Faction::Player && m_State.m_PlayerInvuln > 0)
                 continue;
             const f32 t_ =
                 SweepCircle(bolt_.m_Position, step_, bolt_.m_Radius, unit_.m_Position, unit_.m_Radius);
@@ -626,6 +878,8 @@ void Sim::UpdateProjectiles()
         if (hit_ != nullptr) {
             bolt_.m_Position += step_ * bestT_;
             hit_->m_Health -= bolt_.m_Damage;
+            if (hit_->m_Faction == Faction::Player)
+                m_State.m_PlayerInvuln = m_Catalog.m_Combat.m_Player.m_HitInvulnTicks;
             bolt_.m_Alive = false;
             continue;
         }
@@ -698,7 +952,7 @@ void Sim::CheckEnd()
         m_State.m_WaveIndex >= static_cast<i32>(m_Catalog.m_Encounter.m_Waves.size());
     if (wavesDone_ && CountLiving(Faction::Enemy) == 0) {
         m_State.m_Phase = BattlePhase::Victory;
-        SetFeedback("VICTORY  -  F RELEASE  R RETRY");
+        SetFeedback("VICTORY  -  ENTER CONTINUE  F RELEASE  R RETRY");
     }
 }
 
@@ -711,10 +965,13 @@ void Sim::SpawnWave(const WaveDef& wave)
     }
 }
 
-u32 Sim::SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction)
+u32 Sim::SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction, u32 identity)
 {
     Unit unit_;
     unit_.m_Id = m_State.m_NextId++;
+    unit_.m_Identity = identity != 0 ? identity : unit_.m_Id;
+    if (identity >= m_State.m_NextId)
+        m_State.m_NextId = identity + 1;
     unit_.m_DefId = def.m_Id;
     unit_.m_Faction = faction;
     unit_.m_Role = def.m_Role;
@@ -728,11 +985,37 @@ u32 Sim::SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction)
     unit_.m_AttackIntervalTicks = def.m_AttackIntervalTicks;
     unit_.m_AggroRange = def.m_AggroRange;
     unit_.m_SlotCost = def.m_SlotCost;
+    unit_.m_ProjectileSpeed = def.m_ProjectileSpeed;
+    unit_.m_ProjectileRadius = def.m_ProjectileRadius;
+    unit_.m_WindupDuration = def.m_WindupTicks;
+    unit_.m_PreferredRange = def.m_PreferredRange;
+    unit_.m_MinRange = def.m_MinRange;
+    unit_.m_RepositionDistance = def.m_RepositionDistance;
+    unit_.m_Hysteresis = def.m_Hysteresis;
     unit_.m_Alive = true;
     unit_.m_State = UnitState::Idle;
     m_State.m_Units.push_back(unit_);
     RecountSlots();
     return unit_.m_Id;
+}
+
+void Sim::SpawnCarriedArmy(const std::vector<RosterMember>& roster)
+{
+    const Unit* player_ = Player();
+    if (player_ == nullptr)
+        return;
+    i32 index_ = 0;
+    for (const RosterMember& member_ : roster) {
+        const UnitDef* def_ = m_Catalog.FindUnit(member_.m_DefId);
+        if (def_ == nullptr || def_->m_Faction != Faction::Ally)
+            continue;
+        const i32 col_ = index_ % 6;
+        const i32 row_ = index_ / 6;
+        const Vec2 slot_{player_->m_Position.x + 40.0f + static_cast<f32>(col_) * 28.0f,
+                         player_->m_Position.y - 48.0f + static_cast<f32>(row_) * 28.0f};
+        SpawnUnit(*def_, slot_, Faction::Ally, member_.m_Identity);
+        ++index_;
+    }
 }
 
 void Sim::KillUnit(Unit& unit)

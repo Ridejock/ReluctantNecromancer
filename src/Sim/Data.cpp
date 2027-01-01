@@ -243,6 +243,14 @@ bool ParseRole(const std::string& text, UnitRole& role, Faction& faction, const 
         role = UnitRole::Infantry;
         return true;
     }
+    if (text == "archer") {
+        role = UnitRole::Archer;
+        return true;
+    }
+    if (text == "shieldbearer") {
+        role = UnitRole::Shieldbearer;
+        return true;
+    }
     return Fail(error, path, "unknown role '" + text + "'");
 }
 
@@ -284,7 +292,9 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
             return false;
         if (!RejectUnknown(item_,
                            {"id", "role", "faction", "health", "speed", "radius", "attackDamage",
-                            "attackRange", "attackInterval", "aggroRange", "raisesTo", "slotCost"},
+                            "attackRange", "attackInterval", "aggroRange", "raisesTo", "slotCost",
+                            "projectileSpeed", "projectileRadius", "windup", "preferredRange",
+                            "minRange", "repositionDistance", "hysteresis"},
                            itemPath_, error))
             return false;
 
@@ -328,6 +338,50 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
         }
         if (!ReadInt(item_, "slotCost", itemPath_, def_.m_SlotCost, error, false))
             return false;
+        const bool archer_ = def_.m_Role == UnitRole::Archer;
+        f32 windup_ = 0.0f;
+        if (!ReadNumber(item_, "projectileSpeed", itemPath_, def_.m_ProjectileSpeed, error, archer_))
+            return false;
+        if (!ReadNumber(item_, "projectileRadius", itemPath_, def_.m_ProjectileRadius, error, archer_))
+            return false;
+        if (!ReadNumber(item_, "windup", itemPath_, windup_, error, archer_))
+            return false;
+        if (archer_ &&
+            !ConvertInterval(windup_, def_.m_WindupTicks, false, itemPath_ + ".windup", error))
+            return false;
+        if (!ReadNumber(item_, "preferredRange", itemPath_, def_.m_PreferredRange, error, archer_))
+            return false;
+        if (!ReadNumber(item_, "minRange", itemPath_, def_.m_MinRange, error, archer_))
+            return false;
+        if (!ReadNumber(item_, "repositionDistance", itemPath_, def_.m_RepositionDistance, error,
+                        archer_))
+            return false;
+        if (!ReadNumber(item_, "hysteresis", itemPath_, def_.m_Hysteresis, error, archer_))
+            return false;
+        if (archer_) {
+            if (!RequirePositive(def_.m_ProjectileSpeed, itemPath_ + ".projectileSpeed", error))
+                return false;
+            if (!RequirePositive(def_.m_ProjectileRadius, itemPath_ + ".projectileRadius", error))
+                return false;
+            if (!RequirePositive(def_.m_PreferredRange, itemPath_ + ".preferredRange", error))
+                return false;
+            if (!RequirePositive(def_.m_MinRange, itemPath_ + ".minRange", error))
+                return false;
+            if (!RequirePositive(def_.m_RepositionDistance, itemPath_ + ".repositionDistance", error))
+                return false;
+            if (!RequirePositive(def_.m_Hysteresis, itemPath_ + ".hysteresis", error))
+                return false;
+            if (def_.m_PreferredRange > def_.m_AttackRange)
+                return Fail(error, itemPath_ + ".preferredRange",
+                            "preferredRange must not exceed attackRange");
+            if (def_.m_MinRange >= def_.m_PreferredRange)
+                return Fail(error, itemPath_ + ".minRange", "minRange must be below preferredRange");
+        } else if (item_.contains("projectileSpeed") || item_.contains("projectileRadius") ||
+                   item_.contains("windup") || item_.contains("preferredRange") ||
+                   item_.contains("minRange") || item_.contains("repositionDistance") ||
+                   item_.contains("hysteresis")) {
+            return Fail(error, itemPath_, "ranged fields are only valid on archers");
+        }
         if (def_.m_Health <= 0)
             return Fail(error, itemPath_ + ".health", "health must be positive");
         if (!RequirePositive(def_.m_Speed, itemPath_ + ".speed", error))
@@ -357,7 +411,7 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     const std::string path_ = "combat";
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "orders"}, path_, error))
+    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "orders", "crowd"}, path_, error))
         return false;
 
     if (!RequireField(root, "soulBolt", path_, error) ||
@@ -463,6 +517,25 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     if (!RequirePositive(catalog.m_Combat.m_Orders.m_AssaultHold, path_ + ".orders.assaultHold", error))
         return false;
     if (!RequirePositive(catalog.m_Combat.m_Orders.m_AssaultEngage, path_ + ".orders.assaultEngage",
+                         error))
+        return false;
+
+    if (!RequireField(root, "crowd", path_, error) ||
+        !RequireObject(root.at("crowd"), path_ + ".crowd", error))
+        return false;
+    const Json& crowd_ = root.at("crowd");
+    if (!RejectUnknown(crowd_, {"playerPassPush", "allySoftPush"}, path_ + ".crowd", error))
+        return false;
+    if (!ReadNumber(crowd_, "playerPassPush", path_ + ".crowd",
+                    catalog.m_Combat.m_Crowd.m_PlayerPassPush, error))
+        return false;
+    if (!ReadNumber(crowd_, "allySoftPush", path_ + ".crowd", catalog.m_Combat.m_Crowd.m_AllySoftPush,
+                    error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Crowd.m_PlayerPassPush, path_ + ".crowd.playerPassPush",
+                         error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Crowd.m_AllySoftPush, path_ + ".crowd.allySoftPush",
                          error))
         return false;
     return true;
@@ -575,15 +648,36 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
     return true;
 }
 
+bool ResolveEncounter(const Catalog& catalog, const EncounterDef& encounter, const std::string& path,
+                      std::string& error)
+{
+    const UnitDef* player_ = catalog.FindUnit(encounter.m_PlayerUnit);
+    if (player_ == nullptr)
+        return Fail(error, path + ".player.unit",
+                    "unresolved unit reference '" + encounter.m_PlayerUnit + "'");
+    if (player_->m_Faction != Faction::Player)
+        return Fail(error, path + ".player.unit", "player unit must have faction 'player'");
+
+    i32 waveIndex_ = 0;
+    for (const WaveDef& wave_ : encounter.m_Waves) {
+        i32 spawnIndex_ = 0;
+        for (const SpawnDef& spawn_ : wave_.m_Spawns) {
+            const UnitDef* def_ = catalog.FindUnit(spawn_.m_Unit);
+            const std::string spawnPath_ = path + ".waves[" + std::to_string(waveIndex_) +
+                                           "].spawns[" + std::to_string(spawnIndex_) + "].unit";
+            if (def_ == nullptr)
+                return Fail(error, spawnPath_, "unresolved unit reference '" + spawn_.m_Unit + "'");
+            if (def_->m_Faction != Faction::Enemy)
+                return Fail(error, spawnPath_, "wave spawns must name enemy units");
+            ++spawnIndex_;
+        }
+        ++waveIndex_;
+    }
+    return true;
+}
+
 bool ResolveReferences(const Catalog& catalog, std::string& error)
 {
-    const UnitDef* player_ = catalog.FindUnit(catalog.m_Encounter.m_PlayerUnit);
-    if (player_ == nullptr)
-        return Fail(error, "encounter.player.unit",
-                    "unresolved unit reference '" + catalog.m_Encounter.m_PlayerUnit + "'");
-    if (player_->m_Faction != Faction::Player)
-        return Fail(error, "encounter.player.unit", "player unit must have faction 'player'");
-
     for (const UnitDef& unit_ : catalog.m_Units) {
         if (unit_.m_RaisesTo.empty())
             continue;
@@ -594,24 +688,23 @@ bool ResolveReferences(const Catalog& catalog, std::string& error)
         if (raised_->m_Faction != Faction::Ally)
             return Fail(error, "units." + unit_.m_Id + ".raisesTo",
                         "raisesTo must name an ally unit");
+        if (raised_->m_Role != unit_.m_Role)
+            return Fail(error, "units." + unit_.m_Id + ".raisesTo",
+                        "raisesTo must keep the same role");
+        if (raised_->m_SlotCost != 1)
+            return Fail(error, "units." + raised_->m_Id + ".slotCost",
+                        "standard undead must occupy one slot");
     }
 
-    i32 waveIndex_ = 0;
-    for (const WaveDef& wave_ : catalog.m_Encounter.m_Waves) {
-        i32 spawnIndex_ = 0;
-        for (const SpawnDef& spawn_ : wave_.m_Spawns) {
-            const UnitDef* def_ = catalog.FindUnit(spawn_.m_Unit);
-            const std::string path_ = "encounter.waves[" + std::to_string(waveIndex_) + "].spawns[" +
-                                      std::to_string(spawnIndex_) + "].unit";
-            if (def_ == nullptr)
-                return Fail(error, path_, "unresolved unit reference '" + spawn_.m_Unit + "'");
-            if (def_->m_Faction != Faction::Enemy)
-                return Fail(error, path_, "wave spawns must name enemy units");
-            ++spawnIndex_;
+    if (!catalog.m_Encounters.empty()) {
+        for (usize i_ = 0; i_ < catalog.m_Encounters.size(); ++i_) {
+            if (!ResolveEncounter(catalog, catalog.m_Encounters[i_],
+                                  "campaign.encounters[" + std::to_string(i_) + "]", error))
+                return false;
         }
-        ++waveIndex_;
+        return true;
     }
-    return true;
+    return ResolveEncounter(catalog, catalog.m_Encounter, "encounter", error);
 }
 
 } // namespace
@@ -637,7 +730,19 @@ bool LoadCatalogFromFiles(const std::filesystem::path& unitsPath,
         return false;
     if (!LoadEncounter(encounter_, catalog, error))
         return false;
+    catalog.m_Encounters = {catalog.m_Encounter};
     return ResolveReferences(catalog, error);
+}
+
+bool LoadEncounterFile(const std::filesystem::path& encounterPath, Catalog& catalog,
+                       std::string& error)
+{
+    Json encounter_;
+    if (!ParseFile(encounterPath, encounter_, error))
+        return false;
+    if (!LoadEncounter(encounter_, catalog, error))
+        return false;
+    return ResolveEncounter(catalog, catalog.m_Encounter, "encounter", error);
 }
 
 bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::string& error)
@@ -648,19 +753,60 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
         return false;
     if (!RequireObject(root_, "catalog", error))
         return false;
-    if (!RejectUnknown(root_, {"units", "combat", "encounter"}, "catalog", error))
+    if (!RejectUnknown(root_, {"units", "combat", "campaign"}, "catalog", error))
         return false;
     std::string units_;
     std::string combat_;
-    std::string encounter_;
+    std::string campaign_;
     if (!ReadString(root_, "units", "catalog", units_, error))
         return false;
     if (!ReadString(root_, "combat", "catalog", combat_, error))
         return false;
-    if (!ReadString(root_, "encounter", "catalog", encounter_, error))
+    if (!ReadString(root_, "campaign", "catalog", campaign_, error))
         return false;
-    return LoadCatalogFromFiles(dataDir / units_, dataDir / combat_, dataDir / encounter_, catalog,
-                                error);
+
+    catalog = {};
+    Json unitsJson_;
+    Json combatJson_;
+    Json campaignJson_;
+    if (!ParseFile(dataDir / units_, unitsJson_, error))
+        return false;
+    if (!ParseFile(dataDir / combat_, combatJson_, error))
+        return false;
+    if (!ParseFile(dataDir / campaign_, campaignJson_, error))
+        return false;
+    if (!LoadUnits(unitsJson_, catalog, error))
+        return false;
+    if (!LoadCombat(combatJson_, catalog, error))
+        return false;
+
+    if (!RequireObject(campaignJson_, "campaign", error))
+        return false;
+    if (!RejectUnknown(campaignJson_, {"encounters"}, "campaign", error))
+        return false;
+    if (!RequireField(campaignJson_, "encounters", "campaign", error) ||
+        !campaignJson_.at("encounters").is_array())
+        return Fail(error, "campaign.encounters", "expected array");
+    if (campaignJson_.at("encounters").empty())
+        return Fail(error, "campaign.encounters", "campaign must list at least one encounter");
+
+    catalog.m_Encounters.clear();
+    i32 index_ = 0;
+    for (const Json& item_ : campaignJson_.at("encounters")) {
+        const std::string itemPath_ = "campaign.encounters[" + std::to_string(index_) + "]";
+        if (!item_.is_string() || item_.get<std::string>().empty())
+            return Fail(error, itemPath_, "encounter path must be a non-empty string");
+        Json encounterJson_;
+        if (!ParseFile(dataDir / item_.get<std::string>(), encounterJson_, error))
+            return false;
+        Catalog scratch_ = catalog;
+        if (!LoadEncounter(encounterJson_, scratch_, error))
+            return false;
+        catalog.m_Encounters.push_back(scratch_.m_Encounter);
+        ++index_;
+    }
+    catalog.m_Encounter = catalog.m_Encounters.front();
+    return ResolveReferences(catalog, error);
 }
 
 } // namespace Rn
