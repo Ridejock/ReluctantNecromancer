@@ -27,7 +27,9 @@ constexpr const char* kCombatJson = R"({
   "raise": {"castRange": 240, "radius": 72, "maxPerCast": 3, "cooldown": 1.5, "riseTime": 0.4},
   "player": {"hitInvuln": 0.2},
   "orders": {"recallFollow": 36, "recallLeash": 140, "assaultHold": 48, "assaultEngage": 180},
-  "crowd": {"playerPassPush": 1.35, "allySoftPush": 18}
+  "crowd": {"playerPassPush": 1.35, "allySoftPush": 18},
+  "arrows": {"rangePadding": 40},
+  "carry": {"offsetX": 40, "offsetY": -48, "spacing": 28, "columns": 6}
 })";
 
 Rn::Catalog LoadOrDie()
@@ -1257,6 +1259,8 @@ TEST(OldBindingFieldRejected)
       "player": {"hitInvuln": 0.2},
       "orders": {"recallFollow": 36, "recallLeash": 140, "assaultHold": 48, "assaultEngage": 180},
       "crowd": {"playerPassPush": 1.35, "allySoftPush": 18},
+      "arrows": {"rangePadding": 40},
+      "carry": {"offsetX": 40, "offsetY": -48, "spacing": 28, "columns": 6},
       "binding": {"startingSlots": 3}
     })";
     const bool ok_ = LoadTemp(R"({
@@ -1593,9 +1597,57 @@ TEST(CarryOverIdentityHealCapacityAndNoDuplicates)
             sawKept_ = true;
         if (unit_.m_Identity == lostIdentity_)
             sawLost_ = true;
+        CHECK(Rn::Distance(unit_.m_Position, campaign_.GetSim().Player()->m_Position) < 120.0f);
+        CHECK(unit_.m_Position.x > 40.0f);
+        CHECK(unit_.m_Position.y > 40.0f);
     }
     CHECK(sawKept_);
     CHECK(!sawLost_);
+}
+
+TEST(CarryOverPreservesArcherAndShieldbearerRoles)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    Rn::Sim& sim_ = campaign_.GetSim();
+    const u32 archer_ = RaiseRole(sim_, "crown_archer", {400.0f, 340.0f});
+    CHECK(archer_ != 0);
+    const u32 archerIdentity_ = sim_.FindUnit(archer_)->m_Identity;
+    StepN(sim_, catalog_.m_Combat.m_Raise.m_CooldownTicks + 1);
+    const u32 shield_ = RaiseRole(sim_, "crown_shieldbearer", {400.0f, 380.0f});
+    CHECK(shield_ != 0);
+    const u32 shieldIdentity_ = sim_.FindUnit(shield_)->m_Identity;
+    WinCurrent(sim_);
+    CHECK(sim_.GetState().m_Phase == Rn::BattlePhase::Victory);
+
+    Rn::InputFrame cont_;
+    cont_.m_Continue = true;
+    campaign_.Step(cont_);
+    CHECK_EQ(campaign_.EncounterIndex(), 1);
+    const Rn::Unit* player_ = campaign_.GetSim().Player();
+    CHECK(player_ != nullptr);
+    bool sawArcher_ = false;
+    bool sawShield_ = false;
+    for (const Rn::Unit& unit_ : campaign_.GetSim().GetState().m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction != Rn::Faction::Ally)
+            continue;
+        CHECK(Rn::Distance(unit_.m_Position, player_->m_Position) < 120.0f);
+        CHECK(Rn::Distance(unit_.m_Position, {0.0f, 0.0f}) > 80.0f);
+        if (unit_.m_Identity == archerIdentity_) {
+            sawArcher_ = true;
+            CHECK(unit_.m_Role == Rn::UnitRole::Archer);
+            CHECK(unit_.m_DefId == "undead_archer");
+        }
+        if (unit_.m_Identity == shieldIdentity_) {
+            sawShield_ = true;
+            CHECK(unit_.m_Role == Rn::UnitRole::Shieldbearer);
+            CHECK(unit_.m_DefId == "undead_shieldbearer");
+        }
+    }
+    CHECK(sawArcher_);
+    CHECK(sawShield_);
 }
 
 TEST(RetrySnapshotDropsFarming)
@@ -1624,6 +1676,74 @@ TEST(RetrySnapshotDropsFarming)
     CHECK_EQ(campaign_.GetSim().GetState().m_BindingUsed, startSlots_);
     CHECK_EQ(campaign_.GetSim().LivingBoundRoster().size(), entry_.size());
     CHECK_EQ(campaign_.GetSim().Hash(), startHash_);
+}
+
+TEST(RetryRestoresNonEmptyCarriedRoster)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    const u32 first_ = RaiseRole(campaign_.GetSim(), "crown_infantry", {400.0f, 340.0f});
+    CHECK(first_ != 0);
+    StepN(campaign_.GetSim(), catalog_.m_Combat.m_Raise.m_CooldownTicks + 1);
+    const u32 second_ = RaiseRole(campaign_.GetSim(), "crown_archer", {400.0f, 380.0f});
+    CHECK(second_ != 0);
+    WinCurrent(campaign_.GetSim());
+    Rn::InputFrame cont_;
+    cont_.m_Continue = true;
+    campaign_.Step(cont_);
+    CHECK_EQ(campaign_.EncounterIndex(), 1);
+    CHECK(campaign_.GetSim().CountLiving(Rn::Faction::Ally) >= 2);
+
+    struct EntryAlly {
+        u32 m_Identity = 0;
+        Rn::UnitRole m_Role = Rn::UnitRole::Infantry;
+        i32 m_Health = 0;
+        std::string m_DefId;
+    };
+    std::vector<EntryAlly> entry_;
+    for (const Rn::Unit& unit_ : campaign_.GetSim().GetState().m_Units) {
+        if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Ally)
+            entry_.push_back({unit_.m_Identity, unit_.m_Role, unit_.m_Health, unit_.m_DefId});
+    }
+    const i32 startSlots_ = campaign_.GetSim().GetState().m_BindingUsed;
+    CHECK(entry_.size() >= 2);
+
+    RaiseRole(campaign_.GetSim(), "crown_infantry", {420.0f, 360.0f});
+    u32 victim_ = 0;
+    for (const Rn::Unit& unit_ : campaign_.GetSim().GetState().m_Units) {
+        if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Ally) {
+            victim_ = unit_.m_Id;
+            break;
+        }
+    }
+    CHECK(victim_ != 0);
+    campaign_.GetSim().DebugDamage(victim_, 1000);
+    campaign_.GetSim().DebugDamage(campaign_.GetSim().Player()->m_Id, 1000);
+    CHECK(campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Defeat);
+
+    Rn::InputFrame retry_;
+    retry_.m_Retry = true;
+    campaign_.Step(retry_);
+    CHECK_EQ(campaign_.EncounterIndex(), 1);
+    CHECK(campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Playing);
+    CHECK_EQ(campaign_.GetSim().GetState().m_BindingUsed, startSlots_);
+    CHECK_EQ(campaign_.GetSim().CountLiving(Rn::Faction::Ally), static_cast<i32>(entry_.size()));
+    for (const EntryAlly& expected_ : entry_) {
+        bool found_ = false;
+        for (const Rn::Unit& unit_ : campaign_.GetSim().GetState().m_Units) {
+            if (!unit_.m_Alive || unit_.m_Faction != Rn::Faction::Ally)
+                continue;
+            if (unit_.m_Identity != expected_.m_Identity)
+                continue;
+            found_ = true;
+            CHECK(unit_.m_Role == expected_.m_Role);
+            CHECK_EQ(unit_.m_Health, expected_.m_Health);
+            CHECK(unit_.m_DefId == expected_.m_DefId);
+        }
+        CHECK(found_);
+    }
 }
 
 TEST(CampaignSequenceDeterminism)
@@ -1671,18 +1791,29 @@ TEST(EighteenAllyPerformanceSmoke)
     assault_.m_Assault = true;
     assault_.m_Aim = {900.0f, 320.0f};
     sim_.Step(assault_);
-    for (int i_ = 0; i_ < 600; ++i_) {
-        std::vector<u32> enemies_;
+    i32 startEnemyHp_ = 0;
+    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+        if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+            startEnemyHp_ += unit_.m_Health;
+    }
+    CHECK(startEnemyHp_ > 0);
+    bool fought_ = false;
+    for (int i_ = 0; i_ < 1800 && sim_.GetState().m_Phase == Rn::BattlePhase::Playing; ++i_) {
+        sim_.Step({});
+        i32 enemyHp_ = 0;
         for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
             if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
-                enemies_.push_back(unit_.m_Id);
+                enemyHp_ += unit_.m_Health;
         }
-        for (u32 id_ : enemies_)
-            sim_.DebugDamage(id_, 1000);
-        sim_.Step({});
+        if (enemyHp_ < startEnemyHp_ || sim_.CountLiving(Rn::Faction::Enemy) < 4)
+            fought_ = true;
+        if (sim_.CountLiving(Rn::Faction::Enemy) == 0 && sim_.CurrentWaveSpawned() == false &&
+            sim_.GetState().m_WaveIndex > 0)
+            break;
     }
-    CHECK_EQ(sim_.CountLiving(Rn::Faction::Ally), 18);
-    CHECK(sim_.GetState().m_Tick >= 600);
+    CHECK(fought_);
+    CHECK(sim_.CountLiving(Rn::Faction::Ally) > 0);
+    CHECK(sim_.GetState().m_Tick > 60);
 }
 
 TEST(RangedFieldsRejectedOnNonArchers)
@@ -1704,4 +1835,377 @@ TEST(RangedFieldsRejectedOnNonArchers)
                               error_);
     CHECK(!ok_);
     CHECK(error_.find("ranged fields") != std::string::npos);
+}
+
+TEST(ArcherDamageMaxRangeRepositionAndNoMelee)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Sim damage_;
+    std::string error_;
+    CHECK(damage_.Start(catalog_, error_));
+    const u32 shooter_ = damage_.DebugSpawn("crown_archer", {400.0f, 360.0f});
+    damage_.DebugSetUnitPosition(shooter_, {400.0f, 360.0f});
+    damage_.DebugSetPlayerPosition({540.0f, 360.0f});
+    const i32 hpBefore_ = damage_.Player()->m_Health;
+    bool hit_ = false;
+    for (int i_ = 0; i_ < 80; ++i_) {
+        damage_.DebugSetUnitPosition(shooter_, {400.0f, 360.0f});
+        damage_.DebugSetPlayerPosition({540.0f, 360.0f});
+        damage_.Step({});
+        if (damage_.Player()->m_Health < hpBefore_) {
+            hit_ = true;
+            break;
+        }
+    }
+    CHECK(hit_);
+    CHECK_EQ(damage_.Player()->m_Health, hpBefore_ - 8);
+
+    Rn::Sim range_ = Started();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    CHECK(range_.Start(catalog_, error_));
+    const u32 ranger_ = range_.DebugSpawn("crown_archer", {300.0f, 360.0f});
+    const f32 maxDist_ = 220.0f + range_.Player()->m_Radius;
+    range_.DebugSetUnitPosition(ranger_, {300.0f, 360.0f});
+    range_.DebugSetPlayerPosition({300.0f + maxDist_ - 1.0f, 360.0f});
+    const i32 rangeHp_ = range_.Player()->m_Health;
+    bool rangeHit_ = false;
+    f32 firedRange_ = 0.0f;
+    for (int i_ = 0; i_ < 120; ++i_) {
+        range_.DebugSetUnitPosition(ranger_, {300.0f, 360.0f});
+        range_.DebugSetPlayerPosition({300.0f + maxDist_ - 1.0f, 360.0f});
+        range_.Step({});
+        if (firedRange_ == 0.0f && !range_.GetState().m_Projectiles.empty())
+            firedRange_ = range_.GetState().m_Projectiles.front().m_RemainingRange;
+        if (range_.Player()->m_Health < rangeHp_) {
+            rangeHit_ = true;
+            break;
+        }
+    }
+    CHECK(rangeHit_);
+    CHECK(firedRange_ > 220.0f);
+    CHECK(firedRange_ <= 220.0f + catalog_.m_Combat.m_Arrows.m_RangePadding + 1.0f);
+
+    Rn::Sim kite_;
+    CHECK(kite_.Start(catalog_, error_));
+    const u32 kiter_ = kite_.DebugSpawn("crown_archer", {400.0f, 360.0f});
+    kite_.DebugSetUnitPosition(kiter_, {400.0f, 360.0f});
+    kite_.DebugSetPlayerPosition({440.0f, 360.0f});
+    kite_.Step({});
+    CHECK(kite_.FindUnit(kiter_)->m_State == Rn::UnitState::Reposition);
+    CHECK(kite_.FindUnit(kiter_)->m_Repositioning);
+    const f32 afterKiteX_ = kite_.FindUnit(kiter_)->m_Position.x;
+    CHECK(afterKiteX_ < 400.0f);
+
+    kite_.DebugSetUnitPosition(kiter_, {400.0f, 360.0f});
+    kite_.DebugSetPlayerPosition({480.0f, 360.0f});
+    kite_.Step({});
+    CHECK(kite_.FindUnit(kiter_)->m_Repositioning);
+    CHECK(kite_.FindUnit(kiter_)->m_State == Rn::UnitState::Reposition);
+
+    Rn::Sim melee_;
+    CHECK(melee_.Start(catalog_, error_));
+    const u32 close_ = melee_.DebugSpawn("crown_archer", {412.0f, 360.0f});
+    melee_.DebugSetPlayerPosition({400.0f, 360.0f});
+    melee_.DebugSetUnitPosition(close_, {412.0f, 360.0f});
+    const i32 meleeHp_ = melee_.Player()->m_Health;
+    for (int i_ = 0; i_ < 6; ++i_) {
+        melee_.DebugSetPlayerPosition({400.0f, 360.0f});
+        melee_.DebugSetUnitPosition(close_, {412.0f, 360.0f});
+        melee_.Step({});
+    }
+    CHECK_EQ(melee_.Player()->m_Health, meleeHp_);
+}
+
+TEST(RecallArcherDoesNotChaseAndRespectsLeash)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    sim_.DebugSetPlayerPosition({300.0f, 360.0f});
+    const u32 allyId_ = RaiseRole(sim_, "crown_archer", {330.0f, 360.0f});
+    CHECK(allyId_ != 0);
+    const u32 enemyId_ = sim_.DebugSpawn("crown_infantry", {560.0f, 360.0f});
+    sim_.DebugSetPlayerPosition({300.0f, 360.0f});
+    sim_.DebugSetUnitPosition(allyId_, {320.0f, 360.0f});
+    sim_.DebugSetUnitPosition(enemyId_, {560.0f, 360.0f});
+    Rn::InputFrame recall_;
+    recall_.m_Recall = true;
+    sim_.Step(recall_);
+    for (int i_ = 0; i_ < 50; ++i_) {
+        sim_.DebugSetPlayerPosition({300.0f, 360.0f});
+        sim_.DebugSetUnitPosition(enemyId_, {560.0f, 360.0f});
+        sim_.Step({});
+    }
+    CHECK(sim_.FindUnit(allyId_)->m_Position.x < 360.0f);
+    CHECK(Rn::Distance(sim_.FindUnit(allyId_)->m_Position, sim_.Player()->m_Position) <=
+          catalog_.m_Combat.m_Orders.m_RecallLeash + 4.0f);
+
+    sim_.DebugSetUnitPosition(allyId_, {520.0f, 360.0f});
+    sim_.DebugSetUnitPosition(enemyId_, {560.0f, 360.0f});
+    const f32 outsideX_ = sim_.FindUnit(allyId_)->m_Position.x;
+    for (int i_ = 0; i_ < 30; ++i_) {
+        sim_.DebugSetPlayerPosition({300.0f, 360.0f});
+        sim_.DebugSetUnitPosition(enemyId_, {560.0f, 360.0f});
+        sim_.Step({});
+    }
+    CHECK(sim_.FindUnit(allyId_)->m_Position.x < outsideX_ - 10.0f);
+}
+
+TEST(CrowdPassPushAndSoftPushMoveAllies)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::WaveDef& wave_ : catalog_.m_Encounter.m_Waves)
+        wave_.m_DelayTicks = 100000;
+    Rn::Catalog passCatalog_ = catalog_;
+    passCatalog_.m_Combat.m_Crowd.m_AllySoftPush = 0.0f;
+    Rn::Sim pass_;
+    std::string error_;
+    CHECK(pass_.Start(passCatalog_, error_));
+    pass_.DebugSetPlayerPosition({200.0f, 200.0f});
+    const u32 overlap_ = pass_.DebugSpawn("undead_infantry", {200.0f, 200.0f});
+    pass_.DebugSetUnitPosition(overlap_, {204.0f, 200.0f});
+    pass_.Step({});
+    const f32 sep_ = Rn::Distance(pass_.Player()->m_Position, pass_.FindUnit(overlap_)->m_Position);
+    CHECK(sep_ > pass_.Player()->m_Radius + pass_.FindUnit(overlap_)->m_Radius + 2.0f);
+
+    Rn::Sim soft_;
+    CHECK(soft_.Start(catalog_, error_));
+    soft_.DebugSetPlayerPosition({300.0f, 300.0f});
+    const u32 near_ = soft_.DebugSpawn("undead_infantry", {327.0f, 300.0f});
+    soft_.DebugSetUnitPosition(near_, {327.0f, 300.0f});
+    const f32 before_ = Rn::Distance(soft_.Player()->m_Position, soft_.FindUnit(near_)->m_Position);
+    CHECK(before_ > soft_.Player()->m_Radius + soft_.FindUnit(near_)->m_Radius);
+    CHECK(before_ < soft_.Player()->m_Radius + catalog_.m_Combat.m_Crowd.m_AllySoftPush);
+    soft_.Step({});
+    const f32 after_ = Rn::Distance(soft_.Player()->m_Position, soft_.FindUnit(near_)->m_Position);
+    CHECK(after_ > before_ + 0.2f);
+
+    Rn::Catalog noPass_ = catalog_;
+    noPass_.m_Combat.m_Crowd.m_PlayerPassPush = 0.0f;
+    noPass_.m_Combat.m_Crowd.m_AllySoftPush = 0.0f;
+    Rn::Sim stuck_;
+    CHECK(stuck_.Start(noPass_, error_));
+    stuck_.DebugSetPlayerPosition({200.0f, 200.0f});
+    const u32 stuckAlly_ = stuck_.DebugSpawn("undead_infantry", {204.0f, 200.0f});
+    stuck_.DebugSetUnitPosition(stuckAlly_, {204.0f, 200.0f});
+    stuck_.Step({});
+    const f32 stuckSep_ =
+        Rn::Distance(stuck_.Player()->m_Position, stuck_.FindUnit(stuckAlly_)->m_Position);
+    CHECK(stuckSep_ < stuck_.Player()->m_Radius + stuck_.FindUnit(stuckAlly_)->m_Radius + 2.0f);
+
+    Rn::Catalog noSoft_ = catalog_;
+    noSoft_.m_Combat.m_Crowd.m_AllySoftPush = 0.0f;
+    Rn::Sim unpushed_;
+    CHECK(unpushed_.Start(noSoft_, error_));
+    unpushed_.DebugSetPlayerPosition({300.0f, 300.0f});
+    const u32 loose_ = unpushed_.DebugSpawn("undead_infantry", {327.0f, 300.0f});
+    unpushed_.DebugSetUnitPosition(loose_, {327.0f, 300.0f});
+    const f32 looseBefore_ =
+        Rn::Distance(unpushed_.Player()->m_Position, unpushed_.FindUnit(loose_)->m_Position);
+    unpushed_.Step({});
+    const f32 looseAfter_ =
+        Rn::Distance(unpushed_.Player()->m_Position, unpushed_.FindUnit(loose_)->m_Position);
+    CHECK(std::fabs(looseAfter_ - looseBefore_) < 0.2f);
+}
+
+TEST(HashIncludesIdentityAndProjectileFaction)
+{
+    Rn::Sim sim_ = Started();
+    const u32 ally_ = RaiseRole(sim_, "crown_infantry", {400.0f, 360.0f});
+    CHECK(ally_ != 0);
+    const Rn::u64 before_ = sim_.Hash();
+    sim_.DebugSetUnitIdentity(ally_, sim_.FindUnit(ally_)->m_Identity + 17);
+    CHECK(sim_.Hash() != before_);
+
+    Rn::Sim arrows_ = Started();
+    arrows_.DebugSetArrow({100.0f, 100.0f}, {320.0f, 0.0f}, 200.0f, Rn::Faction::Enemy, 8);
+    const Rn::u64 enemyHash_ = arrows_.Hash();
+    arrows_.DebugSetLastProjectileFaction(Rn::Faction::Ally);
+    CHECK(arrows_.Hash() != enemyHash_);
+}
+
+TEST(CampaignCompletesAfterFinalEncounter)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    for (int i_ = 0; i_ < 3; ++i_) {
+        WinCurrent(campaign_.GetSim());
+        CHECK(campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Victory);
+        Rn::InputFrame cont_;
+        cont_.m_Continue = true;
+        campaign_.Step(cont_);
+    }
+    CHECK(campaign_.CampaignComplete());
+    CHECK_EQ(campaign_.EncounterIndex(), 2);
+    CHECK(campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Victory);
+}
+
+bool LoadTempCampaign(const std::string& units, const std::string& combat, const std::string& campaign,
+                      const std::string& encounterA, const std::string& encounterB, std::string& error)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-campaign-validate";
+    std::filesystem::create_directories(dir_ / "encounters");
+    WriteFile(dir_ / "catalog.json",
+              R"({"units":"units.json","combat":"combat.json","campaign":"campaign.json"})");
+    WriteFile(dir_ / "units.json", units);
+    WriteFile(dir_ / "combat.json", combat);
+    WriteFile(dir_ / "campaign.json", campaign);
+    WriteFile(dir_ / "encounters" / "a.json", encounterA);
+    WriteFile(dir_ / "encounters" / "b.json", encounterB);
+    Rn::Catalog catalog_;
+    return Rn::LoadCatalog(dir_, catalog_, error);
+}
+
+constexpr const char* kMiniUnits = R"({
+  "units": [
+    {"id": "necromancer", "role": "player", "faction": "player",
+     "health": 100, "speed": 120, "radius": 12, "attackDamage": 0,
+     "attackRange": 0, "attackInterval": 0, "aggroRange": 0},
+    {"id": "crown_infantry", "role": "infantry", "faction": "enemy",
+     "health": 36, "speed": 105, "radius": 12, "attackDamage": 10,
+     "attackRange": 20, "attackInterval": 0.9, "aggroRange": 420,
+     "raisesTo": "undead_infantry", "slotCost": 1},
+    {"id": "undead_infantry", "role": "infantry", "faction": "ally",
+     "health": 20, "speed": 105, "radius": 12, "attackDamage": 6,
+     "attackRange": 20, "attackInterval": 0.95, "aggroRange": 220, "slotCost": 1},
+    {"id": "crown_archer", "role": "archer", "faction": "enemy",
+     "health": 24, "speed": 95, "radius": 11, "attackDamage": 8,
+     "attackRange": 220, "attackInterval": 1.4, "aggroRange": 420,
+     "raisesTo": "undead_archer", "slotCost": 1,
+     "projectileSpeed": 320, "projectileRadius": 4, "windup": 0.28,
+     "preferredRange": 160, "minRange": 72, "repositionDistance": 56, "hysteresis": 28},
+    {"id": "undead_archer", "role": "archer", "faction": "ally",
+     "health": 14, "speed": 95, "radius": 11, "attackDamage": 4,
+     "attackRange": 200, "attackInterval": 1.4, "aggroRange": 280, "slotCost": 1,
+     "projectileSpeed": 320, "projectileRadius": 4, "windup": 0.28,
+     "preferredRange": 145, "minRange": 68, "repositionDistance": 52, "hysteresis": 28}
+  ]
+})";
+
+constexpr const char* kMiniEncounter = R"({
+  "id": "t", "arena": {"width": 200, "height": 200},
+  "player": {"unit": "necromancer", "x": 20, "y": 20},
+  "bindingSlots": 3,
+  "waves": [{"delay": 0.1, "spawns": [{"unit": "crown_infantry", "x": 40, "y": 40}]}]
+})";
+
+TEST(RoleMatchAndOneSlotRulesFail)
+{
+    std::string error_;
+    std::string mismatch_ = kMiniUnits;
+    const auto pos_ = mismatch_.find("\"raisesTo\": \"undead_archer\"");
+    CHECK(pos_ != std::string::npos);
+    mismatch_.replace(pos_, std::string("\"raisesTo\": \"undead_archer\"").size(),
+                      "\"raisesTo\": \"undead_infantry\"");
+    bool ok_ = LoadTemp(mismatch_, kCombatJson, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("same role") != std::string::npos);
+
+    std::string slots_ = kMiniUnits;
+    const auto slotPos_ = slots_.rfind("\"slotCost\": 1");
+    CHECK(slotPos_ != std::string::npos);
+    slots_.replace(slotPos_, std::string("\"slotCost\": 1").size(), "\"slotCost\": 2");
+    ok_ = LoadTemp(slots_, kCombatJson, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("one slot") != std::string::npos);
+}
+
+TEST(CrowdCampaignAndArcherJsonChecks)
+{
+    std::string error_;
+    std::string combat_ = kCombatJson;
+    auto replaceOnce_ = [](std::string text, const std::string& from, const std::string& to) {
+        const auto pos_ = text.find(from);
+        if (pos_ != std::string::npos)
+            text.replace(pos_, from.size(), to);
+        return text;
+    };
+
+    bool ok_ = LoadTemp(kMiniUnits, replaceOnce_(combat_, "\"allySoftPush\": 18", "\"allySoftPush\": 0"),
+                        kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("crowd.allySoftPush") != std::string::npos);
+
+    ok_ = LoadTemp(kMiniUnits,
+                   replaceOnce_(combat_, "\"playerPassPush\": 1.35", "\"playerPassPush\": 0"),
+                   kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("crowd.playerPassPush") != std::string::npos);
+
+    ok_ = LoadTemp(kMiniUnits, replaceOnce_(combat_, "\"rangePadding\": 40", "\"rangePadding\": 0"),
+                   kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("arrows.rangePadding") != std::string::npos);
+
+    ok_ = LoadTemp(kMiniUnits, replaceOnce_(combat_, "\"columns\": 6", "\"columns\": 0"), kMiniEncounter,
+                   error_);
+    CHECK(!ok_);
+    CHECK(error_.find("carry.columns") != std::string::npos);
+
+    ok_ = LoadTemp(kMiniUnits, replaceOnce_(combat_, "\"spacing\": 28", "\"spacing\": 0"),
+                   kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("carry.spacing") != std::string::npos);
+
+    std::string missingArcher_ = kMiniUnits;
+    missingArcher_ = replaceOnce_(missingArcher_, "\"hysteresis\": 28", "\"hysteresis\": 0");
+    ok_ = LoadTemp(missingArcher_, kCombatJson, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("hysteresis") != std::string::npos);
+
+    std::string badPreferred_ = kMiniUnits;
+    badPreferred_ = replaceOnce_(badPreferred_, "\"preferredRange\": 160", "\"preferredRange\": 400");
+    ok_ = LoadTemp(badPreferred_, kCombatJson, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("preferredRange") != std::string::npos);
+
+    std::string badMin_ = kMiniUnits;
+    badMin_ = replaceOnce_(badMin_, "\"minRange\": 72", "\"minRange\": 160");
+    ok_ = LoadTemp(badMin_, kCombatJson, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("minRange") != std::string::npos);
+
+    ok_ = LoadTempCampaign(kMiniUnits, kCombatJson, R"({"encounters":[]})", kMiniEncounter,
+                           kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("campaign.encounters") != std::string::npos);
+
+    ok_ = LoadTempCampaign(kMiniUnits, kCombatJson, R"({"encounters":["encounters/a.json"], "extra": 1})",
+                           kMiniEncounter, kMiniEncounter, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("unknown field") != std::string::npos);
+
+    const char* badSpawn_ = R"({
+      "id": "bad", "arena": {"width": 200, "height": 200},
+      "player": {"unit": "necromancer", "x": 20, "y": 20},
+      "bindingSlots": 3,
+      "waves": [{"delay": 0.1, "spawns": [{"unit": "crown_infantry", "x": 400, "y": 40}]}]
+    })";
+    ok_ = LoadTempCampaign(kMiniUnits, kCombatJson,
+                           R"({"encounters":["encounters/a.json","encounters/b.json"]})",
+                           kMiniEncounter, badSpawn_, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("campaign.encounters[1]") != std::string::npos);
+    CHECK(error_.find("outside the arena") != std::string::npos);
+
+    const char* missingRef_ = R"({
+      "id": "bad", "arena": {"width": 200, "height": 200},
+      "player": {"unit": "necromancer", "x": 20, "y": 20},
+      "bindingSlots": 3,
+      "waves": [{"delay": 0.1, "spawns": [{"unit": "missing_soldier", "x": 40, "y": 40}]}]
+    })";
+    ok_ = LoadTempCampaign(kMiniUnits, kCombatJson,
+                           R"({"encounters":["encounters/a.json","encounters/b.json"]})",
+                           kMiniEncounter, missingRef_, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("campaign.encounters[1]") != std::string::npos);
+    CHECK(error_.find("unresolved unit reference") != std::string::npos);
 }

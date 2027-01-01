@@ -25,5 +25,14 @@
   "crowd": {
     "playerPassPush": 1.35,
     "allySoftPush": 18
+  },
+  "arrows": {
+    "rangePadding": 40
+  },
+  "carry": {
+    "offsetX": 40,
+    "offsetY": -48,
+    "spacing": 28,
+    "columns": 6
   }
 }

@@ -294,6 +294,18 @@ void Sim::DebugForceTarget(u32 unitId, u32 targetId)
     }
 }
 
+void Sim::DebugSetUnitIdentity(u32 id, u32 identity)
+{
+    if (Unit* unit_ = FindUnitMut(id))
+        unit_->m_Identity = identity;
+}
+
+void Sim::DebugSetLastProjectileFaction(Faction faction)
+{
+    if (!m_State.m_Projectiles.empty())
+        m_State.m_Projectiles.back().m_Faction = faction;
+}
+
 void Sim::DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange)
 {
     Projectile bolt_;
@@ -732,7 +744,7 @@ void Sim::FireArrow(Unit& unit, const Unit& target)
     arrow_.m_Velocity = dir_ * unit.m_ProjectileSpeed;
     arrow_.m_Radius = unit.m_ProjectileRadius;
     arrow_.m_Damage = unit.m_AttackDamage;
-    arrow_.m_RemainingRange = unit.m_AttackRange + 40.0f;
+    arrow_.m_RemainingRange = unit.m_AttackRange + m_Catalog.m_Combat.m_Arrows.m_RangePadding;
     arrow_.m_Faction = unit.m_Faction;
     arrow_.m_Kind = ProjectileKind::Arrow;
     arrow_.m_Alive = true;
@@ -1006,10 +1018,13 @@ void Sim::SpawnCarriedArmy(const std::vector<RosterMember>& roster)
         const UnitDef* def_ = m_Catalog.FindUnit(member_.m_DefId);
         if (def_ == nullptr || def_->m_Faction != Faction::Ally)
             continue;
-        const i32 col_ = index_ % 6;
-        const i32 row_ = index_ / 6;
-        const Vec2 slot_{player_->m_Position.x + 40.0f + static_cast<f32>(col_) * 28.0f,
-                         player_->m_Position.y - 48.0f + static_cast<f32>(row_) * 28.0f};
+        const i32 columns_ = m_Catalog.m_Combat.m_Carry.m_Columns;
+        const i32 col_ = index_ % columns_;
+        const i32 row_ = index_ / columns_;
+        const Vec2 slot_{player_->m_Position.x + m_Catalog.m_Combat.m_Carry.m_OffsetX +
+                             static_cast<f32>(col_) * m_Catalog.m_Combat.m_Carry.m_Spacing,
+                         player_->m_Position.y + m_Catalog.m_Combat.m_Carry.m_OffsetY +
+                             static_cast<f32>(row_) * m_Catalog.m_Combat.m_Carry.m_Spacing};
         SpawnUnit(*def_, slot_, Faction::Ally, member_.m_Identity);
         ++index_;
     }

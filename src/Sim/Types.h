@@ -143,12 +143,25 @@ struct CrowdDef {
     f32 m_AllySoftPush = 18.0f;
 };
 
+struct ArrowDef {
+    f32 m_RangePadding = 40.0f;
+};
+
+struct CarryDef {
+    f32 m_OffsetX = 40.0f;
+    f32 m_OffsetY = -48.0f;
+    f32 m_Spacing = 28.0f;
+    i32 m_Columns = 6;
+};
+
 struct CombatDef {
     SoulBoltDef m_SoulBolt;
     RaiseDef m_Raise;
     PlayerCombatDef m_Player;
     OrderDef m_Orders;
     CrowdDef m_Crowd;
+    ArrowDef m_Arrows;
+    CarryDef m_Carry;
 };
 
 struct RosterMember {

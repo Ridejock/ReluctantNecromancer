@@ -411,7 +411,8 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     const std::string path_ = "combat";
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "orders", "crowd"}, path_, error))
+    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "orders", "crowd", "arrows", "carry"},
+                       path_, error))
         return false;
 
     if (!RequireField(root, "soulBolt", path_, error) ||
@@ -538,6 +539,38 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     if (!RequirePositive(catalog.m_Combat.m_Crowd.m_AllySoftPush, path_ + ".crowd.allySoftPush",
                          error))
         return false;
+
+    if (!RequireField(root, "arrows", path_, error) ||
+        !RequireObject(root.at("arrows"), path_ + ".arrows", error))
+        return false;
+    const Json& arrows_ = root.at("arrows");
+    if (!RejectUnknown(arrows_, {"rangePadding"}, path_ + ".arrows", error))
+        return false;
+    if (!ReadNumber(arrows_, "rangePadding", path_ + ".arrows",
+                    catalog.m_Combat.m_Arrows.m_RangePadding, error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Arrows.m_RangePadding, path_ + ".arrows.rangePadding",
+                         error))
+        return false;
+
+    if (!RequireField(root, "carry", path_, error) ||
+        !RequireObject(root.at("carry"), path_ + ".carry", error))
+        return false;
+    const Json& carry_ = root.at("carry");
+    if (!RejectUnknown(carry_, {"offsetX", "offsetY", "spacing", "columns"}, path_ + ".carry", error))
+        return false;
+    if (!ReadNumber(carry_, "offsetX", path_ + ".carry", catalog.m_Combat.m_Carry.m_OffsetX, error))
+        return false;
+    if (!ReadNumber(carry_, "offsetY", path_ + ".carry", catalog.m_Combat.m_Carry.m_OffsetY, error))
+        return false;
+    if (!ReadNumber(carry_, "spacing", path_ + ".carry", catalog.m_Combat.m_Carry.m_Spacing, error))
+        return false;
+    if (!ReadInt(carry_, "columns", path_ + ".carry", catalog.m_Combat.m_Carry.m_Columns, error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Carry.m_Spacing, path_ + ".carry.spacing", error))
+        return false;
+    if (catalog.m_Combat.m_Carry.m_Columns < 1)
+        return Fail(error, path_ + ".carry.columns", "columns must be at least 1");
     return true;
 }
 
@@ -547,9 +580,10 @@ bool InsideArena(const EncounterDef& encounter, const Vec2& position)
            position.y <= encounter.m_ArenaHeight;
 }
 
-bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
+bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error,
+                   const std::string& path = "encounter")
 {
-    const std::string path_ = "encounter";
+    const std::string path_ = path;
     if (!RequireObject(root, path_, error))
         return false;
     if (!RejectUnknown(root, {"id", "arena", "player", "bindingSlots", "waves"}, path_, error))
@@ -800,7 +834,7 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
         if (!ParseFile(dataDir / item_.get<std::string>(), encounterJson_, error))
             return false;
         Catalog scratch_ = catalog;
-        if (!LoadEncounter(encounterJson_, scratch_, error))
+        if (!LoadEncounter(encounterJson_, scratch_, error, itemPath_))
             return false;
         catalog.m_Encounters.push_back(scratch_.m_Encounter);
         ++index_;

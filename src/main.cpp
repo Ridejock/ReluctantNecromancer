@@ -514,10 +514,12 @@ private:
         }
 
         if (m_ShowControls) {
-            Emerald::DrawDebugText(
-                renderer, {16.0f, static_cast<f32>(pixels.y) - 28.0f},
-                "WASD MOVE  LMB BOLT  RMB RAISE  E RECALL  Q ASSAULT  F RELEASE  ENTER CONTINUE  R RETRY  F2 DEBUG  TAB HUD",
-                {0.90f, 0.92f, 0.84f, 1.0f}, 2);
+            Emerald::DrawDebugText(renderer, {16.0f, static_cast<f32>(pixels.y) - 46.0f},
+                                   "WASD MOVE  LMB BOLT  RMB RAISE  E RECALL  Q ASSAULT  F RELEASE",
+                                   {0.90f, 0.92f, 0.84f, 1.0f}, 2);
+            Emerald::DrawDebugText(renderer, {16.0f, static_cast<f32>(pixels.y) - 26.0f},
+                                   "ENTER CONTINUE  R RETRY  F2 DEBUG  TAB HUD",
+                                   {0.90f, 0.92f, 0.84f, 1.0f}, 2);
         }
 
         if (m_Paused) {

@@ -121,6 +121,8 @@ public:
     void DebugSetArrow(const Vec2& position, const Vec2& velocity, f32 remainingRange, Faction faction,
                        i32 damage);
     void DebugForceTarget(u32 unitId, u32 targetId);
+    void DebugSetUnitIdentity(u32 id, u32 identity);
+    void DebugSetLastProjectileFaction(Faction faction);
 
 private:
     void SetFeedback(std::string text);

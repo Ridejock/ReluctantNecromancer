@@ -69,7 +69,7 @@ Archer extras, all in `data/units.json`:
 | repositionDistance | 56 | 52 |
 | hysteresis | 28 | 28 |
 
-Crowd handling in `data/combat.json`: `playerPassPush` 1.35, `allySoftPush` 18.
+Crowd handling in `data/combat.json`: `playerPassPush` 1.35, `allySoftPush` 18. Arrow remaining range padding is `arrows.rangePadding` 40. Carried allies spawn on a grid from `carry.offsetX` 40, `carry.offsetY` -48, `carry.spacing` 28, `carry.columns` 6.
 
 ### Test encounters
 
@@ -93,7 +93,7 @@ A nearly empty army can still raise the opening infantry and rebuild. Later wave
 
 - **Continue is Enter**, matching the GDD's provisional binding. The brief asked to keep the scene until Continue; M1 had no Continue key.
 - **Identity** is a persistent campaign id assigned at first spawn or raise. Encounter-local unit ids restart each fight so the sim stays deterministic.
-- **Arrow remaining range** is the shooter's attack range plus 40, so a shot at max range still arrives. Speed 320 is exact.
+- **Arrow remaining range** is the shooter's attack range plus `arrows.rangePadding` (40), so a shot at max range still arrives. Speed 320 is exact.
 - **Recall archers do not chase.** If the target is outside weapon range they regroup instead of walking out to preferred range. That is stricter than melee Recall, and matches "shoot from inside the leash without chasing."
 - **No in-combat healing.** Health returns only when advancing, as the brief requires.
 - **Dead units stay in the pool** so ids remain stable, same as M1. Compacting is still deferred.
