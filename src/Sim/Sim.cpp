@@ -393,7 +393,7 @@ void Sim::TryRaise(const InputFrame& input)
         if (raisedDef_ == nullptr)
             continue;
         if (m_State.m_BindingUsed + raisedDef_->m_SlotCost > m_State.m_BindingMax)
-            break;
+            continue;
         corpse_.m_Consumed = true;
         const u32 allyId_ = SpawnUnit(*raisedDef_, corpse_.m_Position, Faction::Ally);
         if (Unit* ally_ = FindUnitMut(allyId_)) {

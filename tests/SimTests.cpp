@@ -413,8 +413,11 @@ TEST(DeterminismSameInputsSameHash)
     CHECK_EQ(a_.Hash(), b_.Hash());
     CHECK(a_.GetState().m_Phase == b_.GetState().m_Phase);
     CHECK(a_.GetState().m_HasRaised);
-    CHECK(a_.GetState().m_Order == Rn::OrderKind::Recall ||
-          a_.GetState().m_Order == Rn::OrderKind::Assault);
+    CHECK(a_.GetState().m_Phase == Rn::BattlePhase::Victory ||
+          a_.GetState().m_Phase == Rn::BattlePhase::Defeat);
+    CHECK(a_.GetState().m_Phase == b_.GetState().m_Phase);
+    CHECK(a_.GetState().m_Order == Rn::OrderKind::Recall);
+    CHECK(b_.GetState().m_Order == Rn::OrderKind::Recall);
     i32 raised_ = 0;
     for (const Rn::Corpse& corpse_ : a_.GetState().m_Corpses) {
         if (corpse_.m_Consumed)
@@ -593,36 +596,37 @@ TEST(SweptBoltHitsEarliestAndPartialRange)
     const u32 tunnelId_ = tunnel_.DebugSpawn("crown_infantry", {160.0f, 220.0f});
     const i32 tunnelHp_ = tunnel_.FindUnit(tunnelId_)->m_Health;
     tunnel_.DebugSetUnitPosition(tunnelId_, {160.0f, 220.0f});
-    tunnel_.DebugSetProjectile({120.0f, 220.0f}, {3000.0f, 0.0f}, 300.0f);
+    // One step travels 200 units: start well before the enemy and end well beyond it.
+    tunnel_.DebugSetProjectile({100.0f, 220.0f}, {12000.0f, 0.0f}, 300.0f);
     tunnel_.Step({});
     CHECK(tunnel_.FindUnit(tunnelId_)->m_Health < tunnelHp_);
+    CHECK(tunnel_.GetState().m_Projectiles.empty() ||
+          tunnel_.GetState().m_Projectiles.front().m_Position.x > 250.0f);
 
     Rn::Sim order_ = Started();
     order_.DebugSetPlayerPosition({80.0f, 80.0f});
-    const u32 farther_ = order_.DebugSpawn("crown_infantry", {210.0f, 240.0f});
+    const u32 farther_ = order_.DebugSpawn("crown_infantry", {220.0f, 240.0f});
     const u32 nearer_ = order_.DebugSpawn("crown_infantry", {160.0f, 240.0f});
     const i32 nearerHp_ = order_.FindUnit(nearer_)->m_Health;
     const i32 fartherHp_ = order_.FindUnit(farther_)->m_Health;
-    order_.DebugSetUnitPosition(farther_, {210.0f, 240.0f});
+    order_.DebugSetUnitPosition(farther_, {220.0f, 240.0f});
     order_.DebugSetUnitPosition(nearer_, {160.0f, 240.0f});
-    order_.DebugSetProjectile({120.0f, 240.0f}, {3000.0f, 0.0f}, 300.0f);
+    // Both enemies lie on one 200-unit step; the farther one was spawned first.
+    order_.DebugSetProjectile({100.0f, 240.0f}, {12000.0f, 0.0f}, 300.0f);
     order_.Step({});
     CHECK(order_.FindUnit(nearer_)->m_Health < nearerHp_);
     CHECK_EQ(order_.FindUnit(farther_)->m_Health, fartherHp_);
 
     Rn::Sim partial_ = Started();
     partial_.DebugSetPlayerPosition({80.0f, 80.0f});
-    const u32 partialId_ = partial_.DebugSpawn("crown_infantry", {148.0f, 260.0f});
+    const u32 partialId_ = partial_.DebugSpawn("crown_infantry", {122.0f, 260.0f});
     const i32 partialHp_ = partial_.FindUnit(partialId_)->m_Health;
-    partial_.DebugSetUnitPosition(partialId_, {148.0f, 260.0f});
-    // Two full 7-unit steps leave the bolt short; the final partial step reaches the enemy.
-    partial_.DebugSetUnitPosition(partialId_, {132.0f, 260.0f});
-    partial_.DebugSetProjectile({100.0f, 260.0f}, {420.0f, 0.0f}, 20.0f);
-    for (int i_ = 0; i_ < 6 && partial_.FindUnit(partialId_)->m_Health == partialHp_; ++i_) {
-        partial_.DebugSetUnitPosition(partialId_, {132.0f, 260.0f});
-        partial_.Step({});
-    }
-    CHECK(partial_.FindUnit(partialId_)->m_Health < partialHp_);
+    partial_.DebugSetUnitPosition(partialId_, {122.0f, 260.0f});
+    // Remaining range 4 stops the bolt at x=104. A full 7-unit step would reach the enemy.
+    partial_.DebugSetProjectile({100.0f, 260.0f}, {420.0f, 0.0f}, 4.0f);
+    partial_.Step({});
+    CHECK_EQ(partial_.FindUnit(partialId_)->m_Health, partialHp_);
+    CHECK(partial_.GetState().m_Projectiles.empty());
 }
 
 struct BotResult {
@@ -939,26 +943,198 @@ TEST(AssaultMovesAllyTowardEmptyPoint)
     CHECK(sim_.FindUnit(allyId_)->m_Position.x > startX_ + 10.0f);
 }
 
+u32 RaiseReadyAlly(Rn::Sim& sim, const Rn::Vec2& player, const Rn::Vec2& corpse)
+{
+    sim.DebugSetPlayerPosition(player);
+    const u32 corpseEnemy_ = sim.DebugSpawn("crown_infantry", corpse);
+    sim.DebugDamage(corpseEnemy_, 100);
+    return RaiseOne(sim, corpse);
+}
+
 TEST(CustomOrderDistancesChangeBehavior)
 {
-    Rn::Catalog catalog_ = LoadOrDie();
-    catalog_.m_Combat.m_Orders.m_AssaultEngage = 40.0f;
-    Rn::Sim tight_;
     std::string error_;
-    CHECK(tight_.Start(catalog_, error_));
-    tight_.DebugSetPlayerPosition({300.0f, 360.0f});
-    const u32 corpseEnemy_ = tight_.DebugSpawn("crown_infantry", {340.0f, 360.0f});
-    tight_.DebugDamage(corpseEnemy_, 100);
-    const u32 allyId_ = RaiseOne(tight_, {340.0f, 360.0f});
-    CHECK(allyId_ != 0);
-    const u32 farEnemy_ = tight_.DebugSpawn("crown_infantry", {900.0f, 360.0f});
-    tight_.DebugSetUnitPosition(allyId_, {320.0f, 360.0f});
-    tight_.DebugSetUnitPosition(farEnemy_, {900.0f, 360.0f});
-    Rn::InputFrame assault_;
-    assault_.m_Assault = true;
-    assault_.m_Aim = {500.0f, 360.0f};
-    tight_.Step(assault_);
-    CHECK(tight_.FindUnit(allyId_)->m_TargetId != farEnemy_);
+
+    Rn::Catalog followCatalog_ = LoadOrDie();
+    followCatalog_.m_Combat.m_Orders.m_RecallFollow = 80.0f;
+    Rn::Sim follow_;
+    CHECK(follow_.Start(followCatalog_, error_));
+    const u32 followAlly_ = RaiseReadyAlly(follow_, {300.0f, 360.0f}, {340.0f, 360.0f});
+    CHECK(followAlly_ != 0);
+    follow_.DebugSetPlayerPosition({300.0f, 360.0f});
+    follow_.DebugSetUnitPosition(followAlly_, {350.0f, 360.0f});
+    const f32 followX_ = follow_.FindUnit(followAlly_)->m_Position.x;
+    follow_.Step({});
+    // 50 units is outside the default follow radius 36, but inside the custom 80.
+    CHECK(follow_.FindUnit(followAlly_)->m_Position.x == followX_);
+
+    Rn::Catalog leashCatalog_ = LoadOrDie();
+    leashCatalog_.m_Combat.m_Orders.m_RecallLeash = 60.0f;
+    Rn::Sim leash_;
+    CHECK(leash_.Start(leashCatalog_, error_));
+    const u32 leashAlly_ = RaiseReadyAlly(leash_, {300.0f, 360.0f}, {340.0f, 360.0f});
+    CHECK(leashAlly_ != 0);
+    const u32 leashEnemy_ = leash_.DebugSpawn("crown_infantry", {390.0f, 360.0f});
+    leash_.DebugSetPlayerPosition({300.0f, 360.0f});
+    leash_.DebugSetUnitPosition(leashAlly_, {320.0f, 360.0f});
+    leash_.DebugSetUnitPosition(leashEnemy_, {390.0f, 360.0f});
+    leash_.Step({});
+    // Enemy is 90 from the player: inside default leash 140, outside custom 60.
+    CHECK(leash_.FindUnit(leashAlly_)->m_TargetId != leashEnemy_);
+
+    Rn::Catalog holdCatalog_ = LoadOrDie();
+    holdCatalog_.m_Combat.m_Orders.m_AssaultHold = 100.0f;
+    Rn::Sim hold_;
+    CHECK(hold_.Start(holdCatalog_, error_));
+    const u32 holdAlly_ = RaiseReadyAlly(hold_, {300.0f, 360.0f}, {340.0f, 360.0f});
+    CHECK(holdAlly_ != 0);
+    hold_.DebugSetUnitPosition(holdAlly_, {430.0f, 360.0f});
+    Rn::InputFrame assaultHold_;
+    assaultHold_.m_Assault = true;
+    assaultHold_.m_Aim = {500.0f, 360.0f};
+    hold_.Step(assaultHold_);
+    const f32 holdX_ = hold_.FindUnit(holdAlly_)->m_Position.x;
+    hold_.Step({});
+    // 70 units from the point is outside default hold 48, but inside custom 100.
+    CHECK(hold_.FindUnit(holdAlly_)->m_Position.x == holdX_);
+
+    Rn::Catalog engageCatalog_ = LoadOrDie();
+    engageCatalog_.m_Combat.m_Orders.m_AssaultEngage = 50.0f;
+    Rn::Sim engage_;
+    CHECK(engage_.Start(engageCatalog_, error_));
+    const u32 engageAlly_ = RaiseReadyAlly(engage_, {300.0f, 360.0f}, {340.0f, 360.0f});
+    CHECK(engageAlly_ != 0);
+    const u32 engageEnemy_ = engage_.DebugSpawn("crown_infantry", {590.0f, 360.0f});
+    engage_.DebugSetUnitPosition(engageAlly_, {400.0f, 360.0f});
+    engage_.DebugSetUnitPosition(engageEnemy_, {590.0f, 360.0f});
+    Rn::InputFrame assaultEngage_;
+    assaultEngage_.m_Assault = true;
+    assaultEngage_.m_Aim = {500.0f, 360.0f};
+    engage_.Step(assaultEngage_);
+    // Enemy is 90 from the assault point: inside default engage 180, outside custom 50.
+    CHECK(engage_.FindUnit(engageAlly_)->m_TargetId != engageEnemy_);
+}
+
+TEST(WaveCountdownIsContinuous)
+{
+    Rn::Sim sim_ = Started();
+    WaitForEnemy(sim_);
+    sim_.DebugDamage(FirstEnemy(sim_), 100);
+    sim_.Step({});
+    CHECK(!sim_.CurrentWaveSpawned());
+    CHECK_EQ(sim_.UpcomingWaveNumber(), 2);
+
+    const i32 delay_ = sim_.GetCatalog().m_Encounter.m_Waves[1].m_DelayTicks;
+    const i32 timeout_ = sim_.GetCatalog().m_Encounter.m_Waves[1].m_RaiseTimeoutTicks;
+    i32 previous_ = sim_.NextWaveTicks();
+    CHECK_EQ(previous_, delay_ + timeout_);
+
+    bool crossedBoundary_ = false;
+    for (int i_ = 0; i_ < delay_ + 3; ++i_) {
+        sim_.Step({});
+        const i32 now_ = sim_.NextWaveTicks();
+        CHECK_EQ(now_, previous_ - 1);
+        if (previous_ == timeout_ + 1)
+            crossedBoundary_ = true;
+        previous_ = now_;
+    }
+    CHECK(crossedBoundary_);
+    CHECK(previous_ > timeout_ - 5);
+
+    CHECK(sim_.CountEligibleCorpses() >= 1);
+    const Rn::Vec2 corpse_ = sim_.GetState().m_Corpses.front().m_Position;
+    sim_.DebugSetPlayerPosition({corpse_.x - 20.0f, corpse_.y});
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = corpse_;
+    const i32 beforeRaise_ = sim_.NextWaveTicks();
+    sim_.Step(raise_);
+    CHECK(sim_.GetState().m_HasRaised);
+    CHECK(sim_.NextWaveTicks() < beforeRaise_);
+    CHECK(sim_.NextWaveTicks() <= delay_);
+}
+
+TEST(RaiseQueryAndCastRespectSlotCost)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    for (Rn::UnitDef& unit_ : catalog_.m_Units) {
+        if (unit_.m_Id == "undead_infantry")
+            unit_.m_SlotCost = 2;
+    }
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    const u32 first_ = sim_.DebugSpawn("crown_infantry", {420.0f, 360.0f});
+    sim_.DebugDamage(first_, 100);
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = {420.0f, 360.0f};
+    sim_.Step(raise_);
+    CHECK_EQ(sim_.GetState().m_BindingUsed, 2);
+
+    StepN(sim_, sim_.GetCatalog().m_Combat.m_Raise.m_CooldownTicks + 1);
+    const u32 second_ = sim_.DebugSpawn("crown_infantry", {430.0f, 360.0f});
+    sim_.DebugDamage(second_, 100);
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    CHECK(sim_.QueryRaise({430.0f, 360.0f}) == Rn::RaiseBlock::SlotsFull);
+    sim_.Step(raise_);
+    CHECK_EQ(sim_.GetState().m_BindingUsed, 2);
+    CHECK_EQ(sim_.CountLiving(Rn::Faction::Ally), 1);
+}
+
+TEST(MixedSlotCostRaiseAgreesWithQuery)
+{
+    Rn::Catalog catalog_ = LoadOrDie();
+    Rn::UnitDef heavy_ = *catalog_.FindUnit("undead_infantry");
+    heavy_.m_Id = "heavy_undead";
+    heavy_.m_SlotCost = 2;
+    catalog_.m_Units.push_back(heavy_);
+    for (Rn::UnitDef& unit_ : catalog_.m_Units) {
+        if (unit_.m_Id == "crown_infantry")
+            unit_.m_RaisesTo = "heavy_undead";
+    }
+    // A second living type that still raises into the cheap undead.
+    Rn::UnitDef cheapEnemy_ = *catalog_.FindUnit("crown_infantry");
+    cheapEnemy_.m_Id = "cheap_infantry";
+    cheapEnemy_.m_RaisesTo = "undead_infantry";
+    catalog_.m_Units.push_back(cheapEnemy_);
+
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    // Occupy two slots with one heavy ally, leaving one free slot.
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    const u32 heavyEnemy_ = sim_.DebugSpawn("crown_infantry", {420.0f, 360.0f});
+    sim_.DebugDamage(heavyEnemy_, 100);
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = {420.0f, 360.0f};
+    sim_.Step(raise_);
+    CHECK_EQ(sim_.GetState().m_BindingUsed, 2);
+
+    StepN(sim_, catalog_.m_Combat.m_Raise.m_CooldownTicks + 1);
+    const u32 closeHeavy_ = sim_.DebugSpawn("crown_infantry", {410.0f, 360.0f});
+    const u32 farCheap_ = sim_.DebugSpawn("cheap_infantry", {450.0f, 360.0f});
+    sim_.DebugDamage(closeHeavy_, 100);
+    sim_.DebugDamage(farCheap_, 100);
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    CHECK(sim_.QueryRaise({420.0f, 360.0f}) == Rn::RaiseBlock::None);
+
+    raise_.m_Aim = {420.0f, 360.0f};
+    sim_.Step(raise_);
+    CHECK_EQ(sim_.GetState().m_BindingUsed, 3);
+    CHECK_EQ(sim_.CountLiving(Rn::Faction::Ally), 2);
+    bool cheapConsumed_ = false;
+    bool heavyConsumed_ = false;
+    for (const Rn::Corpse& corpse_ : sim_.GetState().m_Corpses) {
+        if (corpse_.m_SourceUnit == "cheap_infantry")
+            cheapConsumed_ = corpse_.m_Consumed;
+        if (corpse_.m_SourceUnit == "crown_infantry" && corpse_.m_Position.x == 410.0f)
+            heavyConsumed_ = corpse_.m_Consumed;
+    }
+    CHECK(cheapConsumed_);
+    CHECK(!heavyConsumed_);
 }
 
 TEST(IntegerOverflowRejected)
