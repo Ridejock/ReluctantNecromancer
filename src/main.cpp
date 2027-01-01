@@ -1,14 +1,16 @@
-// The Reluctant Necromancer — M2 core loop.
-// Esc pauses. F4 quits. See README.md for controls.
+// The Reluctant Necromancer — M2 core loop with a presentation effects pass.
+// Esc pauses. F4 quits. See README.md and docs/effects.md for controls.
 
+#include "Fx/Effects.h"
+#include "Fx/EffectsData.h"
 #include "Sim/Campaign.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include <Emerald/Emerald.h>
@@ -17,6 +19,11 @@ namespace {
 
 constexpr u32 kWindowWidth = 1280;
 constexpr u32 kWindowHeight = 720;
+
+enum class CaptureStage : Rn::u8 { None, Raise, Battle, Release };
+
+CaptureStage g_Stage = CaptureStage::None;
+std::string g_ShotPath;
 
 Emerald::Vec2 ToEmerald(const Rn::Vec2& v)
 {
@@ -28,15 +35,17 @@ Rn::Vec2 FromEmerald(const Emerald::Vec2& v)
     return {v.x, v.y};
 }
 
-struct Flash {
-    u32 m_Id = 0;
-    i32 m_Ticks = 0;
-};
+Emerald::Vec4 ToColor(const Rn::FxColor& color, f32 alphaScale = 1.0f)
+{
+    return {color.m_R, color.m_G, color.m_B, color.m_A * alphaScale};
+}
 
-struct Puff {
-    Rn::Vec2 m_Position;
-    i32 m_Ticks = 0;
-};
+f32 MarkFade(const Rn::TimedMark& mark)
+{
+    if (mark.m_MaxLife <= 0.0f)
+        return 0.0f;
+    return Rn::Clamp(mark.m_Life / mark.m_MaxLife, 0.0f, 1.0f);
+}
 
 class Game final : public Emerald::Application {
 public:
@@ -59,11 +68,20 @@ protected:
         input_.BindAction("Debug", {Emerald::Key::F2});
         input_.BindAction("Controls", {Emerald::Key::Tab});
         input_.BindAction("Quit", {Emerald::Key::F4});
+        input_.BindAction("Screenshot", {Emerald::Key::F5});
+        input_.BindAction("Shake", {Emerald::Key::F6});
+        input_.BindAction("ReduceFx", {Emerald::Key::F7});
+        input_.BindAction("Ambient", {Emerald::Key::F8});
 
         std::string error_;
         const auto dataDir_ = Emerald::Paths::GetBasePath() / "data";
         if (!Rn::LoadCatalog(dataDir_, m_Catalog, error_)) {
             EM_ERROR("Failed to load game data: {}", error_);
+            Quit();
+            return;
+        }
+        if (!Rn::LoadEffects(dataDir_ / "effects.json", m_EffectsDef, error_)) {
+            EM_ERROR("Failed to load effects data: {}", error_);
             Quit();
             return;
         }
@@ -76,11 +94,19 @@ protected:
         const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
         m_Camera.SetViewSize({encounter_.m_ArenaWidth, encounter_.m_ArenaHeight});
         m_Camera.SetPosition({encounter_.m_ArenaWidth * 0.5f, encounter_.m_ArenaHeight * 0.5f});
+        m_Camera.GetShakeParams().MaxOffset = m_EffectsDef.m_Camera.m_ShakeMaxOffset;
+        m_Camera.GetShakeParams().MaxAngle = m_EffectsDef.m_Camera.m_ShakeMaxAngle;
+        m_Camera.GetShakeParams().Decay = m_EffectsDef.m_Camera.m_ShakeDecay;
         m_Camera.Snap();
-        SnapshotUnits();
+        m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+        m_Effects.Observe(m_Campaign.GetSim().GetState());
+        m_Stage = g_Stage;
+        m_ShotPath = g_ShotPath;
+        if (m_Stage != CaptureStage::None)
+            m_ShowControls = false;
     }
 
-    void OnFixedUpdate(f32 /*dt*/) override
+    void OnFixedUpdate(f32 dt) override
     {
         Emerald::Input& input_ = GetInput();
         if (input_.WasActionPressed("Quit"))
@@ -89,6 +115,26 @@ protected:
             m_Debug = !m_Debug;
         if (input_.WasActionPressed("Controls"))
             m_ShowControls = !m_ShowControls;
+        if (input_.WasActionPressed("Shake")) {
+            m_ShakeOn = !m_ShakeOn;
+            m_Effects.SetShakeEnabled(m_ShakeOn);
+            m_Camera.GetShakeParams().Enabled = m_ShakeOn;
+            ShowToast(m_ShakeOn ? "Shake on" : "Shake off");
+        }
+        if (input_.WasActionPressed("ReduceFx")) {
+            m_ReduceFx = !m_ReduceFx;
+            m_Effects.SetReduce(m_ReduceFx);
+            ShowToast(m_ReduceFx ? "Reduce effects on" : "Reduce effects off");
+        }
+        if (input_.WasActionPressed("Ambient")) {
+            m_AmbientOn = !m_AmbientOn;
+            m_Effects.SetAmbientEnabled(m_AmbientOn);
+            ShowToast(m_AmbientOn ? "Ambient on" : "Ambient off");
+        }
+        if (m_ToastTicks > 0)
+            --m_ToastTicks;
+        if (input_.WasActionPressed("Screenshot"))
+            RequestShot("effects-shot.png");
         if (input_.WasActionPressed("Pause") &&
             m_Campaign.GetSim().GetState().m_Phase == Rn::BattlePhase::Playing)
             m_Paused = !m_Paused;
@@ -101,29 +147,33 @@ protected:
         const Rn::Vec2 aim_ = FromEmerald(m_Camera.ScreenToWorld(mouse_));
 
         Rn::InputFrame frame_;
-        frame_.m_MoveX = input_.GetAxis("MoveX");
-        frame_.m_MoveY = input_.GetAxis("MoveY");
-        frame_.m_Aim = aim_;
-        frame_.m_Fire = input_.IsActionDown("Fire");
-        frame_.m_Raise = input_.WasActionPressed("Raise");
-        frame_.m_Assault = input_.WasActionPressed("Assault");
-        frame_.m_Recall = input_.WasActionPressed("Recall");
-        frame_.m_Release = input_.WasActionPressed("Release");
-        frame_.m_Retry = input_.WasActionPressed("Retry");
-        frame_.m_Continue = input_.WasActionPressed("Continue");
+        if (m_Stage != CaptureStage::None) {
+            frame_ = StageInput();
+        } else {
+            frame_.m_MoveX = input_.GetAxis("MoveX");
+            frame_.m_MoveY = input_.GetAxis("MoveY");
+            frame_.m_Aim = aim_;
+            frame_.m_Fire = input_.IsActionDown("Fire");
+            frame_.m_Raise = input_.WasActionPressed("Raise");
+            frame_.m_Assault = input_.WasActionPressed("Assault");
+            frame_.m_Recall = input_.WasActionPressed("Recall");
+            frame_.m_Release = input_.WasActionPressed("Release");
+            frame_.m_Retry = input_.WasActionPressed("Retry");
+            frame_.m_Continue = input_.WasActionPressed("Continue");
+        }
         const i32 encounterBefore_ = m_Campaign.EncounterIndex();
         const Rn::BattlePhase phaseBefore_ = m_Campaign.GetSim().GetState().m_Phase;
         m_Campaign.Step(frame_);
         if (m_Campaign.EncounterIndex() != encounterBefore_ ||
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
-            m_Flashes.clear();
-            m_Puffs.clear();
-            SnapshotUnits();
-        } else {
-            NoteCombatFeedback();
+            const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
+            m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
         }
-        m_Aim = aim_;
-        TickEffects();
+        m_Effects.Observe(m_Campaign.GetSim().GetState());
+        m_Effects.Tick();
+        ApplyCameraFeel(dt);
+        m_Aim = m_Stage != CaptureStage::None ? frame_.m_Aim : aim_;
+        MaybeStageShot();
     }
 
     void OnRender2D(Emerald::Renderer2D& renderer) override
@@ -141,54 +191,131 @@ protected:
     }
 
 private:
-    void SnapshotUnits()
+    void RequestShot(const std::string& path)
     {
-        m_LastHealth.clear();
-        m_LastAlive.clear();
-        for (const Rn::Unit& unit_ : m_Campaign.GetSim().GetState().m_Units) {
-            m_LastHealth[unit_.m_Id] = unit_.m_Health;
-            m_LastAlive[unit_.m_Id] = unit_.m_Alive;
-        }
+        GetRenderer().RequestScreenshot(path);
     }
 
-    void NoteCombatFeedback()
+    void ShowToast(const char* text)
     {
-        for (const Rn::Unit& unit_ : m_Campaign.GetSim().GetState().m_Units) {
-            const auto healthIt_ = m_LastHealth.find(unit_.m_Id);
-            const auto aliveIt_ = m_LastAlive.find(unit_.m_Id);
-            if (healthIt_ != m_LastHealth.end() && unit_.m_Health < healthIt_->second)
-                m_Flashes.push_back({unit_.m_Id, 8});
-            if (aliveIt_ != m_LastAlive.end() && aliveIt_->second && !unit_.m_Alive)
-                m_Puffs.push_back({unit_.m_Position, 14});
-        }
-        SnapshotUnits();
+        m_Toast = text;
+        const f32 duration_ = m_Effects.Def().m_Hud.m_ToastDuration;
+        m_ToastTicks = duration_ > 0.0f ? Rn::SecondsToTicks(duration_) : 1;
     }
 
-    void TickEffects()
+    Rn::InputFrame StageInput()
     {
-        for (Flash& flash_ : m_Flashes) {
-            if (flash_.m_Ticks > 0)
-                --flash_.m_Ticks;
+        Rn::Sim& sim_ = m_Campaign.GetSim();
+        Rn::InputFrame frame_;
+        const Rn::Unit* player_ = sim_.Player();
+        if (player_ != nullptr)
+            frame_.m_Aim = player_->m_Position + Rn::Vec2{80.0f, 0.0f};
+
+        if (m_Stage == CaptureStage::Raise) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+                const u32 enemy_ = sim_.DebugSpawn("crown_infantry", {448.0f, 360.0f});
+                sim_.DebugDamage(enemy_, 100);
+            }
+            if (!sim_.GetState().m_Corpses.empty() && !m_StageRaised) {
+                const Rn::Vec2 corpse_ = sim_.GetState().m_Corpses.front().m_Position;
+                sim_.DebugSetPlayerPosition({corpse_.x - 28.0f, corpse_.y});
+                frame_.m_Raise = true;
+                frame_.m_Aim = corpse_;
+                m_StageRaised = true;
+                m_StageShotAt = m_StageTick + 8;
+            }
+        } else if (m_Stage == CaptureStage::Battle) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({360.0f, 360.0f});
+                for (int i_ = 0; i_ < 18; ++i_) {
+                    sim_.DebugSpawn("undead_infantry",
+                                    {400.0f + static_cast<f32>(i_ % 6) * 22.0f,
+                                     300.0f + static_cast<f32>(i_ / 6) * 22.0f});
+                }
+                for (int i_ = 0; i_ < 12; ++i_) {
+                    sim_.DebugSpawn(i_ % 3 == 0 ? "crown_archer" : "crown_infantry",
+                                    {820.0f + static_cast<f32>(i_ % 4) * 26.0f,
+                                     220.0f + static_cast<f32>(i_ / 4) * 30.0f});
+                }
+                frame_.m_Assault = true;
+                frame_.m_Aim = {860.0f, 340.0f};
+                m_StageShotAt = 90;
+            }
+            frame_.m_Fire = (m_StageTick % 10) == 0;
+            frame_.m_Aim = {860.0f, 340.0f};
+        } else if (m_Stage == CaptureStage::Release) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+                const u32 enemy_ = sim_.DebugSpawn("crown_infantry", {450.0f, 360.0f});
+                sim_.DebugDamage(enemy_, 100);
+            }
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                    sim_.DebugDamage(unit_.m_Id, 100);
+            }
+            if (!sim_.GetState().m_Corpses.empty() && sim_.CountLiving(Rn::Faction::Ally) == 0 &&
+                !m_StageRaised) {
+                const Rn::Vec2 corpse_ = sim_.GetState().m_Corpses.front().m_Position;
+                sim_.DebugSetPlayerPosition({corpse_.x - 28.0f, corpse_.y});
+                frame_.m_Raise = true;
+                frame_.m_Aim = corpse_;
+                m_StageRaised = true;
+            }
+            if (m_StageRaised && sim_.GetState().m_Phase == Rn::BattlePhase::Victory &&
+                sim_.CountLiving(Rn::Faction::Ally) > 0 && !m_StageReleased) {
+                bool rising_ = false;
+                for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                    if (unit_.m_Alive && unit_.m_State == Rn::UnitState::Rising)
+                        rising_ = true;
+                }
+                if (!rising_) {
+                    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                        if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Ally) {
+                            frame_.m_Release = true;
+                            frame_.m_Aim = unit_.m_Position;
+                            m_StageReleased = true;
+                            m_StageShotAt = m_StageTick + 6;
+                            m_StageWaitBanner = true;
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        m_Flashes.erase(std::remove_if(m_Flashes.begin(), m_Flashes.end(),
-                                       [](const Flash& flash) { return flash.m_Ticks <= 0; }),
-                        m_Flashes.end());
-        for (Puff& puff_ : m_Puffs) {
-            if (puff_.m_Ticks > 0)
-                --puff_.m_Ticks;
-        }
-        m_Puffs.erase(std::remove_if(m_Puffs.begin(), m_Puffs.end(),
-                                     [](const Puff& puff) { return puff.m_Ticks <= 0; }),
-                      m_Puffs.end());
+        ++m_StageTick;
+        return frame_;
     }
 
-    [[nodiscard]] bool IsFlashing(u32 id) const
+    void MaybeStageShot()
     {
-        for (const Flash& flash_ : m_Flashes) {
-            if (flash_.m_Id == id && flash_.m_Ticks > 0)
-                return true;
+        if (m_Stage == CaptureStage::None || m_StageShotAt < 0 || m_StageShotDone)
+            return;
+        if (m_StageTick < m_StageShotAt)
+            return;
+        if (m_StageWaitBanner && m_Effects.Hud().m_BannerFade < 1.0f)
+            return;
+        const std::string path_ = m_ShotPath.empty() ? "effects-stage.png" : m_ShotPath;
+        RequestShot(path_);
+        m_StageShotDone = true;
+        m_QuitAfterShot = 3;
+    }
+
+    void ApplyCameraFeel(f32 dt)
+    {
+        const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
+        const Rn::HudJuice& hud_ = m_Effects.Hud();
+        m_Camera.SetPosition({encounter_.m_ArenaWidth * 0.5f + hud_.m_CameraKickX,
+                              encounter_.m_ArenaHeight * 0.5f + hud_.m_CameraKickY});
+        if (m_ShakeOn && !m_ReduceFx && hud_.m_Trauma > m_LastTrauma)
+            m_Camera.AddTrauma(hud_.m_Trauma);
+        m_LastTrauma = hud_.m_Trauma;
+        m_Camera.Update(dt);
+        if (m_QuitAfterShot > 0) {
+            --m_QuitAfterShot;
+            if (m_QuitAfterShot == 0)
+                Quit();
         }
-        return false;
     }
 
     void DrawWorld(Emerald::Renderer2D& renderer)
@@ -201,6 +328,7 @@ private:
 
         renderer.FillRect({0.0f, 0.0f}, {w_, h_}, {0.16f, 0.14f, 0.12f, 1.0f});
         renderer.DrawRect({8.0f, 8.0f}, {w_ - 16.0f, h_ - 16.0f}, {0.32f, 0.28f, 0.22f, 1.0f});
+        DrawAmbient(renderer, w_, h_);
 
         const Rn::Unit* player_ = sim_.Player();
         if (player_ != nullptr) {
@@ -223,6 +351,8 @@ private:
                               {0.95f, 0.55f, 0.20f, 1.0f});
         }
 
+        DrawGroundEffects(renderer);
+
         for (const Rn::Corpse& corpse_ : state_.m_Corpses) {
             if (corpse_.m_Consumed)
                 continue;
@@ -232,6 +362,8 @@ private:
             const bool hover_ = Rn::Distance(corpse_.m_Position, m_Aim) <= 28.0f;
             DrawCorpse(renderer, corpse_, inRaise_ || hover_, catalog_);
         }
+
+        DrawTrails(renderer);
 
         for (const Rn::Projectile& bolt_ : state_.m_Projectiles) {
             if (bolt_.m_Kind == Rn::ProjectileKind::Arrow) {
@@ -249,22 +381,128 @@ private:
             }
         }
 
-        for (const Puff& puff_ : m_Puffs) {
-            if (puff_.m_Ticks <= 0)
-                continue;
-            const f32 t_ = static_cast<f32>(puff_.m_Ticks) / 14.0f;
-            renderer.DrawCircle(ToEmerald(puff_.m_Position), 10.0f + (1.0f - t_) * 22.0f,
-                                {0.75f, 0.75f, 0.70f, t_}, 16);
-        }
-
         for (const Rn::Unit& unit_ : state_.m_Units) {
             if (!unit_.m_Alive)
                 continue;
             DrawUnit(renderer, unit_);
         }
 
+        DrawAirEffects(renderer);
+
         if (m_Debug)
             DrawDebugWorld(renderer);
+    }
+
+    void DrawAmbient(Emerald::Renderer2D& renderer, f32 w, f32 h)
+    {
+        if (!m_Effects.Enabled() || !m_Effects.AmbientEnabled())
+            return;
+        const Rn::AmbientFxDef& ambient_ = m_Effects.Def().m_Ambient;
+        for (const Rn::FogPuff& puff_ : m_Effects.Fog()) {
+            Emerald::Vec4 fog_ = ToColor(ambient_.m_FogColor, ambient_.m_FogAlpha);
+            renderer.DrawCircle(ToEmerald(puff_.m_Position), puff_.m_Radius, fog_, 20);
+            renderer.DrawCircle(ToEmerald(puff_.m_Position), puff_.m_Radius * 0.62f,
+                                ToColor(ambient_.m_FogColor, ambient_.m_FogAlpha * 0.7f), 16);
+        }
+        (void)w;
+        (void)h;
+    }
+
+    void DrawGroundEffects(Emerald::Renderer2D& renderer)
+    {
+        if (!m_Effects.Enabled())
+            return;
+        renderer.SetBlendMode(Emerald::BlendMode::Additive);
+        const f32 runeScale_ = m_Effects.RuneScale();
+        for (const Rn::TimedMark& rune_ : m_Effects.Runes()) {
+            const f32 fade_ = MarkFade(rune_) * runeScale_;
+            const Emerald::Vec2 p_ = ToEmerald(rune_.m_Position);
+            for (int t_ = 0; t_ < 5; ++t_) {
+                renderer.DrawCircle(p_, rune_.m_Radius - static_cast<f32>(t_),
+                                    ToColor(rune_.m_Color, fade_), 32);
+                renderer.DrawCircle(p_, rune_.m_Radius * 0.62f - static_cast<f32>(t_) * 0.6f,
+                                    ToColor(rune_.m_Color, fade_ * 0.85f), 24);
+            }
+            for (int i_ = 0; i_ < 8; ++i_) {
+                const f32 a_ = rune_.m_Angle + static_cast<f32>(i_) * 0.7853982f;
+                const Emerald::Vec2 d_{std::cos(a_), std::sin(a_)};
+                renderer.DrawLine(p_ + d_ * (rune_.m_Radius * 0.28f), p_ + d_ * rune_.m_Radius,
+                                  ToColor(rune_.m_Color, fade_));
+            }
+        }
+        for (const Rn::TimedMark& ring_ : m_Effects.Rings()) {
+            const f32 fade_ = MarkFade(ring_) * runeScale_;
+            const f32 grow_ = ring_.m_Radius * (1.15f - fade_ * 0.35f);
+            renderer.DrawCircle(ToEmerald(ring_.m_Position), grow_, ToColor(ring_.m_Color, fade_), 28);
+            renderer.DrawCircle(ToEmerald(ring_.m_Position), grow_ - 1.5f, ToColor(ring_.m_Color, fade_ * 0.7f),
+                                28);
+        }
+        renderer.SetBlendMode(Emerald::BlendMode::Alpha);
+    }
+
+    void DrawTrails(Emerald::Renderer2D& renderer)
+    {
+        if (!m_Effects.Enabled())
+            return;
+        renderer.SetBlendMode(Emerald::BlendMode::Additive);
+        const auto& trails_ = m_Effects.Trails();
+        const f32 trailScale_ = m_Effects.TrailScale();
+        for (usize i_ = 1; i_ < trails_.size(); ++i_) {
+            const Rn::TrailPoint& a_ = trails_[i_ - 1];
+            const Rn::TrailPoint& b_ = trails_[i_];
+            if (a_.m_ProjectileId != b_.m_ProjectileId)
+                continue;
+            const f32 fade_ = (a_.m_MaxLife > 0.0f ? Rn::Clamp(a_.m_Life / a_.m_MaxLife, 0.0f, 1.0f) : 0.0f) *
+                              trailScale_;
+            const Emerald::Vec2 pa_ = ToEmerald(a_.m_Position);
+            const Emerald::Vec2 pb_ = ToEmerald(b_.m_Position);
+            const f32 width_ = std::max(1.0f, a_.m_Width);
+            renderer.DrawLine(pa_, pb_, ToColor(a_.m_Color, fade_));
+            const i32 extra_ = static_cast<i32>(width_ * 0.5f);
+            for (i32 t_ = 1; t_ <= extra_; ++t_) {
+                const f32 o_ = static_cast<f32>(t_);
+                renderer.DrawLine(pa_ + Emerald::Vec2{0.0f, o_}, pb_ + Emerald::Vec2{0.0f, o_},
+                                  ToColor(a_.m_Color, fade_ * 0.7f));
+                renderer.DrawLine(pa_ + Emerald::Vec2{0.0f, -o_}, pb_ + Emerald::Vec2{0.0f, -o_},
+                                  ToColor(a_.m_Color, fade_ * 0.7f));
+            }
+        }
+        renderer.SetBlendMode(Emerald::BlendMode::Alpha);
+    }
+
+    void DrawAirEffects(Emerald::Renderer2D& renderer)
+    {
+        if (!m_Effects.Enabled())
+            return;
+        renderer.SetBlendMode(Emerald::BlendMode::Additive);
+        for (const Rn::TimedMark& cast_ : m_Effects.Casts()) {
+            const f32 fade_ = MarkFade(cast_);
+            const Emerald::Vec2 from_ = ToEmerald(cast_.m_From);
+            const Emerald::Vec2 to_ = ToEmerald(cast_.m_Position);
+            renderer.DrawLine(from_, to_, ToColor(cast_.m_Color, fade_));
+            renderer.DrawLine(from_ + Emerald::Vec2{0.0f, 1.5f}, to_ + Emerald::Vec2{0.0f, 1.5f},
+                              ToColor(cast_.m_Color, fade_ * 0.75f));
+            renderer.DrawLine(from_ + Emerald::Vec2{0.0f, -1.5f}, to_ + Emerald::Vec2{0.0f, -1.5f},
+                              ToColor(cast_.m_Color, fade_ * 0.75f));
+        }
+        for (const Rn::TimedMark& glint_ : m_Effects.Glints()) {
+            const f32 fade_ = MarkFade(glint_);
+            renderer.DrawCircle(ToEmerald(glint_.m_Position), glint_.m_Radius,
+                                ToColor(glint_.m_Color, fade_), 16);
+        }
+        for (const Rn::Particle& particle_ : m_Effects.Particles()) {
+            if (!particle_.m_Alive)
+                continue;
+            const f32 fade_ =
+                particle_.m_MaxLife > 0.0f ? Rn::Clamp(particle_.m_Life / particle_.m_MaxLife, 0.0f, 1.0f)
+                                           : 0.0f;
+            const f32 size_ = particle_.m_Size;
+            const Emerald::Vec2 p_ = ToEmerald(particle_.m_Position);
+            renderer.FillRect(p_ + Emerald::Vec2{-size_ * 0.5f, -size_ * 0.5f}, {size_, size_},
+                              ToColor(particle_.m_Color, fade_));
+            renderer.DrawCircle(p_, size_ * 0.85f, ToColor(particle_.m_Color, fade_ * 0.8f), 8);
+        }
+        renderer.SetBlendMode(Emerald::BlendMode::Alpha);
     }
 
     void DrawRoleMark(Emerald::Renderer2D& renderer, const Emerald::Vec2& p, Rn::UnitRole role,
@@ -294,6 +532,13 @@ private:
                     const Rn::Catalog& catalog)
     {
         const Emerald::Vec2 p_ = ToEmerald(corpse.m_Position);
+        if (m_Effects.CorpseGlow(corpse.m_Id)) {
+            const Rn::DeathFxDef& death_ = m_Effects.Def().m_Death;
+            renderer.DrawCircle(p_, death_.m_GlowRadius, ToColor(death_.m_CorpseColor, death_.m_CorpseGlow),
+                                20);
+            renderer.DrawCircle(p_, death_.m_GlowInnerRadius,
+                                ToColor(death_.m_CorpseColor, death_.m_CorpseGlow * 0.7f), 16);
+        }
         const Emerald::Vec4 fill_ =
             highlight ? Emerald::Vec4{0.62f, 0.70f, 0.48f, 0.95f}
                       : Emerald::Vec4{0.42f, 0.40f, 0.36f, 0.95f};
@@ -334,10 +579,24 @@ private:
         }
         if (unit.m_State == Rn::UnitState::Rising)
             fill_.w = 0.55f;
-        if (IsFlashing(unit.m_Id))
-            fill_ = {1.0f, 1.0f, 0.92f, 1.0f};
+        const f32 hit_ = m_Effects.HitFlash(unit.m_Id);
+        const f32 rise_ = m_Effects.RaiseFlash(unit.m_Id);
+        if (hit_ > 0.0f) {
+            const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
+            fill_.x = fill_.x + (flash_.m_R - fill_.x) * hit_;
+            fill_.y = fill_.y + (flash_.m_G - fill_.y) * hit_;
+            fill_.z = fill_.z + (flash_.m_B - fill_.z) * hit_;
+        }
+        if (rise_ > 0.0f) {
+            fill_.x = fill_.x + (1.0f - fill_.x) * rise_;
+            fill_.y = fill_.y + (1.0f - fill_.y) * rise_;
+            fill_.z = fill_.z + (0.92f - fill_.z) * rise_;
+        }
 
         const Emerald::Vec2 p_ = ToEmerald(unit.m_Position);
+        if (rise_ > 0.0f) {
+            renderer.DrawCircle(p_, r_ + 8.0f, ToColor(m_Effects.Def().m_Raise.m_FlashColor, rise_), 18);
+        }
         if (unit.m_Faction == Rn::Faction::Player) {
             const Emerald::Vec2 robe_[5] = {
                 {p_.x, p_.y - r_ - 6.0f},
@@ -435,15 +694,41 @@ private:
         const f32 hp_ = (player_ != nullptr && player_->m_MaxHealth > 0)
                             ? static_cast<f32>(player_->m_Health) / static_cast<f32>(player_->m_MaxHealth)
                             : 0.0f;
+        const Rn::HudJuice& juice_ = m_Effects.Hud();
+        const bool jitter_ = m_ShakeOn && !m_ReduceFx;
+        const f32 shake_ =
+            jitter_ ? juice_.m_HealthShake * m_Effects.Def().m_Hud.m_HealthShake * m_Effects.HudPulseScale()
+                    : 0.0f;
+        const f32 hx_ = 28.0f + ((state_.m_Tick & 1) != 0 ? shake_ : -shake_);
+
+        if (m_Effects.Enabled() && m_Effects.AmbientEnabled()) {
+            const f32 vig_ = m_Effects.Def().m_Ambient.m_Vignette;
+            const f32 w_ = static_cast<f32>(pixels.x);
+            const f32 h_ = static_cast<f32>(pixels.y);
+            renderer.FillRect({0.0f, 0.0f}, {w_, 36.0f}, {0.02f, 0.02f, 0.02f, vig_});
+            renderer.FillRect({0.0f, h_ - 36.0f}, {w_, 36.0f}, {0.02f, 0.02f, 0.02f, vig_});
+            renderer.FillRect({0.0f, 0.0f}, {36.0f, h_}, {0.02f, 0.02f, 0.02f, vig_});
+            renderer.FillRect({w_ - 36.0f, 0.0f}, {36.0f, h_}, {0.02f, 0.02f, 0.02f, vig_});
+        }
 
         renderer.FillPanel({16.0f, 16.0f}, {340.0f, 168.0f}, {0.07f, 0.08f, 0.07f, 0.82f},
                            {0.35f, 0.40f, 0.32f, 1.0f});
         Emerald::DrawDebugText(renderer, {28.0f, 26.0f}, "HEALTH", {0.90f, 0.86f, 0.74f, 1.0f}, 2);
-        renderer.DrawMeter({28.0f, 48.0f}, {180.0f, 14.0f}, hp_, {0.82f, 0.32f, 0.28f, 1.0f});
+        Emerald::Vec4 hpColor_{0.82f, 0.32f, 0.28f, 1.0f};
+        if (juice_.m_HealthFlash > 0.0f) {
+            const f32 flash_ = juice_.m_HealthFlash * m_Effects.HudPulseScale();
+            hpColor_ = {0.82f + 0.16f * flash_, 0.32f - 0.10f * flash_, 0.28f - 0.10f * flash_, 1.0f};
+        }
+        renderer.DrawMeter({hx_, 48.0f}, {180.0f, 14.0f}, hp_, hpColor_);
 
         const std::string slots_ = "SLOTS " + std::to_string(state_.m_BindingUsed) + "/" +
                                    std::to_string(state_.m_BindingMax);
-        Emerald::DrawDebugText(renderer, {28.0f, 70.0f}, slots_, {0.70f, 0.90f, 0.74f, 1.0f}, 2);
+        Emerald::Vec4 slotColor_{0.70f, 0.90f, 0.74f, 1.0f};
+        if (juice_.m_SlotPulse > 0.0f) {
+            const f32 pulse_ = juice_.m_SlotPulse * m_Effects.HudPulseScale();
+            slotColor_ = {0.70f + 0.16f * pulse_, 0.90f + 0.10f * pulse_, 0.74f + 0.04f * pulse_, 1.0f};
+        }
+        Emerald::DrawDebugText(renderer, {28.0f, 70.0f}, slots_, slotColor_, 2);
 
         i32 infantry_ = 0;
         i32 archers_ = 0;
@@ -510,7 +795,7 @@ private:
 
         const f32 lineH_ = 20.0f;
         const f32 margin_ = 10.0f;
-        const i32 stripLines_ = m_ShowControls ? 2 : 0;
+        const i32 stripLines_ = m_ShowControls ? 3 : 0;
         const f32 stripTop_ =
             static_cast<f32>(pixels.y) - margin_ - static_cast<f32>(stripLines_) * lineH_;
         if (state_.m_FeedbackTicks > 0) {
@@ -527,54 +812,92 @@ private:
             Emerald::DrawDebugText(renderer, {16.0f, stripTop_ + lineH_},
                                    "ENTER CONTINUE  R RETRY  F2 DEBUG  TAB HUD",
                                    {0.90f, 0.92f, 0.84f, 1.0f}, 2);
+            Emerald::DrawDebugText(renderer, {16.0f, stripTop_ + lineH_ * 2.0f},
+                                   "F5 SHOT  F6 SHAKE  F7 REDUCE FX  F8 AMBIENT",
+                                   {0.90f, 0.92f, 0.84f, 1.0f}, 2);
         }
 
         if (m_Paused) {
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 40.0f, 40.0f},
                                    "PAUSED", {1.0f, 1.0f, 1.0f, 1.0f}, 3);
         }
+        const f32 banner_ = m_Effects.Enabled() ? juice_.m_BannerFade : 1.0f;
         if (state_.m_Phase == Rn::BattlePhase::Victory) {
             const char* title_ = m_Campaign.CampaignComplete() ? "CAMPAIGN COMPLETE" : "VICTORY";
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 90.0f, 48.0f}, title_,
-                                   {0.55f, 0.95f, 0.62f, 1.0f}, 3);
+                                   {0.55f, 0.95f, 0.62f, banner_}, 3);
             if (!m_Campaign.CampaignComplete()) {
                 Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 120.0f, 78.0f},
-                                       "ENTER CONTINUE   F RELEASE", {0.85f, 0.92f, 0.70f, 1.0f}, 2);
+                                       "ENTER CONTINUE   F RELEASE", {0.85f, 0.92f, 0.70f, banner_}, 2);
             }
         }
         if (state_.m_Phase == Rn::BattlePhase::Defeat) {
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 70.0f, 48.0f},
-                                   "DEFEAT", {0.95f, 0.40f, 0.32f, 1.0f}, 3);
+                                   "DEFEAT", {0.95f, 0.40f, 0.32f, banner_}, 3);
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 70.0f, 78.0f},
-                                   "R RETRY", {0.95f, 0.70f, 0.55f, 1.0f}, 2);
+                                   "R RETRY", {0.95f, 0.70f, 0.55f, banner_}, 2);
+        }
+
+        if (m_ToastTicks > 0) {
+            Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 70.0f, 108.0f},
+                                   m_Toast, {0.92f, 0.94f, 0.82f, 1.0f}, 2);
         }
 
         if (m_Debug) {
             const std::string line_ =
                 "TICK " + std::to_string(state_.m_Tick) + "  HASH " + std::to_string(sim_.Hash()) +
                 "  ENEMY " + std::to_string(sim_.CountLiving(Rn::Faction::Enemy)) + "  ALLY " +
-                std::to_string(sim_.CountLiving(Rn::Faction::Ally));
+                std::to_string(sim_.CountLiving(Rn::Faction::Ally)) + "  FX " +
+                std::to_string(m_Effects.LiveParticles()) + "/" +
+                std::to_string(m_Effects.ParticleCap());
             Emerald::DrawDebugText(renderer, {16.0f, 220.0f}, line_, {0.75f, 0.80f, 0.78f, 1.0f}, 1);
         }
     }
 
     Rn::Catalog m_Catalog;
     Rn::Campaign m_Campaign;
+    Rn::EffectsDef m_EffectsDef;
+    Rn::Effects m_Effects;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;
     bool m_Debug = false;
     bool m_ShowControls = true;
-    std::unordered_map<u32, i32> m_LastHealth;
-    std::unordered_map<u32, bool> m_LastAlive;
-    std::vector<Flash> m_Flashes;
-    std::vector<Puff> m_Puffs;
+    bool m_ShakeOn = true;
+    bool m_ReduceFx = false;
+    bool m_AmbientOn = true;
+    CaptureStage m_Stage = CaptureStage::None;
+    std::string m_ShotPath;
+    i32 m_StageTick = 0;
+    i32 m_StageShotAt = -1;
+    bool m_StageRaised = false;
+    bool m_StageReleased = false;
+    bool m_StageShotDone = false;
+    bool m_StageWaitBanner = false;
+    i32 m_QuitAfterShot = 0;
+    f32 m_LastTrauma = 0.0f;
+    std::string m_Toast;
+    i32 m_ToastTicks = 0;
 };
 
 } // namespace
 
 int main(int argc, char** argv)
 {
+    for (int i_ = 1; i_ < argc; ++i_) {
+        if (std::strcmp(argv[i_], "--stage") == 0 && i_ + 1 < argc) {
+            const char* name_ = argv[++i_];
+            if (std::strcmp(name_, "raise") == 0)
+                g_Stage = CaptureStage::Raise;
+            else if (std::strcmp(name_, "battle") == 0)
+                g_Stage = CaptureStage::Battle;
+            else if (std::strcmp(name_, "release") == 0)
+                g_Stage = CaptureStage::Release;
+        } else if (std::strcmp(argv[i_], "--shot") == 0 && i_ + 1 < argc) {
+            g_ShotPath = argv[++i_];
+        }
+    }
+
     Emerald::ApplicationSpec spec_;
     spec_.Window.Title = "The Reluctant Necromancer";
     spec_.Window.Width = kWindowWidth;
@@ -582,6 +905,6 @@ int main(int argc, char** argv)
     spec_.ClearColor = {0.07f, 0.08f, 0.07f, 1.0f};
     spec_.FixedUpdateRate = 60.0;
     spec_.ShaderFormats = Emerald::ShaderFormatFromMask(EMERALD_SHADER_FORMATS);
-    spec_.Args = {argv, static_cast<usize>(argc)};
+    spec_.Args = {argv, static_cast<Rn::usize>(argc)};
     return Game{spec_}.Run();
 }

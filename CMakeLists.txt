@@ -42,8 +42,18 @@ target_include_directories(ReluctantNecromancerSim PUBLIC ${CMAKE_CURRENT_SOURCE
 target_link_libraries(ReluctantNecromancerSim PRIVATE nlohmann_json::nlohmann_json)
 emerald_set_warnings(ReluctantNecromancerSim)
 
+# Presentation effects: observes sim snapshots, never writes sim state. JSON stays in EffectsData.cpp.
+add_library(ReluctantNecromancerFx STATIC
+    src/Fx/Effects.cpp
+    src/Fx/EffectsData.cpp)
+target_include_directories(ReluctantNecromancerFx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ReluctantNecromancerFx PUBLIC ReluctantNecromancerSim)
+target_link_libraries(ReluctantNecromancerFx PRIVATE nlohmann_json::nlohmann_json)
+emerald_set_warnings(ReluctantNecromancerFx)
+
 add_executable(ReluctantNecromancer src/main.cpp)
-target_link_libraries(ReluctantNecromancer PRIVATE Emerald::Emerald ReluctantNecromancerSim)
+target_link_libraries(ReluctantNecromancer PRIVATE Emerald::Emerald ReluctantNecromancerSim
+                      ReluctantNecromancerFx)
 emerald_add_shaders(ReluctantNecromancer)
 emerald_set_warnings(ReluctantNecromancer)
 
@@ -59,8 +69,9 @@ enable_testing()
 
 add_executable(ReluctantNecromancerTests
     tests/TestMain.cpp
-    tests/SimTests.cpp)
-target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim)
+    tests/SimTests.cpp
+    tests/EffectsTests.cpp)
+target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim ReluctantNecromancerFx)
 target_compile_definitions(ReluctantNecromancerTests PRIVATE
     RN_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 emerald_set_warnings(ReluctantNecromancerTests)

@@ -19,6 +19,10 @@ This build completes the M2 brief: three roles for both factions, mixed-army ord
 | F2 | Debug overlay |
 | Tab | Toggle controls strip |
 | F4 | Quit |
+| F5 | Screenshot |
+| F6 | Toggle screen shake |
+| F7 | Reduce effects |
+| F8 | Toggle ambient effects |
 
 ## How to reach each encounter
 
