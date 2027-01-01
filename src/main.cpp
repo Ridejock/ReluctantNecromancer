@@ -452,7 +452,7 @@ protected:
         m_Effects.SetReduce(m_ReduceFx);
         if (m_Stage != CaptureStage::None || g_HideHud)
             m_ShowControls = false;
-        if (m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort ||
+        if (g_HideHud || m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort ||
             m_Stage == CaptureStage::Markers)
             m_HideHud = true;
     }
@@ -1612,13 +1612,13 @@ private:
                 }
             }
         } else if (m_Stage == CaptureStage::Sort) {
+            if (m_StageTick == 0)
+                m_StageUnit = sim_.DebugSpawn("crown_infantry", {208.0f, 110.0f});
             for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
-                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy && unit_.m_Id != m_StageUnit)
                     sim_.DebugDamage(unit_.m_Id, 100);
             }
             sim_.DebugSetPlayerPosition({48.0f, 680.0f});
-            if (m_StageTick == 0)
-                m_StageUnit = sim_.DebugSpawn("crown_infantry", {208.0f, 110.0f});
             const Rn::TerrainProp* target_ = FindSortProp();
             if (target_ != nullptr && m_StageUnit != 0) {
                 const i32 phaseTick_ = m_StageTick % 70;
@@ -1755,20 +1755,18 @@ private:
             const bool inRange_ =
                 Rn::Distance(player_->m_Position, m_Aim) <= catalog_.m_Combat.m_Raise.m_CastRange;
             const Emerald::Vec4 ring_ =
-                inRange_ ? Emerald::Vec4{0.45f, 0.85f, 0.55f, 0.85f}
-                         : Emerald::Vec4{0.55f, 0.35f, 0.30f, 0.55f};
+                Paint(inRange_ ? Emerald::Vec4{0.45f, 0.85f, 0.55f, 0.85f}
+                               : Emerald::Vec4{0.55f, 0.35f, 0.30f, 0.55f});
             renderer.DrawCircle(ToEmerald(m_Aim), catalog_.m_Combat.m_Raise.m_Radius, ring_, 28);
         }
 
         if (!hideMarks_ && state_.m_HasAssaultPoint) {
-            renderer.DrawCircle(ToEmerald(state_.m_AssaultPoint), 18.0f, {0.95f, 0.55f, 0.20f, 1.0f},
-                                20);
+            const Emerald::Vec4 assault_ = Paint({0.95f, 0.55f, 0.20f, 1.0f});
+            renderer.DrawCircle(ToEmerald(state_.m_AssaultPoint), 18.0f, assault_, 20);
             renderer.DrawLine(ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{-10.0f, 0.0f},
-                              ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{10.0f, 0.0f},
-                              {0.95f, 0.55f, 0.20f, 1.0f});
+                              ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{10.0f, 0.0f}, assault_);
             renderer.DrawLine(ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{0.0f, -10.0f},
-                              ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{0.0f, 10.0f},
-                              {0.95f, 0.55f, 0.20f, 1.0f});
+                              ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{0.0f, 10.0f}, assault_);
         }
 
         DrawGroundEffects(renderer);
@@ -1936,14 +1934,14 @@ private:
                 const Emerald::Vec2 dir_ = Emerald::Vec2{bolt_.m_Velocity.x, bolt_.m_Velocity.y};
                 const f32 len_ = std::sqrt(dir_.x * dir_.x + dir_.y * dir_.y);
                 const Emerald::Vec2 n_ = len_ > 0.0f ? dir_ * (1.0f / len_) : Emerald::Vec2{1.0f, 0.0f};
-                const Emerald::Vec4 color_ = bolt_.m_Faction == Rn::Faction::Enemy
-                                                 ? Emerald::Vec4{0.95f, 0.78f, 0.32f, 1.0f}
-                                                 : Emerald::Vec4{0.55f, 0.95f, 0.78f, 1.0f};
+                const Emerald::Vec4 color_ = Paint(bolt_.m_Faction == Rn::Faction::Enemy
+                                                       ? Emerald::Vec4{0.95f, 0.78f, 0.32f, 1.0f}
+                                                       : Emerald::Vec4{0.55f, 0.95f, 0.78f, 1.0f});
                 renderer.DrawLine(p_ - n_ * 8.0f, p_ + n_ * 8.0f, color_);
             } else {
                 const Rn::Vec2 drawn_ = m_Effects.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
                 renderer.FillRect(ToEmerald(drawn_) + Emerald::Vec2{-5.0f, -5.0f}, {10.0f, 10.0f},
-                                  {0.55f, 0.95f, 0.70f, 1.0f});
+                                  Paint({0.55f, 0.95f, 0.70f, 1.0f}));
             }
         }
     }
@@ -2526,7 +2524,7 @@ private:
             }
         }
         renderer.DrawMeter(Emerald::Vec2{p_.x - meterW_ * 0.5f, meterY_}, {meterW_, meterH_}, hp_,
-                           fill_);
+                           Paint(fill_));
     }
 
     [[nodiscard]] f32 RiseFxScale(const Rn::Unit& unit) const
@@ -2552,7 +2550,7 @@ private:
         const Rn::UnitRingDef& ring_ = m_UnitSpriteDef.m_AllyRing;
         const f32 radius_ = unit.m_Radius * ring_.m_RadiusScale + ring_.m_RadiusPad;
         renderer.DrawCircle(ToEmerald(unit.m_Position), radius_,
-                            {ring_.m_Color.m_R, ring_.m_Color.m_G, ring_.m_Color.m_B, ring_.m_Color.m_A},
+                            Paint({ring_.m_Color.m_R, ring_.m_Color.m_G, ring_.m_Color.m_B, ring_.m_Color.m_A}),
                             18);
     }
 
@@ -2565,7 +2563,7 @@ private:
                            : 1.0f;
         const f32 radius_ = unit.m_Radius * ring_.m_RadiusScale + ring_.m_RadiusPad + t_ * ring_.m_RadiusGrow;
         renderer.DrawCircle(ToEmerald(unit.m_Position), radius_,
-                            {ring_.m_Color.m_R, ring_.m_Color.m_G, ring_.m_Color.m_B, ring_.m_Color.m_A},
+                            Paint({ring_.m_Color.m_R, ring_.m_Color.m_G, ring_.m_Color.m_B, ring_.m_Color.m_A}),
                             16);
     }
 
@@ -2630,8 +2628,8 @@ private:
             if (unit.m_DefId == "undead_infantry" && m_UnitSpriteDef.m_UndeadTint.m_Enabled) {
                 const Rn::UnitTintDef& tint_ = m_UnitSpriteDef.m_UndeadTint;
                 renderer.DrawCircle(foot_, tint_.m_Radius,
-                                    {tint_.m_Color.m_R, tint_.m_Color.m_G, tint_.m_Color.m_B,
-                                     tint_.m_Color.m_A},
+                                    Paint({tint_.m_Color.m_R, tint_.m_Color.m_G, tint_.m_Color.m_B,
+                                           tint_.m_Color.m_A}),
                                     16);
             }
             DrawAllyRing(renderer, unit);
@@ -2682,7 +2680,7 @@ private:
             if (m_Effects.Reduce())
                 alpha_ *= marker_.m_ReduceAlpha;
             renderer.DrawCircle(ToEmerald(unit.m_Position), marker_.m_Radius * scale_,
-                                {marker_.m_Color.m_R, marker_.m_Color.m_G, marker_.m_Color.m_B, alpha_},
+                                Paint({marker_.m_Color.m_R, marker_.m_Color.m_G, marker_.m_Color.m_B, alpha_}),
                                 20);
         }
         renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), options_);
