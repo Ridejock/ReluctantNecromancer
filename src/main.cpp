@@ -133,6 +133,8 @@ protected:
         m_Camera.Snap();
         m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
         m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
+        m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
+        m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
         m_Sprite.Start(m_SpriteDef);
         m_Sprite.Observe(m_Campaign.GetSim().GetState(), m_Aim);
         m_Effects.SetCasterPalm(m_Sprite.Palm());
@@ -206,6 +208,7 @@ protected:
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
             m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
             m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
+        m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
             m_Sprite.Start(m_SpriteDef);
         }
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),

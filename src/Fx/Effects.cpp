@@ -69,6 +69,12 @@ void Effects::SetBoltDrawDecay(f32 decay)
     m_BoltDrawDecay = decay;
 }
 
+void Effects::SetMuzzlePresentation(f32 offsetPx, f32 radius)
+{
+    m_MuzzleOffsetPx = offsetPx;
+    m_MuzzleRadius = radius;
+}
+
 Vec2 Effects::CasterPalmOr(const Vec2& fallback) const
 {
     return m_HasCasterPalm ? m_CasterPalm : fallback;
@@ -80,6 +86,14 @@ Vec2 Effects::ShotOrigin(const SimState& state, const Vec2& fallback) const
         return m_CasterPalm;
     const Unit* player_ = FindUnit(state, state.m_PlayerId);
     return player_ != nullptr ? player_->m_Position : fallback;
+}
+
+Vec2 Effects::MuzzleOrigin(const SimState& state, const Vec2& fallback, const Vec2& direction) const
+{
+    const Vec2 palm_ = ShotOrigin(state, fallback);
+    if (m_MuzzleOffsetPx <= 0.0f)
+        return palm_;
+    return palm_ + Normalize(direction) * m_MuzzleOffsetPx;
 }
 
 Vec2 Effects::SoulBoltDrawPosition(u32 projectileId, const Vec2& simPosition) const
@@ -268,7 +282,7 @@ void Effects::Observe(const SimState& state)
     for (const Projectile& bolt_ : state.m_Projectiles) {
         if (FindPrevProj(bolt_.m_Id) != nullptr || bolt_.m_Kind != ProjectileKind::SoulBolt)
             continue;
-        const Vec2 origin_ = ShotOrigin(state, bolt_.m_Position);
+        const Vec2 origin_ = MuzzleOrigin(state, bolt_.m_Position, bolt_.m_Velocity);
         m_BoltDrawOffset[bolt_.m_Id] = origin_ - bolt_.m_Position;
     }
 
@@ -465,12 +479,12 @@ void Effects::DetectShots(const SimState& state)
         if (FindPrevProj(bolt_.m_Id) != nullptr)
             continue;
         if (bolt_.m_Kind == ProjectileKind::SoulBolt) {
-            const Vec2 origin_ = ShotOrigin(state, bolt_.m_Position);
+            const Vec2 origin_ = MuzzleOrigin(state, bolt_.m_Position, bolt_.m_Velocity);
             TimedMark muzzle_;
             muzzle_.m_Position = origin_;
             muzzle_.m_Life = m_Def.m_SoulBolt.m_MuzzleLife;
             muzzle_.m_MaxLife = m_Def.m_SoulBolt.m_MuzzleLife;
-            muzzle_.m_Radius = m_Def.m_SoulBolt.m_MuzzleRadius;
+            muzzle_.m_Radius = m_MuzzleRadius > 0.0f ? m_MuzzleRadius : m_Def.m_SoulBolt.m_MuzzleRadius;
             muzzle_.m_Color = m_Def.m_SoulBolt.m_Color;
             m_Rings.push_back(muzzle_);
             SpawnBurst(origin_, Normalize(bolt_.m_Velocity), ScaledCount(m_Def.m_SoulBolt.m_MuzzleSparks),

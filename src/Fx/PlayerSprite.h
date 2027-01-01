@@ -40,6 +40,8 @@ struct PlayerSpriteDef {
     f32 m_WalkPixelsPerFrame = 7.5f;
     f32 m_CastFps = 12.0f;
     f32 m_BoltDrawDecay = 0.72f;
+    f32 m_MuzzleOffsetPx = 8.0f;
+    f32 m_MuzzleRadius = 7.0f;
     SpritePoint m_PalmSouth{13, 35};
     SpritePoint m_PalmEast{35, 35};
     SpritePoint m_PalmNorth{38, 27};

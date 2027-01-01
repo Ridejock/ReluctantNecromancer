@@ -308,7 +308,7 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
     if (!RejectUnknown(root_,
                        {"idle", "walk", "cast", "cellWidth", "cellHeight", "anchorX", "anchorY",
                         "scale", "characterHeight", "healthBarPad", "walkFrames", "walkPixelsPerFrame",
-                        "castFps", "boltDrawDecay", "palm", "marker"},
+                        "castFps", "boltDrawDecay", "muzzleOffsetPx", "muzzleRadius", "palm", "marker"},
                        "playerSprite", error))
         return false;
     if (!ReadString(root_, "idle", "playerSprite", def.m_Idle, error))
@@ -339,6 +339,10 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
         return false;
     if (!ReadNumber(root_, "boltDrawDecay", "playerSprite", def.m_BoltDrawDecay, error))
         return false;
+    if (!ReadNumber(root_, "muzzleOffsetPx", "playerSprite", def.m_MuzzleOffsetPx, error))
+        return false;
+    if (!ReadNumber(root_, "muzzleRadius", "playerSprite", def.m_MuzzleRadius, error))
+        return false;
     if (def.m_CellWidth <= 0 || def.m_CellHeight <= 0)
         return Fail(error, "playerSprite.cellWidth", "cell size must be positive");
     if (def.m_AnchorX < 0 || def.m_AnchorX >= def.m_CellWidth)
@@ -359,6 +363,10 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
         return Fail(error, "playerSprite.walkFrames", "must be an integer from 1 to 16");
     if (!(def.m_BoltDrawDecay > 0.0f) || def.m_BoltDrawDecay >= 1.0f)
         return Fail(error, "playerSprite.boltDrawDecay", "must be in (0, 1)");
+    if (def.m_MuzzleOffsetPx < 0.0f || def.m_MuzzleOffsetPx > 24.0f)
+        return Fail(error, "playerSprite.muzzleOffsetPx", "must be between 0 and 24");
+    if (!(def.m_MuzzleRadius > 0.0f) || def.m_MuzzleRadius > 16.0f)
+        return Fail(error, "playerSprite.muzzleRadius", "must be in (0, 16]");
     if (!RequireField(root_, "marker", "playerSprite", error) ||
         !RequireObject(root_.at("marker"), "playerSprite.marker", error))
         return false;

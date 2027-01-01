@@ -13,6 +13,8 @@
   "walkPixelsPerFrame": 7.5,
   "castFps": 12,
   "boltDrawDecay": 0.72,
+  "muzzleOffsetPx": 8,
+  "muzzleRadius": 7,
   "palm": {
     "south": { "x": 13, "y": 35 },
     "east": { "x": 35, "y": 35 },

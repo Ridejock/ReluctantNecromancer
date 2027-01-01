@@ -86,6 +86,8 @@ TEST(PlayerSpriteJsonLoads)
     CHECK(def_.m_WalkPixelsPerFrame == 7.5f);
     CHECK(def_.m_CastFps == 12.0f);
     CHECK(def_.m_BoltDrawDecay > 0.0f && def_.m_BoltDrawDecay < 1.0f);
+    CHECK(def_.m_MuzzleOffsetPx >= 0.0f && def_.m_MuzzleOffsetPx <= 24.0f);
+    CHECK(def_.m_MuzzleRadius > 0.0f && def_.m_MuzzleRadius <= 16.0f);
     CHECK(def_.m_Marker.m_Enabled);
     CHECK(def_.m_Marker.m_Radius > 0.0f);
     CHECK_EQ(def_.m_PalmWest.m_X, 47 - def_.m_PalmEast.m_X);
@@ -425,16 +427,20 @@ TEST(PalmMuzzleUsesSpriteAnchor)
     sim_.Step(fire_);
     sprite_.Observe(sim_.GetState(), fire_.m_Aim);
     fx_.SetCasterPalm(sprite_.Palm());
+    fx_.SetMuzzlePresentation(sprite_.Def().m_MuzzleOffsetPx, sprite_.Def().m_MuzzleRadius);
     fx_.Observe(sim_.GetState());
     CHECK(!fx_.Rings().empty());
-    const Rn::Vec2 palm_ = sprite_.Palm();
-    CHECK(std::fabs(fx_.Rings().front().m_Position.x - palm_.x) < 0.01f);
-    CHECK(std::fabs(fx_.Rings().front().m_Position.y - palm_.y) < 0.01f);
     CHECK(!sim_.GetState().m_Projectiles.empty());
     const Rn::Projectile& bolt_ = sim_.GetState().m_Projectiles.front();
+    const Rn::Vec2 palm_ = sprite_.Palm();
+    const Rn::Vec2 muzzle_ = palm_ + Rn::Normalize(bolt_.m_Velocity) * sprite_.Def().m_MuzzleOffsetPx;
+    CHECK(std::fabs(fx_.Rings().front().m_Position.x - muzzle_.x) < 0.01f);
+    CHECK(std::fabs(fx_.Rings().front().m_Position.y - muzzle_.y) < 0.01f);
+    CHECK(fx_.Rings().front().m_Radius == sprite_.Def().m_MuzzleRadius);
     const Rn::Vec2 drawn_ = fx_.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
-    CHECK(std::fabs(drawn_.x - palm_.x) < 0.01f);
-    CHECK(std::fabs(drawn_.y - palm_.y) < 0.01f);
+    CHECK(std::fabs(drawn_.x - muzzle_.x) < 0.01f);
+    CHECK(std::fabs(drawn_.y - muzzle_.y) < 0.01f);
+    CHECK(Rn::Distance(drawn_, palm_) > 1.0f);
 }
 
 TEST(NorthAtlasRowAndIdleColumn)
@@ -606,6 +612,7 @@ TEST(EffectsDisabledBoltStillStartsAtPalm)
     fx_.Start(LoadEffectsOrDie(), 1280.0f, 720.0f);
     fx_.SetEnabled(false);
     fx_.SetBoltDrawDecay(sprite_.Def().m_BoltDrawDecay);
+    fx_.SetMuzzlePresentation(sprite_.Def().m_MuzzleOffsetPx, sprite_.Def().m_MuzzleRadius);
     sprite_.Observe(sim_.GetState(), {900.0f, 360.0f});
     fx_.SetCasterPalm(sprite_.Palm());
     fx_.Observe(sim_.GetState());
@@ -620,8 +627,53 @@ TEST(EffectsDisabledBoltStillStartsAtPalm)
     const Rn::Projectile& bolt_ = sim_.GetState().m_Projectiles.front();
     const Rn::Vec2 drawn_ = fx_.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
     const Rn::Vec2 palm_ = sprite_.Palm();
-    CHECK(std::fabs(drawn_.x - palm_.x) < 0.01f);
-    CHECK(std::fabs(drawn_.y - palm_.y) < 0.01f);
+    const Rn::Vec2 muzzle_ = palm_ + Rn::Normalize(bolt_.m_Velocity) * sprite_.Def().m_MuzzleOffsetPx;
+    CHECK(std::fabs(drawn_.x - muzzle_.x) < 0.01f);
+    CHECK(std::fabs(drawn_.y - muzzle_.y) < 0.01f);
+}
+
+TEST(MuzzleOffsetMovesFlashAlongAim)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    Rn::Effects fx_;
+    fx_.Start(LoadEffectsOrDie(), 1280.0f, 720.0f);
+    fx_.SetMuzzlePresentation(sprite_.Def().m_MuzzleOffsetPx, sprite_.Def().m_MuzzleRadius);
+    sprite_.Observe(sim_.GetState(), {900.0f, 360.0f});
+    fx_.Observe(sim_.GetState());
+    Rn::InputFrame fire_;
+    fire_.m_Fire = true;
+    fire_.m_Aim = sim_.Player()->m_Position + Rn::Vec2{0.0f, 80.0f};
+    sim_.Step(fire_);
+    sprite_.Observe(sim_.GetState(), fire_.m_Aim);
+    fx_.SetCasterPalm(sprite_.Palm());
+    fx_.Observe(sim_.GetState());
+    CHECK(!sim_.GetState().m_Projectiles.empty());
+    CHECK(!fx_.Rings().empty());
+    const Rn::Projectile& bolt_ = sim_.GetState().m_Projectiles.front();
+    const Rn::Vec2 palm_ = sprite_.Palm();
+    const Rn::Vec2 expected_ = palm_ + Rn::Normalize(bolt_.m_Velocity) * sprite_.Def().m_MuzzleOffsetPx;
+    CHECK(std::fabs(fx_.Rings().front().m_Position.x - expected_.x) < 0.01f);
+    CHECK(std::fabs(fx_.Rings().front().m_Position.y - expected_.y) < 0.01f);
+    CHECK(fx_.Rings().front().m_Position.y > palm_.y);
+}
+
+TEST(PlayerSpriteJsonMuzzleOffsetOutOfRangeFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-sprite-validate";
+    std::filesystem::create_directories(dir_);
+    std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "player_sprite.json");
+    const auto pos_ = text_.find("\"muzzleOffsetPx\": 8");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"muzzleOffsetPx\": 8").size(), "\"muzzleOffsetPx\": 40");
+    WriteFile(dir_ / "player_sprite.json", text_);
+    Rn::PlayerSpriteDef def_;
+    std::string error_;
+    CHECK(!Rn::LoadPlayerSprite(dir_ / "player_sprite.json", RN_ROOT_DIR, def_, error_));
+    CHECK(error_.find("muzzleOffsetPx") != std::string::npos);
 }
 
 TEST(MarkerAndHealthBarComeFromData)

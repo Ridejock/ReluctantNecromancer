@@ -254,6 +254,7 @@ public:
     void SetCasterPalm(const Vec2& palm);
     void ClearCasterPalm();
     void SetBoltDrawDecay(f32 decay);
+    void SetMuzzlePresentation(f32 offsetPx, f32 radius);
     void Observe(const SimState& state);
     void Tick();
 
@@ -339,6 +340,8 @@ private:
     [[nodiscard]] const UnitSnap* FindPrevUnit(u32 id) const;
     [[nodiscard]] const ProjSnap* FindPrevProj(u32 id) const;
     [[nodiscard]] Vec2 ShotOrigin(const SimState& state, const Vec2& fallback) const;
+    [[nodiscard]] Vec2 MuzzleOrigin(const SimState& state, const Vec2& fallback,
+                                    const Vec2& direction) const;
     [[nodiscard]] const Unit* FindUnit(const SimState& state, u32 id) const;
     [[nodiscard]] bool HasLiveGlint(u32 unitId) const;
 
@@ -351,6 +354,8 @@ private:
     bool m_HasCasterPalm = false;
     Vec2 m_CasterPalm;
     f32 m_BoltDrawDecay = 0.72f;
+    f32 m_MuzzleOffsetPx = 0.0f;
+    f32 m_MuzzleRadius = 0.0f;
     f32 m_ArenaWidth = 1280.0f;
     f32 m_ArenaHeight = 720.0f;
     u32 m_Rng = 1;

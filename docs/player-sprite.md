@@ -30,7 +30,7 @@ The player is drawn after every other unit so a packed army cannot hide him. A w
 
 ## Palm FX
 
-Local palm pixels: South `(13, 35)`, East `(35, 35)`, North `(38, 27)`, West `(12, 35)` (`47 - east.x`). Caster-side particles, muzzle glow and the rendered bolt start at the palm. The rendered bolt still starts at the palm when effects are fully disabled; only the muzzle particles and ring are skipped. `boltDrawDecay` eases that presentation offset back to the sim path. Projectile spawn and collision stay on the sim path. Raise rune and target effects stay on the corpse. Player hit flash draws a brief additive overlay in the flash color and is dimmed in reduce-effects mode.
+Local palm pixels: South `(13, 35)`, East `(35, 35)`, North `(38, 27)`, West `(12, 35)` (`47 - east.x`). The palm stays the reference point. Muzzle sparks, the muzzle ring and the rendered bolt start `muzzleOffsetPx` out from the palm along the shot direction, so the open hand stays visible on the release frame. `muzzleRadius` keeps that flash smaller than the old 10 px ring. The same offset is used when effects are fully disabled. `boltDrawDecay` eases the presentation offset back to the sim path. Projectile spawn and collision stay on the sim path. Raise rune and target effects stay on the corpse. Player hit flash draws a brief additive overlay in the flash color and is dimmed in reduce-effects mode.
 
 Sprite paths must be relative and stay inside the asset root. Absolute paths and `..` fail at load.
 
