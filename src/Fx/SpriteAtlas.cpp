@@ -61,6 +61,16 @@ SpritePose WalkSpritePose(SpriteFacing facing, i32 frame)
     return pose_;
 }
 
+SpritePose AttackSpritePose(SpriteFacing facing, i32 column)
+{
+    SpritePose pose_;
+    pose_.m_Sheet = SpriteSheet::Attack;
+    pose_.m_Column = column;
+    pose_.m_Row = FacingAtlasRow(facing);
+    pose_.m_FlipX = SpriteFlipX(facing);
+    return pose_;
+}
+
 void AdvanceWalk(f32& distance, i32& frame, bool& moving, f32 dist, f32 pixelsPerFrame, i32 frames,
                  f32 minDistance)
 {
@@ -127,7 +137,8 @@ RisePresentation RiseIn(i32 riseTicks, i32 riseDuration, f32 startAlpha, f32 sta
     const f32 u_ = Clamp(t_ / read_, 0.0f, 1.0f);
     rise_.m_Alpha = alpha0_ + (1.0f - alpha0_) * t_;
     rise_.m_Reveal = reveal0_ + (1.0f - reveal0_) * t_;
-    rise_.m_FxScale = dim0_ + (1.0f - dim0_) * u_;
+    (void)u_;
+    rise_.m_FxScale = dim0_;
     rise_.m_Active = true;
     return rise_;
 }

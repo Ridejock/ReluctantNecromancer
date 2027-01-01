@@ -33,7 +33,7 @@ Rows, zero-based: 0 South, 1 East, 2 North. Columns, zero-based: 0 wind-up, 1 st
 - Coder: verify on arena floor at 1x, including mirrored west, first hit, repeat hit, invulnerability hold, movement interruption and crowded combat. No balance change implied. Visual approval pending.
 
 ## Provenance
-Original Crown and Undead idle art and ImageGen three-pose melee references by Dot generated after the jam started. Native packing using the original approved pixel clusters, pose reference, existing family colors, and ImageMagick / deterministic arm and blade cluster assembly; no third-party art. Record in art and AI-disclosure logs.
+Original Crown and Undead idle art and three-pose melee references by Dot, ChatGPT ("Sol"), Ervin's AI lead designer, using ChatGPT image generation (ImageGen) after the jam started. Native packing using the original approved pixel clusters, pose reference, existing family colors, and ImageMagick / deterministic arm and blade cluster assembly; no third-party art. Record in art and AI-disclosure logs. Both atlases were approved by Ervin on 2027-01-01.
 
 ## Undead South review correction
 Only the South wind-up and strike cells were revised after review. Wind-up tucks the blade low beside the hip; the actual strike is the widest pose and reaches down and outward toward the viewer. The South recovery, all East/North poses, and the full Crown atlas are pixel-identical to the preceding revision. Original head and boot pixels are preserved. Timing and renderer rules above are unchanged. Crown North remains as reviewed.

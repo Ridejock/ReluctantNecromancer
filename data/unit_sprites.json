@@ -16,10 +16,10 @@
   "walkFrames": 4,
   "walkPixelsPerFrame": 7.5,
   "walkMinDistance": 0.75,
-  "riseStartAlpha": 0.45,
-  "riseStartReveal": 0.18,
-  "riseFxDim": 0.28,
-  "riseReadFraction": 0.5,
+  "riseStartAlpha": 0.82,
+  "riseStartReveal": 0.55,
+  "riseFxDim": 0.0,
+  "riseReadFraction": 1.0,
   "allyRing": {
     "radiusScale": 1.15,
     "radiusPad": 2,
@@ -41,12 +41,24 @@
     "crown_infantry": {
       "idle": "assets/sprites/crown_infantry_idle.png",
       "walk": "assets/sprites/crown_infantry_walk.png",
-      "characterHeight": 38
+      "characterHeight": 38,
+      "attack": {
+        "sprite": "assets/sprites/crown_infantry_attack.png",
+        "windupMs": 90,
+        "strikeMs": 80,
+        "recoveryMs": 120
+      }
     },
     "undead_infantry": {
       "idle": "assets/sprites/undead_infantry_idle.png",
       "walk": "assets/sprites/undead_infantry_walk.png",
-      "characterHeight": 36
+      "characterHeight": 36,
+      "attack": {
+        "sprite": "assets/sprites/undead_infantry_attack.png",
+        "windupMs": 260,
+        "strikeMs": 140,
+        "recoveryMs": 220
+      }
     }
   }
 }

@@ -9,10 +9,20 @@
 
 namespace Rn {
 
+struct UnitAttackDef {
+    std::string m_Sprite;
+    i32 m_WindupMs = 0;
+    i32 m_StrikeMs = 0;
+    i32 m_RecoveryMs = 0;
+
+    [[nodiscard]] bool Enabled() const { return !m_Sprite.empty(); }
+};
+
 struct UnitSpriteDef {
     std::string m_Id;
     std::string m_Idle;
     std::string m_Walk;
+    UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
 };
 
@@ -74,6 +84,7 @@ public:
     [[nodiscard]] i32 WalkFrame(u32 unitId) const;
     [[nodiscard]] f32 WalkDistance(u32 unitId) const;
     [[nodiscard]] bool Walking(u32 unitId) const;
+    [[nodiscard]] i32 AttackColumn(u32 unitId) const;
     [[nodiscard]] RisePresentation Rise(const Unit& unit, i32 riseDuration) const;
     [[nodiscard]] bool ShowHealthBar(i32 health, i32 maxHealth) const;
 
@@ -94,7 +105,13 @@ private:
         f32 m_WalkDistance = 0.0f;
         bool m_Walking = false;
         bool m_HasPose = false;
+        i32 m_SeenHitTick = -1;
+        i32 m_AttackColumn = -1;
+        i32 m_AttackTicks = 0;
     };
+
+    void ApplyAttack(PoseState& pose, const Unit& unit, const SimState& state,
+                     const UnitSpriteDef& sprite);
 
     void ApplyFacing(PoseState& pose, const Vec2& delta, bool overrideHold, bool instant = false);
     void ApplyWalk(PoseState& pose, f32 dist);

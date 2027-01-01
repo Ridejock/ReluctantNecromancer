@@ -51,9 +51,19 @@ SpritePose UnitSprites::Pose(u32 unitId) const
     const auto it_ = m_Poses.find(unitId);
     if (it_ == m_Poses.end())
         return IdleSpritePose(SpriteFacing::South);
+    if (it_->second.m_AttackColumn >= 0)
+        return AttackSpritePose(it_->second.m_Facing, it_->second.m_AttackColumn);
     if (it_->second.m_Walking)
         return WalkSpritePose(it_->second.m_Facing, it_->second.m_WalkFrame);
     return IdleSpritePose(it_->second.m_Facing);
+}
+
+i32 UnitSprites::AttackColumn(u32 unitId) const
+{
+    const auto it_ = m_Poses.find(unitId);
+    if (it_ == m_Poses.end())
+        return -1;
+    return it_->second.m_AttackColumn;
 }
 
 i32 UnitSprites::WalkFrame(u32 unitId) const
@@ -139,6 +149,62 @@ void UnitSprites::ApplyWalk(PoseState& pose, f32 dist)
                 m_Def.m_WalkPixelsPerFrame, m_Def.m_WalkFrames, m_Def.m_WalkMinDistance);
 }
 
+void UnitSprites::ApplyAttack(PoseState& pose, const Unit& unit, const SimState& state,
+                              const UnitSpriteDef& sprite)
+{
+    if (!sprite.m_Attack.Enabled() || unit.m_State == UnitState::Rising ||
+        unit.m_State == UnitState::Dead) {
+        pose.m_AttackColumn = -1;
+        pose.m_AttackTicks = 0;
+        return;
+    }
+
+    const Unit* target_ = unit.m_TargetId != 0 ? FindUnit(state, unit.m_TargetId) : nullptr;
+    const bool engaged_ = unit.m_State == UnitState::Attack && target_ != nullptr && target_->m_Alive &&
+                          Distance(unit.m_Position, target_->m_Position) <=
+                              unit.m_AttackRange + target_->m_Radius;
+    if (!engaged_) {
+        pose.m_AttackColumn = -1;
+        pose.m_AttackTicks = 0;
+        return;
+    }
+
+    const bool hit_ = unit.m_LastHitTick >= 0 && unit.m_LastHitTick != pose.m_SeenHitTick;
+    if (hit_)
+        pose.m_SeenHitTick = unit.m_LastHitTick;
+
+    const i32 strikeTicks_ = SecondsToTicks(static_cast<f32>(sprite.m_Attack.m_StrikeMs) / 1000.0f);
+    const i32 recoveryTicks_ =
+        SecondsToTicks(static_cast<f32>(sprite.m_Attack.m_RecoveryMs) / 1000.0f);
+    const i32 windupTicks_ = SecondsToTicks(static_cast<f32>(sprite.m_Attack.m_WindupMs) / 1000.0f);
+
+    if (hit_) {
+        pose.m_AttackColumn = 1;
+        pose.m_AttackTicks = strikeTicks_;
+        return;
+    }
+    if (pose.m_AttackColumn == 1 || pose.m_AttackColumn == 2) {
+        if (pose.m_AttackTicks > 1) {
+            --pose.m_AttackTicks;
+            return;
+        }
+        if (pose.m_AttackColumn == 1) {
+            pose.m_AttackColumn = 2;
+            pose.m_AttackTicks = recoveryTicks_;
+            return;
+        }
+        pose.m_AttackColumn = -1;
+        pose.m_AttackTicks = 0;
+    }
+
+    // Cooldown 0 while engaged means the sim is still waiting to land the hit
+    // (first contact already resolved, or an invulnerable target held it).
+    if (unit.m_AttackCooldown == 0 || unit.m_AttackCooldown <= windupTicks_) {
+        pose.m_AttackColumn = 0;
+        pose.m_AttackTicks = 0;
+    }
+}
+
 const Unit* UnitSprites::FindUnit(const SimState& state, u32 id) const
 {
     for (const Unit& unit_ : state.m_Units) {
@@ -163,28 +229,24 @@ void UnitSprites::Observe(const SimState& state)
         if (!pose_.m_HasPose) {
             pose_.m_Prev = unit_.m_Position;
             pose_.m_HasPose = true;
-            next_[unit_.m_Id] = pose_;
-            continue;
-        }
-
+        } else {
         const Vec2 moved_ = unit_.m_Position - pose_.m_Prev;
         ApplyWalk(pose_, Length(moved_));
         const bool attacking_ =
-            unit_.m_State == UnitState::Attack || unit_.m_State == UnitState::Windup;
+            unit_.m_State == UnitState::Attack || unit_.m_State == UnitState::Windup ||
+            pose_.m_AttackColumn >= 0;
         if (attacking_ && unit_.m_TargetId != 0) {
             const Unit* target_ = FindUnit(state, unit_.m_TargetId);
             if (target_ != nullptr && target_->m_Alive) {
                 pose_.m_FaceDelta = {};
-                const bool newTarget_ = pose_.m_FaceTarget != unit_.m_TargetId;
                 pose_.m_FaceTarget = unit_.m_TargetId;
-                ApplyFacing(pose_, target_->m_Position - unit_.m_Position, newTarget_);
+                // Attack poses face the target immediately. Hold and confirm stay on walk facing.
+                ApplyFacing(pose_, target_->m_Position - unit_.m_Position, true, true);
             } else {
                 pose_.m_FaceDelta += moved_;
                 if (Length(pose_.m_FaceDelta) >= m_Def.m_FacingMinDistance || pose_.m_PendingTicks > 0) {
-                    const SpriteFacing before_ = pose_.m_Facing;
                     ApplyFacing(pose_, pose_.m_FaceDelta, false);
-                    if (pose_.m_Facing != before_)
-                        pose_.m_FaceDelta = {};
+                    pose_.m_FaceDelta = {};
                 } else if (pose_.m_HoldTicks > 0) {
                     --pose_.m_HoldTicks;
                 }
@@ -192,14 +254,16 @@ void UnitSprites::Observe(const SimState& state)
         } else {
             pose_.m_FaceDelta += moved_;
             if (Length(pose_.m_FaceDelta) >= m_Def.m_FacingMinDistance || pose_.m_PendingTicks > 0) {
-                const SpriteFacing before_ = pose_.m_Facing;
                 ApplyFacing(pose_, pose_.m_FaceDelta, false);
-                if (pose_.m_Facing != before_)
-                    pose_.m_FaceDelta = {};
+                pose_.m_FaceDelta = {};
             } else if (pose_.m_HoldTicks > 0) {
                 --pose_.m_HoldTicks;
             }
         }
+        }
+        const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
+        if (sprite_ != nullptr)
+            ApplyAttack(pose_, unit_, state, *sprite_);
         pose_.m_Prev = unit_.m_Position;
         next_[unit_.m_Id] = pose_;
     }

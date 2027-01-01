@@ -432,7 +432,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         const std::string unitPath_ = "unitSprites.units." + it_.key();
         if (!RequireObject(it_.value(), unitPath_, error))
             return false;
-        if (!RejectUnknown(it_.value(), {"idle", "walk", "characterHeight"}, unitPath_, error))
+        if (!RejectUnknown(it_.value(), {"idle", "walk", "characterHeight", "attack"}, unitPath_,
+                           error))
             return false;
         const UnitDef* catalogUnit_ = catalog.FindUnit(it_.key());
         if (catalogUnit_ == nullptr)
@@ -455,6 +456,30 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RequireSprite(assetRoot, unit_.m_Walk, def.m_CellWidth * def.m_WalkFrames,
                            def.m_CellHeight * 3, unitPath_ + ".walk", error))
             return false;
+        if (it_.value().contains("attack")) {
+            const std::string attackPath_ = unitPath_ + ".attack";
+            if (!RequireObject(it_.value().at("attack"), attackPath_, error))
+                return false;
+            const Json& attack_ = it_.value().at("attack");
+            if (!RejectUnknown(attack_, {"sprite", "windupMs", "strikeMs", "recoveryMs"}, attackPath_,
+                               error))
+                return false;
+            if (!ReadString(attack_, "sprite", attackPath_, unit_.m_Attack.m_Sprite, error))
+                return false;
+            if (!ReadInt(attack_, "windupMs", attackPath_, unit_.m_Attack.m_WindupMs, error))
+                return false;
+            if (!ReadInt(attack_, "strikeMs", attackPath_, unit_.m_Attack.m_StrikeMs, error))
+                return false;
+            if (!ReadInt(attack_, "recoveryMs", attackPath_, unit_.m_Attack.m_RecoveryMs, error))
+                return false;
+            if (unit_.m_Attack.m_WindupMs < 1 || unit_.m_Attack.m_WindupMs > 2000 ||
+                unit_.m_Attack.m_StrikeMs < 1 || unit_.m_Attack.m_StrikeMs > 2000 ||
+                unit_.m_Attack.m_RecoveryMs < 1 || unit_.m_Attack.m_RecoveryMs > 2000)
+                return Fail(error, attackPath_, "timings must be integers from 1 to 2000 ms");
+            if (!RequireSprite(assetRoot, unit_.m_Attack.m_Sprite, def.m_CellWidth * 3,
+                               def.m_CellHeight * 3, attackPath_ + ".sprite", error))
+                return false;
+        }
         def.m_Units.push_back(unit_);
     }
 

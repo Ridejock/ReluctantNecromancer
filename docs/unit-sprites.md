@@ -12,6 +12,8 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`. Tuning lives 
 | `assets/sprites/undead_infantry_idle.png` | 144×48, South / East / North | 36 px |
 | `assets/sprites/crown_infantry_walk.png` | 192×144, 4 columns × South / East / North | 38 px contact, 39 px passing |
 | `assets/sprites/undead_infantry_walk.png` | 192×144, 4 columns × South / East / North | 36 px contact, 37 px passing |
+| `assets/sprites/crown_infantry_attack.png` | 144×144, wind-up / strike / recovery × South / East / North | 38 px |
+| `assets/sprites/undead_infantry_attack.png` | 144×144, wind-up / strike / recovery × South / East / North | 36 px |
 
 West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
 
@@ -26,7 +28,9 @@ The protagonist still uses the instant rule: any nonzero horizontal component fa
 - `facingAxisRatio` requires `|dx| > ratio * |dy|` before switching to East/West.
 - `facingConfirmTicks` requires a candidate facing to persist before it replaces the current one.
 
-A new attack or windup target may override the hold. Facing is kept when stopped. The player keeps instant input facing.
+Movement facing uses that smoothing. While a unit is in Attack or Windup, or playing an attack pose, it faces the target immediately and skips the hold and confirm. Facing is kept when stopped. The player keeps instant input facing.
+
+Melee attack art is optional per unit in `unit_sprites.json`. A unit with no `attack` entry keeps idle and walk. Crown uses wind-up 90 ms, strike 80 ms, recovery 120 ms. Undead uses 260 / 140 / 220 ms. The first hit enters strike on the sim damage tick, then recovery. Later hits start wind-up when the remaining cooldown is within the wind-up duration and the target is valid and in range. Strike begins on the damage tick. An invulnerable target holds the wind-up pose until the hit lands. Leaving range, losing the target, death, or raise cuts the attack pose immediately. West mirrors the East row. The foot anchor stays `(24, 47)`.
 
 Walk uses the same shared distance accumulator as the player. One of `walkFrames` frames advances every `walkPixelsPerFrame` (7.5) of actual movement, about 14 fps at 105 px/s. Blocked or tiny jostle below `walkMinDistance` does not advance. Phase is kept across turns. Idle is shown when stopped. Walk rows are South / East / North; West is a whole-cell `FlipX` of East. The passing-frame bob is baked upward in the art; the draw origin stays on `(24, 47)`.
 
@@ -35,7 +39,7 @@ Walk uses the same shared distance accumulator as the player. One of `walkFrames
 - Ally ground rings, assault/recall markers, raise runes, hit sparks, death bursts and release wisps still attach to unit positions. Ally and windup ring size and color live in `unit_sprites.json`. A cool Undead foot tint keeps allies readable against the floor.
 - Hit flashes use the same additive overlay as the player.
 - Health bars sit `characterHeight + healthBarPad` above the feet, so Crown bars sit slightly higher than Undead bars. Bars are thinner, and `hideFullHealthBar` hides a full-health bar.
-- The 0.4 s raise still reads: the Undead sprite fades and reveals from the feet up over the remaining sim rise ticks. The foot anchor stays put. Raise rune and flash dim so the unit reads by about half the rise. Presentation does not extend rise time.
+- The 0.4 s raise still reads: the Undead sprite fades and reveals from the feet up over the remaining sim rise ticks. The foot anchor stays put. The raise rune and flash stay on the ground layer and stay faded for the whole rise so the unit reads from the first frames. Presentation does not extend rise time.
 - F2 draws collision circles at the feet, plus the existing ranges and targets.
 - Units Y-sort by feet. The player still draws on top of the army, with the warm foot ring.
 
@@ -44,6 +48,7 @@ Walk uses the same shared distance accumulator as the player. One of `walkFrames
 ```text
 ReluctantNecromancer --stage infantry --shot infantry-battle.png
 ReluctantNecromancer --stage infantrywalk --facing e --shot infantry-walk-e.png
+ReluctantNecromancer --stage infantrymelee --melee first --shot infantry-melee-first.png
 ```
 
 `--stage infantry` places Crown and Undead infantry in several facings, keeps archer and shieldbearer placeholders, and puts the player in the allied crowd.

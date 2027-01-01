@@ -19,7 +19,7 @@ struct SpriteColor {
 };
 
 enum class SpriteFacing : u8 { South, East, North, West };
-enum class SpriteSheet : u8 { Idle, Walk, Cast };
+enum class SpriteSheet : u8 { Idle, Walk, Cast, Attack };
 
 struct SpritePose {
     SpriteSheet m_Sheet = SpriteSheet::Idle;
@@ -57,6 +57,7 @@ inline constexpr f32 kSpriteMoveEpsilon = 0.0001f;
 [[nodiscard]] i32 FacingAtlasRow(SpriteFacing facing);
 [[nodiscard]] SpritePose IdleSpritePose(SpriteFacing facing);
 [[nodiscard]] SpritePose WalkSpritePose(SpriteFacing facing, i32 frame);
+[[nodiscard]] SpritePose AttackSpritePose(SpriteFacing facing, i32 column);
 
 // Distance-driven walk. Advances only when `dist` meets `minDistance`. Phase is
 // kept when stopped; the caller shows idle while `moving` is false.

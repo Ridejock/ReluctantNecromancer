@@ -23,6 +23,8 @@ struct Unit {
     f32 m_AttackRange = 0.0f;
     i32 m_AttackIntervalTicks = 0;
     i32 m_AttackCooldown = 0;
+    // Presentation signal only. Not mixed into HashState.
+    i32 m_LastHitTick = -1;
     f32 m_AggroRange = 0.0f;
     i32 m_SlotCost = 1;
     UnitState m_State = UnitState::Idle;
