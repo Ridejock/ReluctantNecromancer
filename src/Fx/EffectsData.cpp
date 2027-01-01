@@ -245,6 +245,13 @@ bool LoadPool(const Json& root, EffectsDef& def, std::string& error)
     return true;
 }
 
+bool RequireScale(f32 value, const std::string& path, std::string& error)
+{
+    if (value <= 0.0f || value > 1.0f)
+        return Fail(error, path, "must be in (0, 1]");
+    return true;
+}
+
 bool LoadReduce(const Json& root, EffectsDef& def, std::string& error)
 {
     const std::string path_ = "effects.reduce";
@@ -252,12 +259,86 @@ bool LoadReduce(const Json& root, EffectsDef& def, std::string& error)
         !RequireObject(root.at("reduce"), path_, error))
         return false;
     const Json& reduce_ = root.at("reduce");
-    if (!RejectUnknown(reduce_, {"particleScale"}, path_, error))
+    if (!RejectUnknown(reduce_,
+                       {"particleScale", "flashScale", "runeScale", "trailScale", "hudPulseScale"},
+                       path_, error))
         return false;
     if (!ReadNumber(reduce_, "particleScale", path_, def.m_Reduce.m_ParticleScale, error))
         return false;
-    if (def.m_Reduce.m_ParticleScale <= 0.0f || def.m_Reduce.m_ParticleScale > 1.0f)
-        return Fail(error, path_ + ".particleScale", "must be in (0, 1]");
+    if (!ReadNumber(reduce_, "flashScale", path_, def.m_Reduce.m_FlashScale, error))
+        return false;
+    if (!ReadNumber(reduce_, "runeScale", path_, def.m_Reduce.m_RuneScale, error))
+        return false;
+    if (!ReadNumber(reduce_, "trailScale", path_, def.m_Reduce.m_TrailScale, error))
+        return false;
+    if (!ReadNumber(reduce_, "hudPulseScale", path_, def.m_Reduce.m_HudPulseScale, error))
+        return false;
+    if (!RequireScale(def.m_Reduce.m_ParticleScale, path_ + ".particleScale", error))
+        return false;
+    if (!RequireScale(def.m_Reduce.m_FlashScale, path_ + ".flashScale", error))
+        return false;
+    if (!RequireScale(def.m_Reduce.m_RuneScale, path_ + ".runeScale", error))
+        return false;
+    if (!RequireScale(def.m_Reduce.m_TrailScale, path_ + ".trailScale", error))
+        return false;
+    if (!RequireScale(def.m_Reduce.m_HudPulseScale, path_ + ".hudPulseScale", error))
+        return false;
+    return true;
+}
+
+bool LoadBurst(const Json& root, EffectsDef& def, std::string& error)
+{
+    const std::string path_ = "effects.burst";
+    if (!RequireField(root, "burst", "effects", error) ||
+        !RequireObject(root.at("burst"), path_, error))
+        return false;
+    const Json& burst_ = root.at("burst");
+    if (!RejectUnknown(burst_,
+                       {"biasMix", "speedMin", "speedSpan", "lifeMin", "lifeSpan", "sizeMin", "sizeSpan",
+                        "riseLift", "sparkDrag", "wispDrag"},
+                       path_, error))
+        return false;
+    BurstDef& out_ = def.m_Burst;
+    if (!ReadNumber(burst_, "biasMix", path_, out_.m_BiasMix, error))
+        return false;
+    if (!ReadNumber(burst_, "speedMin", path_, out_.m_SpeedMin, error))
+        return false;
+    if (!ReadNumber(burst_, "speedSpan", path_, out_.m_SpeedSpan, error))
+        return false;
+    if (!ReadNumber(burst_, "lifeMin", path_, out_.m_LifeMin, error))
+        return false;
+    if (!ReadNumber(burst_, "lifeSpan", path_, out_.m_LifeSpan, error))
+        return false;
+    if (!ReadNumber(burst_, "sizeMin", path_, out_.m_SizeMin, error))
+        return false;
+    if (!ReadNumber(burst_, "sizeSpan", path_, out_.m_SizeSpan, error))
+        return false;
+    if (!ReadNumber(burst_, "riseLift", path_, out_.m_RiseLift, error))
+        return false;
+    if (!ReadNumber(burst_, "sparkDrag", path_, out_.m_SparkDrag, error))
+        return false;
+    if (!ReadNumber(burst_, "wispDrag", path_, out_.m_WispDrag, error))
+        return false;
+    if (!RequireNonNegative(out_.m_BiasMix, path_ + ".biasMix", error))
+        return false;
+    if (!RequirePositive(out_.m_SpeedMin, path_ + ".speedMin", error))
+        return false;
+    if (!RequireNonNegative(out_.m_SpeedSpan, path_ + ".speedSpan", error))
+        return false;
+    if (!RequirePositive(out_.m_LifeMin, path_ + ".lifeMin", error))
+        return false;
+    if (!RequireNonNegative(out_.m_LifeSpan, path_ + ".lifeSpan", error))
+        return false;
+    if (!RequirePositive(out_.m_SizeMin, path_ + ".sizeMin", error))
+        return false;
+    if (!RequireNonNegative(out_.m_SizeSpan, path_ + ".sizeSpan", error))
+        return false;
+    if (!RequireNonNegative(out_.m_RiseLift, path_ + ".riseLift", error))
+        return false;
+    if (!RequireNonNegative(out_.m_SparkDrag, path_ + ".sparkDrag", error))
+        return false;
+    if (!RequireNonNegative(out_.m_WispDrag, path_ + ".wispDrag", error))
+        return false;
     return true;
 }
 
@@ -269,13 +350,15 @@ bool LoadRaise(const Json& root, EffectsDef& def, std::string& error)
         return false;
     const Json& raise_ = root.at("raise");
     if (!RejectUnknown(raise_,
-                       {"runeRadius", "runeDuration", "runeSpin", "particleCount", "particleLife",
-                        "particleSpeed", "particleSize", "flashDuration", "castDuration", "castSparks",
-                        "color", "flashColor"},
+                       {"runeRadius", "runeRadiusScale", "runeDuration", "runeSpin", "particleCount",
+                        "particleLife", "particleSpeed", "particleSize", "flashDuration", "castDuration",
+                        "castSparks", "castSparkSpeed", "color", "flashColor"},
                        path_, error))
         return false;
     RaiseFxDef& out_ = def.m_Raise;
     if (!ReadNumber(raise_, "runeRadius", path_, out_.m_RuneRadius, error))
+        return false;
+    if (!ReadNumber(raise_, "runeRadiusScale", path_, out_.m_RuneRadiusScale, error))
         return false;
     if (!ReadNumber(raise_, "runeDuration", path_, out_.m_RuneDuration, error))
         return false;
@@ -295,11 +378,15 @@ bool LoadRaise(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadInt(raise_, "castSparks", path_, out_.m_CastSparks, error))
         return false;
+    if (!ReadNumber(raise_, "castSparkSpeed", path_, out_.m_CastSparkSpeed, error))
+        return false;
     if (!ReadColor(raise_, "color", path_, out_.m_Color, error))
         return false;
     if (!ReadColor(raise_, "flashColor", path_, out_.m_FlashColor, error))
         return false;
     if (!RequirePositive(out_.m_RuneRadius, path_ + ".runeRadius", error))
+        return false;
+    if (!RequirePositive(out_.m_RuneRadiusScale, path_ + ".runeRadiusScale", error))
         return false;
     if (!RequirePositive(out_.m_RuneDuration, path_ + ".runeDuration", error))
         return false;
@@ -319,6 +406,8 @@ bool LoadRaise(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!RequireCount(out_.m_CastSparks, 0, 32, path_ + ".castSparks", error))
         return false;
+    if (!RequirePositive(out_.m_CastSparkSpeed, path_ + ".castSparkSpeed", error))
+        return false;
     return true;
 }
 
@@ -330,8 +419,9 @@ bool LoadSoulBolt(const Json& root, EffectsDef& def, std::string& error)
         return false;
     const Json& bolt_ = root.at("soulBolt");
     if (!RejectUnknown(bolt_,
-                       {"trailLife", "trailWidth", "muzzleLife", "muzzleSparks", "impactSparks",
-                        "impactLife", "dissipateSparks", "dissipateLife", "particleSize", "color",
+                       {"trailLife", "trailWidth", "muzzleLife", "muzzleRadius", "muzzleSparks",
+                        "muzzleSpeed", "impactSparks", "impactLife", "impactSpeed", "dissipateSparks",
+                        "dissipateLife", "dissipateSpeed", "dissipatePad", "particleSize", "color",
                         "impactColor"},
                        path_, error))
         return false;
@@ -342,15 +432,25 @@ bool LoadSoulBolt(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadNumber(bolt_, "muzzleLife", path_, out_.m_MuzzleLife, error))
         return false;
+    if (!ReadNumber(bolt_, "muzzleRadius", path_, out_.m_MuzzleRadius, error))
+        return false;
     if (!ReadInt(bolt_, "muzzleSparks", path_, out_.m_MuzzleSparks, error))
+        return false;
+    if (!ReadNumber(bolt_, "muzzleSpeed", path_, out_.m_MuzzleSpeed, error))
         return false;
     if (!ReadInt(bolt_, "impactSparks", path_, out_.m_ImpactSparks, error))
         return false;
     if (!ReadNumber(bolt_, "impactLife", path_, out_.m_ImpactLife, error))
         return false;
+    if (!ReadNumber(bolt_, "impactSpeed", path_, out_.m_ImpactSpeed, error))
+        return false;
     if (!ReadInt(bolt_, "dissipateSparks", path_, out_.m_DissipateSparks, error))
         return false;
     if (!ReadNumber(bolt_, "dissipateLife", path_, out_.m_DissipateLife, error))
+        return false;
+    if (!ReadNumber(bolt_, "dissipateSpeed", path_, out_.m_DissipateSpeed, error))
+        return false;
+    if (!ReadNumber(bolt_, "dissipatePad", path_, out_.m_DissipatePad, error))
         return false;
     if (!ReadNumber(bolt_, "particleSize", path_, out_.m_ParticleSize, error))
         return false;
@@ -364,15 +464,25 @@ bool LoadSoulBolt(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!RequirePositive(out_.m_MuzzleLife, path_ + ".muzzleLife", error))
         return false;
+    if (!RequirePositive(out_.m_MuzzleRadius, path_ + ".muzzleRadius", error))
+        return false;
     if (!RequireCount(out_.m_MuzzleSparks, 0, 32, path_ + ".muzzleSparks", error))
+        return false;
+    if (!RequirePositive(out_.m_MuzzleSpeed, path_ + ".muzzleSpeed", error))
         return false;
     if (!RequireCount(out_.m_ImpactSparks, 0, 32, path_ + ".impactSparks", error))
         return false;
     if (!RequirePositive(out_.m_ImpactLife, path_ + ".impactLife", error))
         return false;
+    if (!RequirePositive(out_.m_ImpactSpeed, path_ + ".impactSpeed", error))
+        return false;
     if (!RequireCount(out_.m_DissipateSparks, 0, 32, path_ + ".dissipateSparks", error))
         return false;
     if (!RequirePositive(out_.m_DissipateLife, path_ + ".dissipateLife", error))
+        return false;
+    if (!RequirePositive(out_.m_DissipateSpeed, path_ + ".dissipateSpeed", error))
+        return false;
+    if (!RequireNonNegative(out_.m_DissipatePad, path_ + ".dissipatePad", error))
         return false;
     if (!RequirePositive(out_.m_ParticleSize, path_ + ".particleSize", error))
         return false;
@@ -386,8 +496,9 @@ bool LoadHit(const Json& root, EffectsDef& def, std::string& error)
         return false;
     const Json& hit_ = root.at("hit");
     if (!RejectUnknown(hit_,
-                       {"flashDuration", "sparkCount", "sparkLife", "sparkSpeed", "sparkSize",
-                        "playerKick", "playerKickDuration", "playerTrauma", "flashColor", "sparkColor"},
+                       {"flashDuration", "sparkCount", "sparkLife", "sparkSpeed", "sparkSize", "biasPad",
+                        "playerKick", "playerKickDuration", "playerTrauma", "traumaCap", "flashColor",
+                        "sparkColor"},
                        path_, error))
         return false;
     HitFxDef& out_ = def.m_Hit;
@@ -401,11 +512,15 @@ bool LoadHit(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadNumber(hit_, "sparkSize", path_, out_.m_SparkSize, error))
         return false;
+    if (!ReadNumber(hit_, "biasPad", path_, out_.m_BiasPad, error))
+        return false;
     if (!ReadNumber(hit_, "playerKick", path_, out_.m_PlayerKick, error))
         return false;
     if (!ReadNumber(hit_, "playerKickDuration", path_, out_.m_PlayerKickDuration, error))
         return false;
     if (!ReadNumber(hit_, "playerTrauma", path_, out_.m_PlayerTrauma, error))
+        return false;
+    if (!ReadNumber(hit_, "traumaCap", path_, out_.m_TraumaCap, error))
         return false;
     if (!ReadColor(hit_, "flashColor", path_, out_.m_FlashColor, error))
         return false;
@@ -421,12 +536,18 @@ bool LoadHit(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!RequirePositive(out_.m_SparkSize, path_ + ".sparkSize", error))
         return false;
+    if (!RequireNonNegative(out_.m_BiasPad, path_ + ".biasPad", error))
+        return false;
     if (!RequireNonNegative(out_.m_PlayerKick, path_ + ".playerKick", error))
         return false;
+    if (out_.m_PlayerKick > 8.0f)
+        return Fail(error, path_ + ".playerKick", "must be at most 8");
     if (!RequirePositive(out_.m_PlayerKickDuration, path_ + ".playerKickDuration", error))
         return false;
     if (out_.m_PlayerTrauma < 0.0f || out_.m_PlayerTrauma > 0.4f)
         return Fail(error, path_ + ".playerTrauma", "must be between 0 and 0.4");
+    if (out_.m_TraumaCap < 0.0f || out_.m_TraumaCap > 0.4f)
+        return Fail(error, path_ + ".traumaCap", "must be between 0 and 0.4");
     return true;
 }
 
@@ -439,7 +560,8 @@ bool LoadDeath(const Json& root, EffectsDef& def, std::string& error)
     const Json& death_ = root.at("death");
     if (!RejectUnknown(death_,
                        {"enemyBurst", "enemyLife", "enemySpeed", "allyWisps", "allyLife", "allySpeed",
-                        "corpseGlow", "particleSize", "enemyColor", "allyColor", "corpseColor"},
+                        "corpseGlow", "glowRadius", "glowInnerRadius", "ringPad", "particleSize",
+                        "enemyColor", "allyColor", "corpseColor"},
                        path_, error))
         return false;
     DeathFxDef& out_ = def.m_Death;
@@ -456,6 +578,12 @@ bool LoadDeath(const Json& root, EffectsDef& def, std::string& error)
     if (!ReadNumber(death_, "allySpeed", path_, out_.m_AllySpeed, error))
         return false;
     if (!ReadNumber(death_, "corpseGlow", path_, out_.m_CorpseGlow, error))
+        return false;
+    if (!ReadNumber(death_, "glowRadius", path_, out_.m_GlowRadius, error))
+        return false;
+    if (!ReadNumber(death_, "glowInnerRadius", path_, out_.m_GlowInnerRadius, error))
+        return false;
+    if (!ReadNumber(death_, "ringPad", path_, out_.m_RingPad, error))
         return false;
     if (!ReadNumber(death_, "particleSize", path_, out_.m_ParticleSize, error))
         return false;
@@ -479,6 +607,12 @@ bool LoadDeath(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!RequireUnit(out_.m_CorpseGlow, path_ + ".corpseGlow", error))
         return false;
+    if (!RequirePositive(out_.m_GlowRadius, path_ + ".glowRadius", error))
+        return false;
+    if (!RequirePositive(out_.m_GlowInnerRadius, path_ + ".glowInnerRadius", error))
+        return false;
+    if (!RequireNonNegative(out_.m_RingPad, path_ + ".ringPad", error))
+        return false;
     if (!RequirePositive(out_.m_ParticleSize, path_ + ".particleSize", error))
         return false;
     return true;
@@ -491,8 +625,10 @@ bool LoadRelease(const Json& root, EffectsDef& def, std::string& error)
         !RequireObject(root.at("release"), path_, error))
         return false;
     const Json& release_ = root.at("release");
-    if (!RejectUnknown(release_, {"wispCount", "wispLife", "wispSpeed", "wispSize", "color"}, path_,
-                       error))
+    if (!RejectUnknown(release_,
+                       {"wispCount", "wispLife", "wispSpeed", "wispSize", "ringLifeScale", "ringPad",
+                        "color"},
+                       path_, error))
         return false;
     ReleaseFxDef& out_ = def.m_Release;
     if (!ReadInt(release_, "wispCount", path_, out_.m_WispCount, error))
@@ -503,6 +639,10 @@ bool LoadRelease(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadNumber(release_, "wispSize", path_, out_.m_WispSize, error))
         return false;
+    if (!ReadNumber(release_, "ringLifeScale", path_, out_.m_RingLifeScale, error))
+        return false;
+    if (!ReadNumber(release_, "ringPad", path_, out_.m_RingPad, error))
+        return false;
     if (!ReadColor(release_, "color", path_, out_.m_Color, error))
         return false;
     if (!RequireCount(out_.m_WispCount, 0, 48, path_ + ".wispCount", error))
@@ -512,6 +652,10 @@ bool LoadRelease(const Json& root, EffectsDef& def, std::string& error)
     if (!RequirePositive(out_.m_WispSpeed, path_ + ".wispSpeed", error))
         return false;
     if (!RequirePositive(out_.m_WispSize, path_ + ".wispSize", error))
+        return false;
+    if (!RequirePositive(out_.m_RingLifeScale, path_ + ".ringLifeScale", error))
+        return false;
+    if (!RequireNonNegative(out_.m_RingPad, path_ + ".ringPad", error))
         return false;
     return true;
 }
@@ -560,8 +704,9 @@ bool LoadArrows(const Json& root, EffectsDef& def, std::string& error)
         return false;
     const Json& arrows_ = root.at("arrows");
     if (!RejectUnknown(arrows_,
-                       {"trailLife", "trailWidth", "impactSparks", "impactLife", "windupLife",
-                        "sparkSize", "enemyColor", "allyColor", "windupColor"},
+                       {"trailLife", "trailWidth", "impactSparks", "impactLife", "impactSpeed",
+                        "windupLife", "windupCooldown", "windupPad", "sparkSize", "enemyColor",
+                        "allyColor", "windupColor"},
                        path_, error))
         return false;
     ArrowFxDef& out_ = def.m_Arrows;
@@ -573,7 +718,13 @@ bool LoadArrows(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadNumber(arrows_, "impactLife", path_, out_.m_ImpactLife, error))
         return false;
+    if (!ReadNumber(arrows_, "impactSpeed", path_, out_.m_ImpactSpeed, error))
+        return false;
     if (!ReadNumber(arrows_, "windupLife", path_, out_.m_WindupLife, error))
+        return false;
+    if (!ReadNumber(arrows_, "windupCooldown", path_, out_.m_WindupCooldown, error))
+        return false;
+    if (!ReadNumber(arrows_, "windupPad", path_, out_.m_WindupPad, error))
         return false;
     if (!ReadNumber(arrows_, "sparkSize", path_, out_.m_SparkSize, error))
         return false;
@@ -591,7 +742,13 @@ bool LoadArrows(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!RequirePositive(out_.m_ImpactLife, path_ + ".impactLife", error))
         return false;
+    if (!RequirePositive(out_.m_ImpactSpeed, path_ + ".impactSpeed", error))
+        return false;
     if (!RequirePositive(out_.m_WindupLife, path_ + ".windupLife", error))
+        return false;
+    if (!RequirePositive(out_.m_WindupCooldown, path_ + ".windupCooldown", error))
+        return false;
+    if (!RequireNonNegative(out_.m_WindupPad, path_ + ".windupPad", error))
         return false;
     if (!RequirePositive(out_.m_SparkSize, path_ + ".sparkSize", error))
         return false;
@@ -606,7 +763,8 @@ bool LoadAmbient(const Json& root, EffectsDef& def, std::string& error)
         return false;
     const Json& ambient_ = root.at("ambient");
     if (!RejectUnknown(ambient_,
-                       {"moteCount", "moteSpeed", "moteSize", "fogBands", "fogAlpha", "vignette",
+                       {"moteCount", "moteSpeed", "moteSize", "moteLifeMin", "moteLifeSpan", "moteDrag",
+                        "moteVerticalScale", "fogBands", "fogAlpha", "fogSize", "fogSpeed", "vignette",
                         "moteColor", "fogColor"},
                        path_, error))
         return false;
@@ -617,9 +775,21 @@ bool LoadAmbient(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadNumber(ambient_, "moteSize", path_, out_.m_MoteSize, error))
         return false;
+    if (!ReadNumber(ambient_, "moteLifeMin", path_, out_.m_MoteLifeMin, error))
+        return false;
+    if (!ReadNumber(ambient_, "moteLifeSpan", path_, out_.m_MoteLifeSpan, error))
+        return false;
+    if (!ReadNumber(ambient_, "moteDrag", path_, out_.m_MoteDrag, error))
+        return false;
+    if (!ReadNumber(ambient_, "moteVerticalScale", path_, out_.m_MoteVerticalScale, error))
+        return false;
     if (!ReadInt(ambient_, "fogBands", path_, out_.m_FogBands, error))
         return false;
     if (!ReadNumber(ambient_, "fogAlpha", path_, out_.m_FogAlpha, error))
+        return false;
+    if (!ReadNumber(ambient_, "fogSize", path_, out_.m_FogSize, error))
+        return false;
+    if (!ReadNumber(ambient_, "fogSpeed", path_, out_.m_FogSpeed, error))
         return false;
     if (!ReadNumber(ambient_, "vignette", path_, out_.m_Vignette, error))
         return false;
@@ -633,9 +803,21 @@ bool LoadAmbient(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!RequirePositive(out_.m_MoteSize, path_ + ".moteSize", error))
         return false;
+    if (!RequirePositive(out_.m_MoteLifeMin, path_ + ".moteLifeMin", error))
+        return false;
+    if (!RequireNonNegative(out_.m_MoteLifeSpan, path_ + ".moteLifeSpan", error))
+        return false;
+    if (!RequireNonNegative(out_.m_MoteDrag, path_ + ".moteDrag", error))
+        return false;
+    if (!RequireNonNegative(out_.m_MoteVerticalScale, path_ + ".moteVerticalScale", error))
+        return false;
     if (!RequireCount(out_.m_FogBands, 0, 8, path_ + ".fogBands", error))
         return false;
     if (!RequireUnit(out_.m_FogAlpha, path_ + ".fogAlpha", error))
+        return false;
+    if (!RequirePositive(out_.m_FogSize, path_ + ".fogSize", error))
+        return false;
+    if (!RequireNonNegative(out_.m_FogSpeed, path_ + ".fogSpeed", error))
         return false;
     if (!RequireUnit(out_.m_Vignette, path_ + ".vignette", error))
         return false;
@@ -648,7 +830,8 @@ bool LoadHud(const Json& root, EffectsDef& def, std::string& error)
     if (!RequireField(root, "hud", "effects", error) || !RequireObject(root.at("hud"), path_, error))
         return false;
     const Json& hud_ = root.at("hud");
-    if (!RejectUnknown(hud_, {"slotPulse", "healthFlash", "healthShake", "bannerFade"}, path_, error))
+    if (!RejectUnknown(hud_, {"slotPulse", "healthFlash", "healthShake", "bannerFade", "toastDuration"},
+                       path_, error))
         return false;
     HudFxDef& out_ = def.m_Hud;
     if (!ReadNumber(hud_, "slotPulse", path_, out_.m_SlotPulse, error))
@@ -659,13 +842,19 @@ bool LoadHud(const Json& root, EffectsDef& def, std::string& error)
         return false;
     if (!ReadNumber(hud_, "bannerFade", path_, out_.m_BannerFade, error))
         return false;
+    if (!ReadNumber(hud_, "toastDuration", path_, out_.m_ToastDuration, error))
+        return false;
     if (!RequirePositive(out_.m_SlotPulse, path_ + ".slotPulse", error))
         return false;
     if (!RequirePositive(out_.m_HealthFlash, path_ + ".healthFlash", error))
         return false;
     if (!RequireNonNegative(out_.m_HealthShake, path_ + ".healthShake", error))
         return false;
+    if (out_.m_HealthShake > 8.0f)
+        return Fail(error, path_ + ".healthShake", "must be at most 8");
     if (!RequirePositive(out_.m_BannerFade, path_ + ".bannerFade", error))
+        return false;
+    if (!RequirePositive(out_.m_ToastDuration, path_ + ".toastDuration", error))
         return false;
     return true;
 }
@@ -710,13 +899,15 @@ bool LoadEffects(const std::filesystem::path& path, EffectsDef& def, std::string
     if (!RequireObject(root_, "effects", error))
         return false;
     if (!RejectUnknown(root_,
-                       {"pool", "reduce", "raise", "soulBolt", "hit", "death", "release", "orders",
-                        "arrows", "ambient", "hud", "camera"},
+                       {"pool", "reduce", "burst", "raise", "soulBolt", "hit", "death", "release",
+                        "orders", "arrows", "ambient", "hud", "camera"},
                        "effects", error))
         return false;
     if (!LoadPool(root_, def, error))
         return false;
     if (!LoadReduce(root_, def, error))
+        return false;
+    if (!LoadBurst(root_, def, error))
         return false;
     if (!LoadRaise(root_, def, error))
         return false;
