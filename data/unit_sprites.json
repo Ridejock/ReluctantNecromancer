@@ -13,6 +13,7 @@
   "facingMinDistance": 10,
   "facingAxisRatio": 0.55,
   "facingConfirmTicks": 36,
+  "combatFacingConfirmTicks": 6,
   "walkFrames": 4,
   "walkPixelsPerFrame": 7.5,
   "walkMinDistance": 0.75,

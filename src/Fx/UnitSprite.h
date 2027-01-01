@@ -56,6 +56,7 @@ struct UnitSpriteAtlasDef {
     f32 m_FacingMinDistance = 6.0f;
     f32 m_FacingAxisRatio = 0.55f;
     i32 m_FacingConfirmTicks = 8;
+    i32 m_CombatFacingConfirmTicks = 6;
     i32 m_WalkFrames = 4;
     f32 m_WalkPixelsPerFrame = 7.5f;
     f32 m_WalkMinDistance = 0.75f;

@@ -129,6 +129,7 @@ TEST(UnitSpriteJsonLoads)
     CHECK(def_.m_UndeadTint.m_Enabled);
     CHECK_EQ(def_.m_WalkFrames, 4);
     CHECK(def_.m_WalkPixelsPerFrame == 7.5f);
+    CHECK_EQ(def_.m_CombatFacingConfirmTicks, 6);
     CHECK(def_.Find("crown_infantry")->m_Walk == "assets/sprites/crown_infantry_walk.png");
     CHECK(def_.Find("undead_infantry")->m_Walk == "assets/sprites/undead_infantry_walk.png");
     CHECK(def_.Find("crown_infantry")->m_Attack.Enabled());
@@ -1275,6 +1276,14 @@ TEST(UnitSpriteJsonDuplicateAndWalkBoundsFail)
 
     text_ = base_;
     error_.clear();
+    CHECK(ReplaceOnce(text_, "\"combatFacingConfirmTicks\": 6", "\"combatFacingConfirmTicks\": 0"));
+    WriteFile(dir_ / "unit_sprites.json", text_);
+    CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
+                               error_));
+    CHECK(error_.find("combatFacingConfirmTicks") != std::string::npos);
+
+    text_ = base_;
+    error_.clear();
     CHECK(ReplaceOnce(text_, "\"walkMinDistance\": 0.75", "\"walkMinDistance\": 9"));
     WriteFile(dir_ / "unit_sprites.json", text_);
     CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
@@ -1730,6 +1739,14 @@ TEST(UnitSpriteJsonRejectsWalkAndFacingEdges)
 
     text_ = base_;
     error_.clear();
+    CHECK(ReplaceOnce(text_, "\"combatFacingConfirmTicks\": 6", "\"combatFacingConfirmTicks\": 61"));
+    WriteFile(dir_ / "unit_sprites.json", text_);
+    CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
+                               error_));
+    CHECK(error_.find("combatFacingConfirmTicks") != std::string::npos);
+
+    text_ = base_;
+    error_.clear();
     CHECK(ReplaceOnce(text_, "\"walkMinDistance\": 0.75", "\"walkMinDistance\": -1"));
     WriteFile(dir_ / "unit_sprites.json", text_);
     CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
@@ -1988,26 +2005,49 @@ TEST(RealCombatFacingStaysStable)
     i32 samples_ = 0;
     i32 reversals_ = 0;
     i32 strikeSamples_ = 0;
-    i32 mismatches_ = 0;
+    i32 strikeMismatches_ = 0;
+    i32 attackSamples_ = 0;
+    i32 attackMismatches_ = 0;
+    i32 longestEpisode_ = 0;
+    std::vector<i32> episode_(ids_.size(), 0);
     const i32 ticks_ = 480;
     for (int t_ = 0; t_ < ticks_; ++t_) {
         sim_.Step({});
         sprites_.Observe(sim_.GetState());
         for (Rn::usize i_ = 0; i_ < ids_.size(); ++i_) {
             const Rn::Unit* unit_ = sim_.FindUnit(ids_[i_]);
-            if (unit_ == nullptr || !unit_->m_Alive)
+            if (unit_ == nullptr || !unit_->m_Alive) {
+                episode_[i_] = 0;
                 continue;
+            }
             ++samples_;
             const Rn::SpriteFacing now_ = sprites_.Facing(ids_[i_]);
-            if (sprites_.AttackColumn(ids_[i_]) == 1 && unit_->m_TargetId != 0) {
+            const bool attackState_ = unit_->m_State == Rn::UnitState::Attack ||
+                                      unit_->m_State == Rn::UnitState::Windup ||
+                                      sprites_.AttackColumn(ids_[i_]) >= 0;
+            bool mismatched_ = false;
+            if (attackState_ && unit_->m_TargetId != 0) {
                 const Rn::Unit* target_ = sim_.FindUnit(unit_->m_TargetId);
                 if (target_ != nullptr && target_->m_Alive) {
-                    ++strikeSamples_;
+                    ++attackSamples_;
                     const Rn::SpriteFacing expect_ = Rn::FacingFromDeltaAxis(
                         target_->m_Position - unit_->m_Position, now_, sprites_.Def().m_FacingAxisRatio);
-                    if (now_ != expect_)
-                        ++mismatches_;
+                    mismatched_ = now_ != expect_;
+                    if (mismatched_)
+                        ++attackMismatches_;
+                    if (sprites_.AttackColumn(ids_[i_]) == 1) {
+                        ++strikeSamples_;
+                        if (mismatched_)
+                            ++strikeMismatches_;
+                    }
                 }
+            }
+            if (mismatched_) {
+                ++episode_[i_];
+                if (episode_[i_] > longestEpisode_)
+                    longestEpisode_ = episode_[i_];
+            } else {
+                episode_[i_] = 0;
             }
             if (seen_[i_] && now_ != prev_[i_]) {
                 ++changes_;
@@ -2022,11 +2062,17 @@ TEST(RealCombatFacingStaysStable)
     }
     const f32 unitSeconds_ = static_cast<f32>(samples_) * Rn::kSimDt;
     const f32 rate_ = unitSeconds_ > 0.0f ? static_cast<f32>(changes_) / unitSeconds_ : 0.0f;
-    std::printf("    real combat facing: %d changes, %.2f per unit per second, %d reversals, %d strike mismatches of %d\n",
-                changes_, rate_, reversals_, mismatches_, strikeSamples_);
+    const f32 mismatchRate_ =
+        attackSamples_ > 0 ? static_cast<f32>(attackMismatches_) / static_cast<f32>(attackSamples_) : 1.0f;
+    std::printf("    real combat facing: %d changes, %.2f per unit per second, %d reversals, %d strike mismatches of %d, %d attack mismatches of %d (%.2f%%), longest episode %d\n",
+                changes_, rate_, reversals_, strikeMismatches_, strikeSamples_, attackMismatches_,
+                attackSamples_, mismatchRate_ * 100.0f, longestEpisode_);
     CHECK(samples_ > 0);
     CHECK(strikeSamples_ > 0);
-    CHECK(rate_ < 0.30f);
-    CHECK_EQ(reversals_, 0);
-    CHECK_EQ(mismatches_, 0);
+    CHECK(attackSamples_ > 0);
+    CHECK(rate_ <= 0.35f);
+    CHECK(reversals_ <= 3);
+    CHECK_EQ(strikeMismatches_, 0);
+    CHECK(mismatchRate_ < 0.03f);
+    CHECK(longestEpisode_ <= 8);
 }

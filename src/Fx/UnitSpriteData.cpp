@@ -317,7 +317,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                        {"cellWidth", "cellHeight", "anchorX", "anchorY", "scale", "healthBarPad",
                         "healthBarWidth", "healthBarHeight", "hideFullHealthBar", "facingHold",
                         "facingMinSpeed", "facingMinDistance", "facingAxisRatio",
-                        "facingConfirmTicks", "walkFrames",
+                        "facingConfirmTicks", "combatFacingConfirmTicks", "walkFrames",
                         "walkPixelsPerFrame", "walkMinDistance", "riseStartAlpha", "riseStartReveal",
                         "riseFxDim", "riseReadFraction", "lifecycleAnchorX", "lifecycleAnchorY",
                         "fallMs", "raiseLowMs", "undeadDeathMs", "allyRing", "windupRing",
@@ -351,6 +351,9 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
     if (!ReadNumber(root_, "facingAxisRatio", "unitSprites", def.m_FacingAxisRatio, error))
         return false;
     if (!ReadInt(root_, "facingConfirmTicks", "unitSprites", def.m_FacingConfirmTicks, error))
+        return false;
+    if (!ReadInt(root_, "combatFacingConfirmTicks", "unitSprites", def.m_CombatFacingConfirmTicks,
+                 error))
         return false;
     if (!ReadInt(root_, "walkFrames", "unitSprites", def.m_WalkFrames, error))
         return false;
@@ -400,6 +403,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return Fail(error, "unitSprites.facingAxisRatio", "must be between 0 and 2");
     if (def.m_FacingConfirmTicks < 1 || def.m_FacingConfirmTicks > 60)
         return Fail(error, "unitSprites.facingConfirmTicks", "must be an integer from 1 to 60");
+    if (def.m_CombatFacingConfirmTicks < 1 || def.m_CombatFacingConfirmTicks > 60)
+        return Fail(error, "unitSprites.combatFacingConfirmTicks", "must be an integer from 1 to 60");
     if (def.m_WalkFrames < 1 || def.m_WalkFrames > 16)
         return Fail(error, "unitSprites.walkFrames", "must be an integer from 1 to 16");
     if (!(def.m_WalkPixelsPerFrame > 0.0f))
