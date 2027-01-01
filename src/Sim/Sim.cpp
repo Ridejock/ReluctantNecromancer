@@ -169,14 +169,23 @@ RaiseBlock Sim::QueryRaise(const Vec2& cursor) const
         return RaiseBlock::Cooldown;
     if (Distance(player_->m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_CastRange)
         return RaiseBlock::OutOfRange;
-    if (m_State.m_BindingUsed >= m_State.m_BindingMax)
-        return RaiseBlock::SlotsFull;
+    const i32 freeSlots_ = m_State.m_BindingMax - m_State.m_BindingUsed;
+    bool sawCorpse_ = false;
+    bool sawAffordable_ = false;
     for (const Corpse& corpse_ : m_State.m_Corpses) {
-        if (!corpse_.m_Consumed &&
-            Distance(corpse_.m_Position, cursor) <= m_Catalog.m_Combat.m_Raise.m_Radius)
-            return RaiseBlock::None;
+        if (corpse_.m_Consumed ||
+            Distance(corpse_.m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_Radius)
+            continue;
+        sawCorpse_ = true;
+        const UnitDef* raised_ = m_Catalog.FindUnit(corpse_.m_RaisesTo);
+        if (raised_ != nullptr && raised_->m_SlotCost <= freeSlots_)
+            sawAffordable_ = true;
     }
-    return RaiseBlock::NoCorpse;
+    if (!sawCorpse_)
+        return RaiseBlock::NoCorpse;
+    if (!sawAffordable_ || freeSlots_ <= 0)
+        return RaiseBlock::SlotsFull;
+    return RaiseBlock::None;
 }
 
 i32 Sim::WaveCount() const
@@ -190,14 +199,25 @@ i32 Sim::NextWaveTicks() const
         return 0;
     if (m_State.m_WaveIndex >= WaveCount() || m_State.m_WaveSpawned)
         return 0;
-    if (m_State.m_WaveWait > 0)
-        return m_State.m_WaveWait;
     if (m_State.m_WaveIndex > 0 && !WaveCleared())
         return 0;
     const WaveDef& wave_ = m_Catalog.m_Encounter.m_Waves[static_cast<usize>(m_State.m_WaveIndex)];
+    i32 ticks_ = MaxI(0, m_State.m_WaveWait);
     if (wave_.m_RequireRaise && !m_State.m_HasRaised && wave_.m_RaiseTimeoutTicks > 0)
-        return MaxI(0, wave_.m_RaiseTimeoutTicks - m_State.m_RaiseWait);
-    return 0;
+        ticks_ += MaxI(0, wave_.m_RaiseTimeoutTicks - m_State.m_RaiseWait);
+    return ticks_;
+}
+
+i32 Sim::UpcomingWaveNumber() const
+{
+    if (m_State.m_WaveIndex >= WaveCount())
+        return WaveCount();
+    return m_State.m_WaveIndex + 1;
+}
+
+bool Sim::CurrentWaveSpawned() const
+{
+    return m_State.m_WaveSpawned;
 }
 
 u32 Sim::DebugSpawn(const std::string& unitId, const Vec2& position)
@@ -230,6 +250,14 @@ void Sim::DebugDamage(u32 id, i32 amount)
         KillUnit(*unit_);
     RecountSlots();
     CheckEnd();
+}
+
+void Sim::DebugForceTarget(u32 unitId, u32 targetId)
+{
+    if (Unit* unit_ = FindUnitMut(unitId)) {
+        unit_->m_TargetId = targetId;
+        unit_->m_DebugLockTarget = true;
+    }
 }
 
 void Sim::DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange)
@@ -449,7 +477,9 @@ void Sim::UpdateAi()
             continue;
         }
 
-        if (unit_.m_Faction == Faction::Enemy) {
+        if (unit_.m_DebugLockTarget) {
+            // Test hook: keep a forced target so friendly-fire guards can be asserted.
+        } else if (unit_.m_Faction == Faction::Enemy) {
             unit_.m_TargetId = PickEnemyTarget(unit_);
         } else {
             unit_.m_TargetId = PickAllyTarget(unit_);

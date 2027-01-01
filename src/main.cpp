@@ -4,6 +4,7 @@
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -52,7 +53,7 @@ protected:
         input_.BindAction("Release", {Emerald::Key::F});
         input_.BindAction("Retry", {Emerald::Key::R});
         input_.BindAction("Pause", {Emerald::Key::Escape});
-        input_.BindAction("Debug", {Emerald::Key::F3});
+        input_.BindAction("Debug", {Emerald::Key::F2});
         input_.BindAction("Controls", {Emerald::Key::Tab});
         input_.BindAction("Quit", {Emerald::Key::F4});
 
@@ -155,10 +156,16 @@ private:
             if (flash_.m_Ticks > 0)
                 --flash_.m_Ticks;
         }
+        m_Flashes.erase(std::remove_if(m_Flashes.begin(), m_Flashes.end(),
+                                       [](const Flash& flash) { return flash.m_Ticks <= 0; }),
+                        m_Flashes.end());
         for (Puff& puff_ : m_Puffs) {
             if (puff_.m_Ticks > 0)
                 --puff_.m_Ticks;
         }
+        m_Puffs.erase(std::remove_if(m_Puffs.begin(), m_Puffs.end(),
+                                     [](const Puff& puff) { return puff.m_Ticks <= 0; }),
+                      m_Puffs.end());
     }
 
     [[nodiscard]] bool IsFlashing(u32 id) const
@@ -357,12 +364,16 @@ private:
         const char* order_ = state_.m_Order == Rn::OrderKind::Assault ? "ORDER ASSAULT" : "ORDER RECALL";
         Emerald::DrawDebugText(renderer, {28.0f, 92.0f}, order_, {0.92f, 0.78f, 0.42f, 1.0f}, 2);
 
-        const i32 waveShown_ = Rn::MinI(state_.m_WaveIndex + 1, m_Sim.WaveCount());
-        std::string wave_ = "WAVE " + std::to_string(waveShown_) + "/" + std::to_string(m_Sim.WaveCount());
+        std::string wave_;
         const i32 nextTicks_ = m_Sim.NextWaveTicks();
-        if (nextTicks_ > 0) {
+        if (!m_Sim.CurrentWaveSpawned() && nextTicks_ > 0) {
             const i32 tenths_ = (nextTicks_ * 10) / Rn::kSimHz;
-            wave_ += "  NEXT " + std::to_string(tenths_ / 10) + "." + std::to_string(tenths_ % 10) + "S";
+            wave_ = "NEXT WAVE " + std::to_string(m_Sim.UpcomingWaveNumber()) + " IN " +
+                    std::to_string(tenths_ / 10) + "." + std::to_string(tenths_ % 10) + "S";
+        } else {
+            const i32 current_ = m_Sim.CurrentWaveSpawned() ? m_Sim.UpcomingWaveNumber()
+                                                            : Rn::MaxI(1, m_Sim.UpcomingWaveNumber() - 1);
+            wave_ = "WAVE " + std::to_string(current_) + "/" + std::to_string(m_Sim.WaveCount());
         }
         Emerald::DrawDebugText(renderer, {28.0f, 114.0f}, wave_, {0.82f, 0.84f, 0.78f, 1.0f}, 2);
 
@@ -396,9 +407,9 @@ private:
 
         if (m_ShowControls) {
             Emerald::DrawDebugText(
-                renderer, {16.0f, static_cast<f32>(pixels.y) - 22.0f},
-                "WASD MOVE  LMB BOLT  RMB RAISE  E RECALL  Q ASSAULT  F RELEASE  R RETRY  TAB HUD",
-                {0.78f, 0.80f, 0.74f, 1.0f}, 1);
+                renderer, {16.0f, static_cast<f32>(pixels.y) - 28.0f},
+                "WASD MOVE  LMB BOLT  RMB RAISE  E RECALL  Q ASSAULT  F RELEASE  R RETRY  F2 DEBUG  TAB HUD",
+                {0.90f, 0.92f, 0.84f, 1.0f}, 2);
         }
 
         if (m_Paused) {

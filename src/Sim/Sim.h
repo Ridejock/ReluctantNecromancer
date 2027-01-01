@@ -28,6 +28,7 @@ struct Unit {
     u32 m_TargetId = 0;
     i32 m_RiseTicks = 0;
     bool m_Alive = true;
+    bool m_DebugLockTarget = false;
 };
 
 struct Corpse {
@@ -91,6 +92,8 @@ public:
     [[nodiscard]] RaiseBlock QueryRaise(const Vec2& cursor) const;
     [[nodiscard]] i32 WaveCount() const;
     [[nodiscard]] i32 NextWaveTicks() const;
+    [[nodiscard]] i32 UpcomingWaveNumber() const;
+    [[nodiscard]] bool CurrentWaveSpawned() const;
 
     // Test helpers: still go through the same spawn/damage rules as play.
     u32 DebugSpawn(const std::string& unitId, const Vec2& position);
@@ -98,6 +101,7 @@ public:
     void DebugSetUnitPosition(u32 id, const Vec2& position);
     void DebugDamage(u32 id, i32 amount);
     void DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange);
+    void DebugForceTarget(u32 unitId, u32 targetId);
 
 private:
     void SetFeedback(std::string text);

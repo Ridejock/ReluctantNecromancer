@@ -22,9 +22,10 @@
       "requireRaise": true,
       "raiseTimeout": 14,
       "spawns": [
-        { "unit": "crown_infantry", "x": 1180, "y": 140 },
-        { "unit": "crown_infantry", "x": 1220, "y": 360 },
-        { "unit": "crown_infantry", "x": 1180, "y": 580 }
+        { "unit": "crown_infantry", "x": 80, "y": 160 },
+        { "unit": "crown_infantry", "x": 80, "y": 560 },
+        { "unit": "crown_infantry", "x": 1200, "y": 160 },
+        { "unit": "crown_infantry", "x": 1200, "y": 560 }
       ]
     }
   ]

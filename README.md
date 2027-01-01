@@ -49,7 +49,7 @@ The Windows executable uses the static C/C++ runtime.
 | F | Release the ally nearest the cursor (after victory only) |
 | Esc | Pause |
 | R | Retry the encounter |
-| F3 | Debug overlay |
+| F2 | Debug overlay |
 | Tab | Toggle controls strip |
 | F4 | Quit |
 
