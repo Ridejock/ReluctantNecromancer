@@ -18,17 +18,21 @@ West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48
 
 `scale` is **1**. The arena and the 1280×720 window map one world unit to one pixel, the authored body is 36 px tall, and the previous placeholder drew at about 43 px. Integer scale 1 keeps the sprite inside that current player scale, leaves the 12 px collision radius at the feet, and stays crisp with nearest-neighbor sampling. Scale 2 would double the body relative to soldiers and the collision circle.
 
+The player is drawn after every other unit so a packed army cannot hide him. A warm ground ring from `marker` sits under the feet, can be turned off in data, and is dimmed by `marker.reduceAlpha` in reduce-effects mode. The health bar uses `characterHeight` and `healthBarPad` so it sits just above the hair.
+
 ## Animation
 
 - Foot anchor `(24, 47)` stays fixed. The sim position is the foot point.
 - Facing: any nonzero horizontal displacement uses East/West; otherwise North/South. Diagonals therefore face East or West. Facing is kept when stopped.
-- Walk advances one of four frames every `walkPixelsPerFrame` (7.5) of **actual** displacement. Blocked or zero movement does not advance. Phase is kept across turns. Idle is shown when stationary.
-- Cast plays once at `castFps` (12, about 83 ms/frame) and does not loop. The soul bolt still resolves on input, so the release frame (column 2) is shown immediately, then recovery. Anticipation is skipped. Casting faces the aim with the same diagonal rule, then resumes the movement facing.
+- Walk advances one of `walkFrames` frames every `walkPixelsPerFrame` (7.5) of **actual** displacement. Blocked or zero movement does not advance. Phase is kept across turns. Idle is shown when stationary.
+- Cast plays once at `castFps` (12, about 83 ms/frame) and does not loop. The soul bolt still resolves on input, so the release frame (column 2) is shown immediately, then recovery. The starting tick does not advance the cast timer, so release and recovery each last about 83 ms. Anticipation is skipped. A shot is detected from the soul-bolt cooldown restarting, so a point-blank bolt that dies in the same step still plays the cast. Casting faces the bolt velocity, or the aim from the pre-move position, then resumes the movement facing.
 - Raise (RMB) reuses the same release/recovery presentation and does not add time, lock movement, or change cooldowns.
 
 ## Palm FX
 
-Local palm pixels: South `(13, 35)`, East `(35, 35)`, North `(38, 27)`, West `(12, 35)` (`47 - east.x`). Caster-side particles, muzzle glow and the rendered bolt start at the palm. Projectile spawn and collision stay on the sim path. Raise rune and target effects stay on the corpse.
+Local palm pixels: South `(13, 35)`, East `(35, 35)`, North `(38, 27)`, West `(12, 35)` (`47 - east.x`). Caster-side particles, muzzle glow and the rendered bolt start at the palm. The rendered bolt still starts at the palm when effects are fully disabled; only the muzzle particles and ring are skipped. `boltDrawDecay` eases that presentation offset back to the sim path. Projectile spawn and collision stay on the sim path. Raise rune and target effects stay on the corpse. Player hit flash draws a brief additive overlay in the flash color and is dimmed in reduce-effects mode.
+
+Sprite paths must be relative and stay inside the asset root. Absolute paths and `..` fail at load.
 
 ## Capture
 
@@ -47,4 +51,4 @@ ReluctantNecromancer --stage player --pose cast --facing w --shot player-cast-w.
 
 ## Tests
 
-Headless tests cover facing selection including diagonals and retention, the distance accumulator (no advance when blocked, phase kept across turns), cast timing and no-delay behavior, West mirror palm `x = 47 - x_E`, `player_sprite.json` validation, and sim-hash invariance with sprite presentation on or off.
+Headless tests cover facing selection including diagonals and retention, North atlas rows, foot placement, palm scaling, the distance accumulator (no advance when blocked, phase kept across turns), cast timing including the held first frame and recovery, point-blank shots, cast facing while moving, West mirror palm `x = 47 - x_E`, `player_sprite.json` validation including rejected absolute and parent paths, palm bolt starts with effects off, marker and health-bar data, and sim-hash invariance with sprite presentation on or off.

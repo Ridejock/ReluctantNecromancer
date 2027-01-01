@@ -81,8 +81,13 @@ TEST(PlayerSpriteJsonLoads)
     CHECK_EQ(def_.m_AnchorX, 24);
     CHECK_EQ(def_.m_AnchorY, 47);
     CHECK_EQ(def_.m_Scale, 1);
+    CHECK_EQ(def_.m_WalkFrames, 4);
+    CHECK_EQ(def_.m_CharacterHeight, 36);
     CHECK(def_.m_WalkPixelsPerFrame == 7.5f);
     CHECK(def_.m_CastFps == 12.0f);
+    CHECK(def_.m_BoltDrawDecay > 0.0f && def_.m_BoltDrawDecay < 1.0f);
+    CHECK(def_.m_Marker.m_Enabled);
+    CHECK(def_.m_Marker.m_Radius > 0.0f);
     CHECK_EQ(def_.m_PalmWest.m_X, 47 - def_.m_PalmEast.m_X);
 }
 
@@ -252,7 +257,6 @@ TEST(CastShowsReleaseImmediatelyAndDoesNotDelayBolt)
     fire_.m_Aim = sim_.Player()->m_Position + Rn::Vec2{80.0f, 0.0f};
     sim_.Step(fire_);
     sprite_.Observe(sim_.GetState(), fire_.m_Aim);
-    sprite_.Tick();
 
     CHECK(!sim_.GetState().m_Projectiles.empty());
     CHECK(sim_.GetState().m_SoulBoltCooldown > cooldownBefore_);
@@ -263,15 +267,23 @@ TEST(CastShowsReleaseImmediatelyAndDoesNotDelayBolt)
     CHECK_EQ(sprite_.Pose().m_Column, 1);
     CHECK(sprite_.Facing() == Rn::SpriteFacing::East);
 
+    sprite_.Tick();
+    CHECK(sprite_.Casting());
+    CHECK_EQ(sprite_.CastColumn(), 1);
+
     const f32 frame_ = 1.0f / sprite_.Def().m_CastFps;
     i32 ticks_ = 1;
-    while (sprite_.Casting() && ticks_ < 20) {
+    bool sawRecovery_ = false;
+    while (sprite_.Casting() && ticks_ < 24) {
         sprite_.Tick();
         ++ticks_;
+        if (sprite_.Casting() && sprite_.CastColumn() == 2)
+            sawRecovery_ = true;
     }
+    CHECK(sawRecovery_);
     CHECK(!sprite_.Casting());
-    CHECK(ticks_ >= 8);
-    CHECK(static_cast<f32>(ticks_) * Rn::kSimDt + 0.02f >= frame_ * 2.0f);
+    CHECK(ticks_ >= 10);
+    CHECK(static_cast<f32>(ticks_ - 1) * Rn::kSimDt + 0.02f >= frame_ * 2.0f);
     CHECK(sprite_.Facing() == Rn::SpriteFacing::East);
 }
 
@@ -423,4 +435,200 @@ TEST(PalmMuzzleUsesSpriteAnchor)
     const Rn::Vec2 drawn_ = fx_.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
     CHECK(std::fabs(drawn_.x - palm_.x) < 0.01f);
     CHECK(std::fabs(drawn_.y - palm_.y) < 0.01f);
+}
+
+TEST(NorthAtlasRowAndIdleColumn)
+{
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    sprite_.DebugMove({40.0f, 40.0f}, {40.0f, 30.0f});
+    CHECK(sprite_.Facing() == Rn::SpriteFacing::North);
+    CHECK(sprite_.Pose().m_Sheet == Rn::SpriteSheet::Walk);
+    CHECK_EQ(sprite_.Pose().m_Row, 2);
+    sprite_.DebugMove({40.0f, 30.0f}, {40.0f, 30.0f});
+    CHECK(sprite_.Pose().m_Sheet == Rn::SpriteSheet::Idle);
+    CHECK_EQ(sprite_.Pose().m_Column, 2);
+    CHECK_EQ(sprite_.Pose().m_Row, 0);
+    sprite_.DebugCast({40.0f, 30.0f}, {40.0f, 10.0f});
+    CHECK(sprite_.Pose().m_Sheet == Rn::SpriteSheet::Cast);
+    CHECK_EQ(sprite_.Pose().m_Row, 2);
+}
+
+TEST(FootStaysOnSimPosition)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    sprite_.Observe(sim_.GetState(), {400.0f, 360.0f});
+    CHECK(sim_.Player() != nullptr);
+    CHECK(std::fabs(sprite_.Foot().x - sim_.Player()->m_Position.x) < 0.001f);
+    CHECK(std::fabs(sprite_.Foot().y - sim_.Player()->m_Position.y) < 0.001f);
+}
+
+TEST(PalmOffsetUsesSpriteScale)
+{
+    Rn::PlayerSpriteDef def_ = LoadSpriteOrDie();
+    def_.m_Scale = 2;
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(def_);
+    const Rn::Vec2 foot_{50.0f, 80.0f};
+    const Rn::Vec2 palm_ = sprite_.PalmWorld(foot_, Rn::SpriteFacing::East);
+    CHECK(std::fabs(palm_.x - (foot_.x + 2.0f * static_cast<f32>(def_.m_PalmEast.m_X - def_.m_AnchorX))) <
+          0.001f);
+    CHECK(std::fabs(palm_.y - (foot_.y + 2.0f * static_cast<f32>(def_.m_PalmEast.m_Y - def_.m_AnchorY))) <
+          0.001f);
+}
+
+TEST(DiagonalFacingUsesHorizontalComponent)
+{
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    sprite_.DebugMove({0.0f, 0.0f}, {4.0f, -4.0f});
+    CHECK(sprite_.Facing() == Rn::SpriteFacing::East);
+    sprite_.DebugMove({4.0f, -4.0f}, {0.0f, -8.0f});
+    CHECK(sprite_.Facing() == Rn::SpriteFacing::West);
+    sprite_.DebugMove({0.0f, -8.0f}, {4.0f, -4.0f});
+    CHECK(sprite_.Facing() == Rn::SpriteFacing::East);
+    sprite_.DebugMove({4.0f, -4.0f}, {0.0f, 0.0f});
+    CHECK(sprite_.Facing() == Rn::SpriteFacing::West);
+}
+
+TEST(PlayerSpriteJsonMissingFieldFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-sprite-validate";
+    std::filesystem::create_directories(dir_);
+    std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "player_sprite.json");
+    const auto pos_ = text_.find("\"castFps\": 12,");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"castFps\": 12,").size(), "");
+    WriteFile(dir_ / "player_sprite.json", text_);
+    Rn::PlayerSpriteDef def_;
+    std::string error_;
+    const bool ok_ = Rn::LoadPlayerSprite(dir_ / "player_sprite.json", RN_ROOT_DIR, def_, error_);
+    CHECK(!ok_);
+    CHECK(error_.find("castFps") != std::string::npos);
+}
+
+TEST(PlayerSpriteJsonAbsoluteAndParentPathsFail)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-sprite-validate";
+    std::filesystem::create_directories(dir_);
+    std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "player_sprite.json");
+    const auto pos_ = text_.find("assets/sprites/necromancer_idle.png");
+    CHECK(pos_ != std::string::npos);
+    std::string absText_ = text_;
+    absText_.replace(pos_, std::string("assets/sprites/necromancer_idle.png").size(),
+                     "/tmp/necromancer_idle.png");
+    WriteFile(dir_ / "player_sprite.json", absText_);
+    Rn::PlayerSpriteDef def_;
+    std::string error_;
+    CHECK(!Rn::LoadPlayerSprite(dir_ / "player_sprite.json", RN_ROOT_DIR, def_, error_));
+    CHECK(error_.find("relative") != std::string::npos ||
+          error_.find("asset root") != std::string::npos);
+
+    std::string parentText_ = text_;
+    parentText_.replace(pos_, std::string("assets/sprites/necromancer_idle.png").size(),
+                        "assets/sprites/../sprites/necromancer_idle.png");
+    WriteFile(dir_ / "player_sprite.json", parentText_);
+    error_.clear();
+    CHECK(!Rn::LoadPlayerSprite(dir_ / "player_sprite.json", RN_ROOT_DIR, def_, error_));
+    CHECK(error_.find("asset root") != std::string::npos);
+}
+
+TEST(PointBlankShotStillStartsCast)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    sprite_.Observe(sim_.GetState(), {400.0f, 360.0f});
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    sprite_.Observe(sim_.GetState(), {416.0f, 360.0f});
+    sim_.DebugSpawn("crown_infantry", {416.0f, 360.0f});
+    Rn::InputFrame fire_;
+    fire_.m_Fire = true;
+    fire_.m_Aim = {416.0f, 360.0f};
+    sim_.Step(fire_);
+    sprite_.Observe(sim_.GetState(), fire_.m_Aim);
+    CHECK(sim_.GetState().m_SoulBoltCooldown > 0);
+    CHECK(sprite_.Casting());
+    CHECK_EQ(sprite_.CastColumn(), 1);
+}
+
+TEST(CastFacingUsesFireAimWhileMoving)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    sprite_.Observe(sim_.GetState(), {401.0f, 280.0f});
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    sprite_.Observe(sim_.GetState(), {401.0f, 280.0f});
+    Rn::InputFrame fire_;
+    fire_.m_Fire = true;
+    fire_.m_MoveX = 1.0f;
+    fire_.m_Aim = {401.0f, 280.0f};
+    sim_.Step(fire_);
+    sprite_.Observe(sim_.GetState(), fire_.m_Aim);
+    CHECK(sim_.Player() != nullptr);
+    CHECK(sim_.Player()->m_Position.x > 400.0f);
+    CHECK(sprite_.Casting());
+    CHECK(sprite_.Facing() == Rn::SpriteFacing::East);
+}
+
+TEST(CastHoldKeepsReleaseOnStartingTick)
+{
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    sprite_.DebugCast({10.0f, 10.0f}, {40.0f, 10.0f});
+    CHECK_EQ(sprite_.CastColumn(), 1);
+    sprite_.Tick();
+    CHECK(sprite_.Casting());
+    CHECK_EQ(sprite_.CastColumn(), 1);
+    for (int i_ = 0; i_ < 5; ++i_)
+        sprite_.Tick();
+    CHECK(sprite_.Casting());
+    CHECK_EQ(sprite_.CastColumn(), 2);
+}
+
+TEST(EffectsDisabledBoltStillStartsAtPalm)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::PlayerSprite sprite_;
+    sprite_.Start(LoadSpriteOrDie());
+    Rn::Effects fx_;
+    fx_.Start(LoadEffectsOrDie(), 1280.0f, 720.0f);
+    fx_.SetEnabled(false);
+    fx_.SetBoltDrawDecay(sprite_.Def().m_BoltDrawDecay);
+    sprite_.Observe(sim_.GetState(), {900.0f, 360.0f});
+    fx_.SetCasterPalm(sprite_.Palm());
+    fx_.Observe(sim_.GetState());
+    Rn::InputFrame fire_;
+    fire_.m_Fire = true;
+    fire_.m_Aim = sim_.Player()->m_Position + Rn::Vec2{80.0f, 0.0f};
+    sim_.Step(fire_);
+    sprite_.Observe(sim_.GetState(), fire_.m_Aim);
+    fx_.SetCasterPalm(sprite_.Palm());
+    fx_.Observe(sim_.GetState());
+    CHECK(!sim_.GetState().m_Projectiles.empty());
+    const Rn::Projectile& bolt_ = sim_.GetState().m_Projectiles.front();
+    const Rn::Vec2 drawn_ = fx_.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
+    const Rn::Vec2 palm_ = sprite_.Palm();
+    CHECK(std::fabs(drawn_.x - palm_.x) < 0.01f);
+    CHECK(std::fabs(drawn_.y - palm_.y) < 0.01f);
+}
+
+TEST(MarkerAndHealthBarComeFromData)
+{
+    const Rn::PlayerSpriteDef def_ = LoadSpriteOrDie();
+    CHECK(def_.m_Marker.m_Enabled);
+    CHECK(def_.m_Marker.m_Color.m_A > 0.0f);
+    CHECK(def_.m_HealthBarPad >= 0);
+    CHECK(def_.m_CharacterHeight + def_.m_HealthBarPad < def_.m_AnchorY + 10);
 }

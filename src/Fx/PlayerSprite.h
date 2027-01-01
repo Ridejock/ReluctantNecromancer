@@ -11,6 +11,20 @@ struct SpritePoint {
     i32 m_Y = 0;
 };
 
+struct SpriteColor {
+    f32 m_R = 1.0f;
+    f32 m_G = 1.0f;
+    f32 m_B = 1.0f;
+    f32 m_A = 1.0f;
+};
+
+struct PlayerMarkerDef {
+    bool m_Enabled = true;
+    f32 m_Radius = 14.0f;
+    f32 m_ReduceAlpha = 0.35f;
+    SpriteColor m_Color{0.95f, 0.82f, 0.42f, 0.55f};
+};
+
 struct PlayerSpriteDef {
     std::string m_Idle;
     std::string m_Walk;
@@ -20,12 +34,17 @@ struct PlayerSpriteDef {
     i32 m_AnchorX = 24;
     i32 m_AnchorY = 47;
     i32 m_Scale = 1;
+    i32 m_CharacterHeight = 36;
+    i32 m_HealthBarPad = 3;
+    i32 m_WalkFrames = 4;
     f32 m_WalkPixelsPerFrame = 7.5f;
     f32 m_CastFps = 12.0f;
+    f32 m_BoltDrawDecay = 0.72f;
     SpritePoint m_PalmSouth{13, 35};
     SpritePoint m_PalmEast{35, 35};
     SpritePoint m_PalmNorth{38, 27};
     SpritePoint m_PalmWest{12, 35};
+    PlayerMarkerDef m_Marker;
 };
 
 enum class SpriteFacing : u8 { South, East, North, West };
@@ -67,7 +86,7 @@ public:
 
 private:
     void ApplyDisplacement(const Vec2& delta);
-    void BeginCast(const Vec2& from, const Vec2& aim);
+    void BeginCast(const Vec2& direction);
     [[nodiscard]] SpriteFacing FacingFrom(const Vec2& delta, SpriteFacing fallback) const;
     [[nodiscard]] i32 FacingRow(SpriteFacing facing) const;
     [[nodiscard]] i32 IdleColumn(SpriteFacing facing) const;
@@ -79,12 +98,15 @@ private:
     bool m_HasPose = false;
     bool m_Moving = false;
     bool m_Casting = false;
+    bool m_CastHold = false;
     i32 m_WalkFrame = 0;
     i32 m_CastColumn = 1;
     f32 m_WalkDistance = 0.0f;
     f32 m_CastTime = 0.0f;
     Vec2 m_PrevPosition;
     Vec2 m_Foot;
+    i32 m_PrevBoltCooldown = 0;
+    i32 m_PrevRaiseCooldown = 0;
     u32 m_PrevNewestBolt = 0;
     i32 m_PrevRising = 0;
 };

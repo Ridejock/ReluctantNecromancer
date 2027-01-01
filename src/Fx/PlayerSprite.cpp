@@ -52,12 +52,15 @@ void PlayerSprite::Reset()
     m_HasPose = false;
     m_Moving = false;
     m_Casting = false;
+    m_CastHold = false;
     m_WalkFrame = 0;
     m_CastColumn = 1;
     m_WalkDistance = 0.0f;
     m_CastTime = 0.0f;
     m_PrevPosition = {};
     m_Foot = {};
+    m_PrevBoltCooldown = 0;
+    m_PrevRaiseCooldown = 0;
     m_PrevNewestBolt = 0;
     m_PrevRising = 0;
 }
@@ -147,17 +150,19 @@ void PlayerSprite::ApplyDisplacement(const Vec2& delta)
     m_WalkDistance += dist_;
     const f32 stride_ = m_Def.m_WalkPixelsPerFrame;
     if (stride_ > 0.0f) {
+        const i32 frames_ = m_Def.m_WalkFrames > 0 ? m_Def.m_WalkFrames : 1;
         const i32 steps_ = static_cast<i32>(m_WalkDistance / stride_);
-        m_WalkFrame = steps_ % 4;
+        m_WalkFrame = steps_ % frames_;
     }
 }
 
-void PlayerSprite::BeginCast(const Vec2& from, const Vec2& aim)
+void PlayerSprite::BeginCast(const Vec2& direction)
 {
     m_Casting = true;
+    m_CastHold = true;
     m_CastTime = 0.0f;
     m_CastColumn = 1;
-    m_CastFacing = FacingFrom(aim - from, m_MoveFacing);
+    m_CastFacing = FacingFrom(direction, m_MoveFacing);
     m_Facing = m_CastFacing;
 }
 
@@ -172,24 +177,38 @@ void PlayerSprite::Observe(const SimState& state, const Vec2& aim)
     m_Foot = player_->m_Position;
     if (!m_HasPose) {
         m_PrevPosition = player_->m_Position;
+        m_PrevBoltCooldown = state.m_SoulBoltCooldown;
+        m_PrevRaiseCooldown = state.m_RaiseCooldown;
         m_PrevNewestBolt = NewestSoulBolt(state);
         m_PrevRising = CountRising(state);
         m_HasPose = true;
         return;
     }
 
+    const Vec2 fireFrom_ = m_PrevPosition;
     ApplyDisplacement(player_->m_Position - m_PrevPosition);
 
     const u32 newest_ = NewestSoulBolt(state);
-    const bool fired_ = newest_ != 0 && newest_ != m_PrevNewestBolt;
+    const bool fired_ = state.m_SoulBoltCooldown > m_PrevBoltCooldown;
     const i32 rising_ = CountRising(state);
-    const bool raised_ = rising_ > m_PrevRising;
-    if (fired_)
-        BeginCast(player_->m_Position, aim);
-    else if (raised_)
-        BeginCast(player_->m_Position, aim);
+    const bool raised_ =
+        rising_ > m_PrevRising || state.m_RaiseCooldown > m_PrevRaiseCooldown;
+    Vec2 castDir_ = aim - fireFrom_;
+    if (fired_) {
+        for (const Projectile& bolt_ : state.m_Projectiles) {
+            if (bolt_.m_Kind == ProjectileKind::SoulBolt && bolt_.m_Id == newest_) {
+                castDir_ = bolt_.m_Velocity;
+                break;
+            }
+        }
+        BeginCast(castDir_);
+    } else if (raised_) {
+        BeginCast(aim - fireFrom_);
+    }
 
     m_PrevPosition = player_->m_Position;
+    m_PrevBoltCooldown = state.m_SoulBoltCooldown;
+    m_PrevRaiseCooldown = state.m_RaiseCooldown;
     m_PrevNewestBolt = newest_;
     m_PrevRising = rising_;
 }
@@ -198,6 +217,10 @@ void PlayerSprite::Tick()
 {
     if (!m_Casting)
         return;
+    if (m_CastHold) {
+        m_CastHold = false;
+        return;
+    }
     m_CastTime += kSimDt;
     const f32 frame_ = m_Def.m_CastFps > 0.0f ? 1.0f / m_Def.m_CastFps : kSimDt;
     if (m_CastTime >= frame_ * 2.0f) {
@@ -223,7 +246,7 @@ void PlayerSprite::DebugMove(const Vec2& from, const Vec2& to)
 void PlayerSprite::DebugCast(const Vec2& aimFrom, const Vec2& aim)
 {
     m_Foot = aimFrom;
-    BeginCast(aimFrom, aim);
+    BeginCast(aim - aimFrom);
 }
 
 void PlayerSprite::DebugRaise(const Vec2& aimFrom, const Vec2& aim)

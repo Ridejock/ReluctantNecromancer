@@ -253,6 +253,7 @@ public:
     void SetReduce(bool reduce);
     void SetCasterPalm(const Vec2& palm);
     void ClearCasterPalm();
+    void SetBoltDrawDecay(f32 decay);
     void Observe(const SimState& state);
     void Tick();
 
@@ -349,6 +350,7 @@ private:
     bool m_HasSnapshot = false;
     bool m_HasCasterPalm = false;
     Vec2 m_CasterPalm;
+    f32 m_BoltDrawDecay = 0.72f;
     f32 m_ArenaWidth = 1280.0f;
     f32 m_ArenaHeight = 720.0f;
     u32 m_Rng = 1;

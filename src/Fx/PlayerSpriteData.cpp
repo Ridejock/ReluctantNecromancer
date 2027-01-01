@@ -201,10 +201,33 @@ bool ReadPngSize(const std::filesystem::path& path, i32& width, i32& height, std
     return true;
 }
 
+bool SafeAssetPath(const std::string& relative, const std::string& path, std::string& error)
+{
+    const std::filesystem::path parsed_(relative);
+    if (parsed_.empty() || parsed_.is_absolute())
+        return Fail(error, path, "sprite path must be relative to the asset root");
+    for (const std::filesystem::path& part_ : parsed_) {
+        if (part_ == "..")
+            return Fail(error, path, "sprite path must stay inside the asset root");
+    }
+    return true;
+}
+
 bool RequireSprite(const std::filesystem::path& assetRoot, const std::string& relative,
                    i32 expectW, i32 expectH, const std::string& path, std::string& error)
 {
+    if (!SafeAssetPath(relative, path, error))
+        return false;
     const std::filesystem::path file_ = assetRoot / relative;
+    std::error_code ec_;
+    const std::filesystem::path root_ = std::filesystem::weakly_canonical(assetRoot, ec_);
+    const std::filesystem::path resolved_ = std::filesystem::weakly_canonical(file_, ec_);
+    const std::string rootText_ = root_.generic_string();
+    const std::string resolvedText_ = resolved_.generic_string();
+    if (resolvedText_.size() < rootText_.size() ||
+        resolvedText_.compare(0, rootText_.size(), rootText_) != 0 ||
+        (resolvedText_.size() > rootText_.size() && resolvedText_[rootText_.size()] != '/'))
+        return Fail(error, path, "sprite path must stay inside the asset root");
     if (!std::filesystem::exists(file_))
         return Fail(error, path, "unresolved sprite reference '" + relative + "'");
     i32 width_ = 0;
@@ -236,6 +259,41 @@ bool ReadPalm(const Json& object, const char* key, const std::string& path, Spri
     return true;
 }
 
+bool ReadBool(const Json& object, const char* key, const std::string& path, bool& out,
+              std::string& error)
+{
+    if (!RequireField(object, key, path, error))
+        return false;
+    if (!object.at(key).is_boolean())
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be a boolean");
+    out = object.at(key).get<bool>();
+    return true;
+}
+
+bool ReadColor(const Json& object, const char* key, const std::string& path, SpriteColor& out,
+               std::string& error)
+{
+    if (!RequireField(object, key, path, error) ||
+        !RequireObject(object.at(key), path + "." + key, error))
+        return false;
+    const Json& color_ = object.at(key);
+    const std::string colorPath_ = path + "." + key;
+    if (!RejectUnknown(color_, {"r", "g", "b", "a"}, colorPath_, error))
+        return false;
+    if (!ReadNumber(color_, "r", colorPath_, out.m_R, error))
+        return false;
+    if (!ReadNumber(color_, "g", colorPath_, out.m_G, error))
+        return false;
+    if (!ReadNumber(color_, "b", colorPath_, out.m_B, error))
+        return false;
+    if (!ReadNumber(color_, "a", colorPath_, out.m_A, error))
+        return false;
+    if (out.m_R < 0.0f || out.m_R > 1.0f || out.m_G < 0.0f || out.m_G > 1.0f || out.m_B < 0.0f ||
+        out.m_B > 1.0f || out.m_A < 0.0f || out.m_A > 1.0f)
+        return Fail(error, colorPath_, "channels must be between 0 and 1");
+    return true;
+}
+
 } // namespace
 
 bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::path& assetRoot,
@@ -249,7 +307,8 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
         return false;
     if (!RejectUnknown(root_,
                        {"idle", "walk", "cast", "cellWidth", "cellHeight", "anchorX", "anchorY",
-                        "scale", "walkPixelsPerFrame", "castFps", "palm"},
+                        "scale", "characterHeight", "healthBarPad", "walkFrames", "walkPixelsPerFrame",
+                        "castFps", "boltDrawDecay", "palm", "marker"},
                        "playerSprite", error))
         return false;
     if (!ReadString(root_, "idle", "playerSprite", def.m_Idle, error))
@@ -268,9 +327,17 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
         return false;
     if (!ReadInt(root_, "scale", "playerSprite", def.m_Scale, error))
         return false;
+    if (!ReadInt(root_, "characterHeight", "playerSprite", def.m_CharacterHeight, error))
+        return false;
+    if (!ReadInt(root_, "healthBarPad", "playerSprite", def.m_HealthBarPad, error))
+        return false;
+    if (!ReadInt(root_, "walkFrames", "playerSprite", def.m_WalkFrames, error))
+        return false;
     if (!ReadNumber(root_, "walkPixelsPerFrame", "playerSprite", def.m_WalkPixelsPerFrame, error))
         return false;
     if (!ReadNumber(root_, "castFps", "playerSprite", def.m_CastFps, error))
+        return false;
+    if (!ReadNumber(root_, "boltDrawDecay", "playerSprite", def.m_BoltDrawDecay, error))
         return false;
     if (def.m_CellWidth <= 0 || def.m_CellHeight <= 0)
         return Fail(error, "playerSprite.cellWidth", "cell size must be positive");
@@ -284,6 +351,33 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
         return Fail(error, "playerSprite.walkPixelsPerFrame", "must be positive");
     if (!(def.m_CastFps > 0.0f))
         return Fail(error, "playerSprite.castFps", "must be positive");
+    if (def.m_CharacterHeight <= 0)
+        return Fail(error, "playerSprite.characterHeight", "must be positive");
+    if (def.m_HealthBarPad < 0)
+        return Fail(error, "playerSprite.healthBarPad", "must not be negative");
+    if (def.m_WalkFrames < 1 || def.m_WalkFrames > 16)
+        return Fail(error, "playerSprite.walkFrames", "must be an integer from 1 to 16");
+    if (!(def.m_BoltDrawDecay > 0.0f) || def.m_BoltDrawDecay >= 1.0f)
+        return Fail(error, "playerSprite.boltDrawDecay", "must be in (0, 1)");
+    if (!RequireField(root_, "marker", "playerSprite", error) ||
+        !RequireObject(root_.at("marker"), "playerSprite.marker", error))
+        return false;
+    const Json& marker_ = root_.at("marker");
+    if (!RejectUnknown(marker_, {"enabled", "radius", "reduceAlpha", "color"}, "playerSprite.marker",
+                       error))
+        return false;
+    if (!ReadBool(marker_, "enabled", "playerSprite.marker", def.m_Marker.m_Enabled, error))
+        return false;
+    if (!ReadNumber(marker_, "radius", "playerSprite.marker", def.m_Marker.m_Radius, error))
+        return false;
+    if (!ReadNumber(marker_, "reduceAlpha", "playerSprite.marker", def.m_Marker.m_ReduceAlpha, error))
+        return false;
+    if (!ReadColor(marker_, "color", "playerSprite.marker", def.m_Marker.m_Color, error))
+        return false;
+    if (!(def.m_Marker.m_Radius > 0.0f))
+        return Fail(error, "playerSprite.marker.radius", "must be positive");
+    if (def.m_Marker.m_ReduceAlpha < 0.0f || def.m_Marker.m_ReduceAlpha > 1.0f)
+        return Fail(error, "playerSprite.marker.reduceAlpha", "must be between 0 and 1");
     if (!RequireField(root_, "palm", "playerSprite", error) ||
         !RequireObject(root_.at("palm"), "playerSprite.palm", error))
         return false;
@@ -309,7 +403,7 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
     if (!RequireSprite(assetRoot, def.m_Idle, def.m_CellWidth * 3, def.m_CellHeight,
                        "playerSprite.idle", error))
         return false;
-    if (!RequireSprite(assetRoot, def.m_Walk, def.m_CellWidth * 4, def.m_CellHeight * 3,
+    if (!RequireSprite(assetRoot, def.m_Walk, def.m_CellWidth * def.m_WalkFrames, def.m_CellHeight * 3,
                        "playerSprite.walk", error))
         return false;
     if (!RequireSprite(assetRoot, def.m_Cast, def.m_CellWidth * 3, def.m_CellHeight * 3,

@@ -132,6 +132,7 @@ protected:
         m_Camera.GetShakeParams().Decay = m_EffectsDef.m_Camera.m_ShakeDecay;
         m_Camera.Snap();
         m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+        m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
         m_Sprite.Start(m_SpriteDef);
         m_Sprite.Observe(m_Campaign.GetSim().GetState(), m_Aim);
         m_Effects.SetCasterPalm(m_Sprite.Palm());
@@ -204,6 +205,7 @@ protected:
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
             m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+            m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
             m_Sprite.Start(m_SpriteDef);
         }
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),
@@ -447,11 +449,18 @@ private:
             }
         }
 
+        const Rn::Unit* playerUnit_ = nullptr;
         for (const Rn::Unit& unit_ : state_.m_Units) {
             if (!unit_.m_Alive)
                 continue;
+            if (unit_.m_Faction == Rn::Faction::Player) {
+                playerUnit_ = &unit_;
+                continue;
+            }
             DrawUnit(renderer, unit_);
         }
+        if (playerUnit_ != nullptr)
+            DrawUnit(renderer, *playerUnit_);
 
         DrawAirEffects(renderer);
 
@@ -702,10 +711,11 @@ private:
         const f32 hp_ = unit.m_MaxHealth > 0
                             ? static_cast<f32>(unit.m_Health) / static_cast<f32>(unit.m_MaxHealth)
                             : 0.0f;
-        const f32 meterY_ = unit.m_Faction == Rn::Faction::Player
-                                ? p_.y - static_cast<f32>(m_SpriteDef.m_AnchorY * m_SpriteDef.m_Scale) -
-                                      10.0f
-                                : p_.y - r_ - 14.0f;
+        const f32 meterY_ =
+            unit.m_Faction == Rn::Faction::Player
+                ? p_.y - static_cast<f32>((m_SpriteDef.m_CharacterHeight + m_SpriteDef.m_HealthBarPad) *
+                                          m_SpriteDef.m_Scale)
+                : p_.y - r_ - 14.0f;
         renderer.DrawMeter(Emerald::Vec2{p_.x - 16.0f, meterY_}, {32.0f, 5.0f}, hp_, fill_);
     }
 
@@ -733,12 +743,24 @@ private:
                            static_cast<f32>(m_SpriteDef.m_AnchorY) / cellH_};
         options_.FlipX = pose_.m_FlipX;
         options_.PixelSnap = true;
-        if (hit > 0.0f) {
-            const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
-            options_.Tint = {1.0f + (flash_.m_R - 1.0f) * hit, 1.0f + (flash_.m_G - 1.0f) * hit,
-                             1.0f + (flash_.m_B - 1.0f) * hit, 1.0f};
+        if (m_SpriteDef.m_Marker.m_Enabled) {
+            const Rn::PlayerMarkerDef& marker_ = m_SpriteDef.m_Marker;
+            f32 alpha_ = marker_.m_Color.m_A;
+            if (m_Effects.Reduce())
+                alpha_ *= marker_.m_ReduceAlpha;
+            renderer.DrawCircle(ToEmerald(unit.m_Position), marker_.m_Radius * scale_,
+                                {marker_.m_Color.m_R, marker_.m_Color.m_G, marker_.m_Color.m_B, alpha_},
+                                20);
         }
         renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), options_);
+        if (hit > 0.0f) {
+            const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
+            Emerald::SpriteOptions flashOpts_ = options_;
+            flashOpts_.Tint = {flash_.m_R, flash_.m_G, flash_.m_B, hit};
+            renderer.SetBlendMode(Emerald::BlendMode::Additive);
+            renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), flashOpts_);
+            renderer.SetBlendMode(Emerald::BlendMode::Alpha);
+        }
     }
 
     void DrawDebugWorld(Emerald::Renderer2D& renderer)

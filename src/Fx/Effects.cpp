@@ -64,6 +64,11 @@ void Effects::ClearCasterPalm()
     m_CasterPalm = {};
 }
 
+void Effects::SetBoltDrawDecay(f32 decay)
+{
+    m_BoltDrawDecay = decay;
+}
+
 Vec2 Effects::CasterPalmOr(const Vec2& fallback) const
 {
     return m_HasCasterPalm ? m_CasterPalm : fallback;
@@ -253,11 +258,18 @@ void Effects::Observe(const SimState& state)
     }
 
     for (auto it_ = m_BoltDrawOffset.begin(); it_ != m_BoltDrawOffset.end();) {
-        it_->second *= 0.72f;
+        it_->second *= m_BoltDrawDecay;
         if (LengthSquared(it_->second) < 0.25f)
             it_ = m_BoltDrawOffset.erase(it_);
         else
             ++it_;
+    }
+
+    for (const Projectile& bolt_ : state.m_Projectiles) {
+        if (FindPrevProj(bolt_.m_Id) != nullptr || bolt_.m_Kind != ProjectileKind::SoulBolt)
+            continue;
+        const Vec2 origin_ = ShotOrigin(state, bolt_.m_Position);
+        m_BoltDrawOffset[bolt_.m_Id] = origin_ - bolt_.m_Position;
     }
 
     if (m_Enabled) {
@@ -454,7 +466,6 @@ void Effects::DetectShots(const SimState& state)
             continue;
         if (bolt_.m_Kind == ProjectileKind::SoulBolt) {
             const Vec2 origin_ = ShotOrigin(state, bolt_.m_Position);
-            m_BoltDrawOffset[bolt_.m_Id] = origin_ - bolt_.m_Position;
             TimedMark muzzle_;
             muzzle_.m_Position = origin_;
             muzzle_.m_Life = m_Def.m_SoulBolt.m_MuzzleLife;

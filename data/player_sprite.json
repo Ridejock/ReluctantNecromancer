@@ -7,12 +7,22 @@
   "anchorX": 24,
   "anchorY": 47,
   "scale": 1,
+  "characterHeight": 36,
+  "healthBarPad": 3,
+  "walkFrames": 4,
   "walkPixelsPerFrame": 7.5,
   "castFps": 12,
+  "boltDrawDecay": 0.72,
   "palm": {
     "south": { "x": 13, "y": 35 },
     "east": { "x": 35, "y": 35 },
     "north": { "x": 38, "y": 27 },
     "west": { "x": 12, "y": 35 }
+  },
+  "marker": {
+    "enabled": true,
+    "radius": 14,
+    "reduceAlpha": 0.35,
+    "color": { "r": 0.95, "g": 0.82, "b": 0.42, "a": 0.55 }
   }
 }
