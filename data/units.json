@@ -1,0 +1,44 @@
+{
+  "units": [
+    {
+      "id": "necromancer",
+      "role": "player",
+      "faction": "player",
+      "health": 100,
+      "speed": 150,
+      "radius": 12,
+      "attackDamage": 0,
+      "attackRange": 0,
+      "attackInterval": 0,
+      "aggroRange": 0,
+      "slotCost": 1
+    },
+    {
+      "id": "crown_infantry",
+      "role": "infantry",
+      "faction": "enemy",
+      "health": 36,
+      "speed": 92,
+      "radius": 12,
+      "attackDamage": 8,
+      "attackRange": 20,
+      "attackInterval": 0.9,
+      "aggroRange": 420,
+      "raisesTo": "undead_infantry",
+      "slotCost": 1
+    },
+    {
+      "id": "undead_infantry",
+      "role": "infantry",
+      "faction": "ally",
+      "health": 30,
+      "speed": 88,
+      "radius": 12,
+      "attackDamage": 7,
+      "attackRange": 20,
+      "attackInterval": 0.95,
+      "aggroRange": 220,
+      "slotCost": 1
+    }
+  ]
+}

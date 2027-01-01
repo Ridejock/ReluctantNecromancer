@@ -5,7 +5,7 @@ set(package_dir "${CMAKE_BINARY_DIR}/package")
 # .itch.toml at the root of the zip, so the itch.io app's Play button starts the executable
 # (https://itch.io/docs/itch/integrating/manifest.html). Nothing is published automatically.
 file(GENERATE OUTPUT "${package_dir}/.itch.toml"
-     CONTENT "# itch.io app manifest: what the Play button launches.\n[[actions]]\nname = \"play\"\npath = \"$<TARGET_FILE_NAME:JamGame>\"\n"
+     CONTENT "# itch.io app manifest: what the Play button launches.\n[[actions]]\nname = \"play\"\npath = \"$<TARGET_FILE_NAME:ReluctantNecromancer>\"\n"
      NEWLINE_STYLE UNIX)
 
 # THIRD_PARTY_LICENSES.txt: the license texts of everything linked into the .exe, taken from the
@@ -52,8 +52,8 @@ string(REGEX REPLACE "(^|\n)[ \t]*(/\\*|\\*/)[ \t]*" "\\1" dr_mp3_license "${dr_
 file(WRITE "${package_dir}/dr_mp3-license.txt" "${dr_mp3_license}")
 _add_notice("dr_mp3 (https://github.com/mackron/dr_libs)" "${package_dir}/dr_mp3-license.txt")
 
-install(TARGETS JamGame RUNTIME DESTINATION .)
-install(DIRECTORY "$<TARGET_FILE_DIR:JamGame>/shaders/" DESTINATION shaders)
+install(TARGETS ReluctantNecromancer RUNTIME DESTINATION .)
+install(DIRECTORY "$<TARGET_FILE_DIR:ReluctantNecromancer>/shaders/" DESTINATION shaders)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/data/" DESTINATION data
         PATTERN ".gitkeep" EXCLUDE)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/" DESTINATION assets
@@ -74,9 +74,9 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 set(CPACK_GENERATOR ZIP)
-set(CPACK_PACKAGE_NAME "JamGame")
+set(CPACK_PACKAGE_NAME "ReluctantNecromancer")
 set(CPACK_PACKAGE_VENDOR "Ervin Ashley")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME "JamGame-${PROJECT_VERSION}-${package_platform}")
+set(CPACK_PACKAGE_FILE_NAME "ReluctantNecromancer-${PROJECT_VERSION}-${package_platform}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
 include(CPack)
