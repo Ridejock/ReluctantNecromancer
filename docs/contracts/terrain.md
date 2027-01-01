@@ -64,7 +64,7 @@ The camera keeps the existing letterbox and uses integer nearest sampling at 1×
 
 ```text
 ReluctantNecromancer --stage map --shot map.png --hide-hud
-ReluctantNecromancer --stage sort --shot-tick 18 --shot sort.png --hide-hud
+ReluctantNecromancer --stage sort --shot-tick 12 --shot sort.png --hide-hud
 ReluctantNecromancer --stage battle --shot battle.png
 ReluctantNecromancer --stage battle --reduce-fx --shot battle-reduce.png
 ReluctantNecromancer --stage markers --shot markers.png

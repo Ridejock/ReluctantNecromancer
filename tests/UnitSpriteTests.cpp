@@ -2016,6 +2016,7 @@ TEST(UndeadDeathIsTransientAndNeverEligible)
     CHECK_EQ(static_cast<i32>(sim_.GetState().m_Corpses.size()), 1);
     CHECK(sim_.GetState().m_Corpses.front().m_SourceUnit == "crown_infantry");
     CHECK(sprites_.HasUndeadDeath(undead_));
+    CHECK(sprites_.UndeadDeathDefId(undead_) == "undead_infantry");
     Rn::SpritePose death_{};
     CHECK(sprites_.UndeadDeathPose(undead_, death_));
     const i32 deathTicks_ = Rn::SecondsToTicks(0.700f);

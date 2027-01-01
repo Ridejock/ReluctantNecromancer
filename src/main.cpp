@@ -515,6 +515,12 @@ protected:
         const i32 encounterBefore_ = m_Campaign.EncounterIndex();
         const Rn::BattlePhase phaseBefore_ = m_Campaign.GetSim().GetState().m_Phase;
         m_Campaign.Step(frame_);
+        if (m_Stage == CaptureStage::Sort) {
+            if (m_StageTick - 1 >= 360)
+                PlaceShieldbearerBehindHeadstone();
+            else
+                PlaceSortActors(m_StageTick - 1);
+        }
         if (m_Campaign.EncounterIndex() != encounterBefore_ ||
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
@@ -1613,22 +1619,25 @@ private:
             }
         } else if (m_Stage == CaptureStage::Sort) {
             if (m_StageTick == 0)
-                m_StageUnit = sim_.DebugSpawn("crown_infantry", {208.0f, 110.0f});
+                m_StageUnit = sim_.DebugSpawn("crown_infantry", {208.0f, 140.0f});
+            if (m_StageTick == 360) {
+                if (m_StageUnit != 0)
+                    sim_.DebugDamage(m_StageUnit, 100);
+                m_StageShield = sim_.DebugSpawn("crown_shieldbearer", {208.0f, 142.0f});
+            }
             for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
-                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy && unit_.m_Id != m_StageUnit)
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy &&
+                    unit_.m_Id != m_StageUnit && unit_.m_Id != m_StageShield)
                     sim_.DebugDamage(unit_.m_Id, 100);
             }
-            sim_.DebugSetPlayerPosition({48.0f, 680.0f});
-            const Rn::TerrainProp* target_ = FindSortProp();
-            if (target_ != nullptr && m_StageUnit != 0) {
-                const i32 phaseTick_ = m_StageTick % 70;
-                const f32 y_ = target_->m_BaseLine - 40.0f + static_cast<f32>(phaseTick_) * 1.2f;
-                sim_.DebugSetUnitPosition(m_StageUnit, {target_->m_TiledX, y_});
-            }
-            if (m_StageTick == 18)
+            if (m_StageTick >= 360)
+                PlaceShieldbearerBehindHeadstone();
+            else
+                PlaceSortActors(m_StageTick);
+            if (m_StageTick == 12)
                 m_StageShotAt = m_StageTick;
         } else if (m_Stage == CaptureStage::Markers) {
-            const Rn::TerrainProp* prop_ = FindSortProp();
+            const Rn::TerrainProp* prop_ = FindSortProp(m_StageTick);
             const f32 propX_ = prop_ != nullptr ? prop_->m_TiledX : 208.0f;
             const f32 propY_ = prop_ != nullptr ? prop_->m_BaseLine : 146.0f;
             if (m_StageTick == 0) {
@@ -1666,10 +1675,49 @@ private:
         return frame_;
     }
 
-    const Rn::TerrainProp* FindSortProp() const
+    void PlaceShieldbearerBehindHeadstone()
+    {
+        Rn::Sim& sim_ = m_Campaign.GetSim();
+        const Rn::TerrainProp* stone_ = FindSortProp(0);
+        if (stone_ == nullptr || m_StageShield == 0)
+            return;
+        sim_.DebugSetUnitPosition(m_StageShield, {stone_->m_TiledX, stone_->m_BaseLine - 4.0f});
+        sim_.DebugSetPlayerPosition({64.0f, 680.0f});
+    }
+
+    void PlaceSortActors(i32 tick)
+    {
+        Rn::Sim& sim_ = m_Campaign.GetSim();
+        const Rn::TerrainProp* target_ = FindSortProp(tick);
+        if (target_ == nullptr || m_StageUnit == 0)
+            return;
+        const f32 spread_ = target_->m_Width >= 40.0f ? 16.0f
+                            : (target_->m_Width >= 28.0f ? 12.0f : 7.0f);
+        const bool mausoleum_ = target_->m_Asset == "mausoleum";
+        f32 footY_ = target_->m_BaseLine - (mausoleum_ ? 26.0f : 4.0f);
+        if (tick >= 150) {
+            const i32 phaseTick_ = (tick - 150) % 70;
+            const f32 t_ = static_cast<f32>(phaseTick_) / 69.0f;
+            const f32 back_ = target_->m_BaseLine - (mausoleum_ ? 26.0f : 10.0f);
+            const f32 front_ = target_->m_BaseLine + 12.0f;
+            footY_ = back_ + t_ * (front_ - back_);
+        } else if ((tick % 48) >= 24) {
+            footY_ = target_->m_BaseLine + 10.0f;
+        }
+        sim_.DebugSetUnitPosition(m_StageUnit, {target_->m_TiledX - spread_, footY_});
+        sim_.DebugSetPlayerPosition({target_->m_TiledX + spread_, footY_});
+    }
+
+    const Rn::TerrainProp* FindSortProp(i32 tick) const
     {
         const char* names_[] = {"headstone_round", "wall_low", "mausoleum"};
-        const i32 phase_ = m_StageTick / 70;
+        i32 phase_ = 0;
+        if (m_Stage == CaptureStage::Sort) {
+            if (tick >= 150)
+                phase_ = (tick - 150) / 70;
+            else
+                phase_ = tick / 48;
+        }
         const char* want_ = names_[phase_ < 3 ? phase_ : 2];
         const Rn::TerrainProp* best_ = nullptr;
         for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
@@ -1695,8 +1743,14 @@ private:
         if (g_ShotTick < 0 && m_StageShotAt < 0)
             return;
         const i32 shotAt_ = g_ShotTick >= 0 ? g_ShotTick : m_StageShotAt;
-        if (m_StageTick < shotAt_)
+        // StageInput applies tick N and then increments m_StageTick, so --shot-tick N
+        // is ready only after that increment has moved past N.
+        if (g_ShotTick >= 0) {
+            if (m_StageTick <= shotAt_)
+                return;
+        } else if (m_StageTick < shotAt_) {
             return;
+        }
         if (m_StageWaitBanner && m_Effects.Hud().m_BannerFade < 1.0f)
             return;
         const std::string path_ = m_ShotPath.empty() ? "effects-stage.png" : m_ShotPath;
@@ -2395,11 +2449,11 @@ private:
                                 ToColor(death_.m_CorpseColor, death_.m_CorpseGlow * 0.7f), 16);
         }
         const Emerald::Vec4 fill_ =
-            highlight ? Emerald::Vec4{0.62f, 0.70f, 0.48f, 0.95f}
-                      : Emerald::Vec4{0.42f, 0.40f, 0.36f, 0.95f};
+            Paint(highlight ? Emerald::Vec4{0.62f, 0.70f, 0.48f, 0.95f}
+                            : Emerald::Vec4{0.42f, 0.40f, 0.36f, 0.95f});
         const Emerald::Vec4 edge_ =
-            highlight ? Emerald::Vec4{0.85f, 0.95f, 0.55f, 1.0f}
-                      : Emerald::Vec4{0.22f, 0.20f, 0.18f, 1.0f};
+            Paint(highlight ? Emerald::Vec4{0.85f, 0.95f, 0.55f, 1.0f}
+                            : Emerald::Vec4{0.22f, 0.20f, 0.18f, 1.0f});
         const Rn::UnitDef* raised_ = catalog.FindUnit(corpse.m_RaisesTo);
         const Rn::UnitRole role_ = raised_ != nullptr ? raised_->m_Role : Rn::UnitRole::Infantry;
         Rn::SpritePose corpsePose_{};
@@ -2431,7 +2485,7 @@ private:
                                  : role_ == Rn::UnitRole::Shieldbearer ? "SHIELD"
                                                                       : "INFANTRY";
             Emerald::DrawDebugText(renderer, p_ + Emerald::Vec2{-22.0f, 14.0f}, label_,
-                                   {0.90f, 0.95f, 0.62f, 1.0f}, 1);
+                                   Paint({0.90f, 0.95f, 0.62f, 1.0f}), 1);
         }
     }
 
@@ -2976,6 +3030,7 @@ private:
     u32 m_StageGroundTarget = 0;
     f32 m_StagePreviewSpeed = 0.0f;
     u32 m_StageUnit = 0;
+    u32 m_StageShield = 0;
     i32 m_StageRiseAt = -1;
     bool m_StageReleased = false;
     bool m_StageShotDone = false;
