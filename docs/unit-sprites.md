@@ -31,8 +31,17 @@ The protagonist still uses the instant rule: any nonzero horizontal component fa
 - `facingMinSpeed` and `facingMinDistance` ignore slow separation pushes.
 - `facingAxisRatio` requires `|dx| > ratio * |dy|` before switching to East/West.
 - `facingConfirmTicks` requires a candidate facing to persist before it replaces the current one.
+- `combatAxisBandLow` and `combatAxisBandHigh` bound the diagonal hysteresis band used by combat facing (optional; defaults 0.45 and 0.8, the shipped data uses 0.37 and 0.8).
 
-Movement facing uses that smoothing. At wind-up start the unit faces the current target. If the target changes during wind-up, facing re-aims once immediately so the strike does not snap. Recovery keeps the strike facing. Between swings in Attack state with no pose, the unit follows the current target after `combatFacingConfirmTicks`. When combat facing ends, the unit keeps that facing and movement must pass the normal hold and confirm before turning. Facing is kept when stopped. The player keeps instant input facing.
+Movement facing uses that smoothing. `facingAxisRatio` (0.55) stays the nominal boundary for movement facing.
+
+Combat facing (wind-up, strike, recovery and the gaps between swings) adds a hysteresis band around the diagonal, `combatAxisBandLow` to `combatAxisBandHigh` (0.37 to 0.8). A combat facing is valid when it is the facing the 0.55 rule requires for the current target, or when the target's axis ratio `|dx| / |dy|` lies inside the band and the held facing still points toward the target on its own axis (East needs `dx > 0`, West `dx < 0`, South `dy > 0`, North `dy < 0`). While the current facing is valid, the unit keeps it.
+
+- Strike: every strike frame faces the current target, but only turns when the held facing is not valid under the band. A strike that starts without a wind-up aims the same way.
+- Wind-up: at wind-up start the unit aims at the target unless the held facing is already valid, or it still points toward the target, or the turn would undo a facing change from fewer than 10 ticks earlier. During wind-up, a facing that is not valid is corrected after `combatFacingConfirmTicks`, or after 8 ticks when the held facing still points toward the target. Units without an attack sheet (archers) aim at wind-up start as before.
+- Recovery and between swings: a facing that is not valid is corrected after `combatFacingConfirmTicks`, unless that turn would undo a facing change from fewer than 10 ticks earlier.
+- A one-tick drop out of Attack or Wind-up (Seek/Regroup retarget flicker) keeps the combat facing.
+- When combat facing ends, the unit keeps that facing and movement must pass the normal hold and confirm before turning. Facing is kept when stopped. The player keeps instant input facing.
 
 Melee attack art is optional per unit in `unit_sprites.json`. A unit with no `attack` entry keeps idle and walk. Crown uses wind-up 90 ms, strike 80 ms, recovery 120 ms. Undead uses 260 / 140 / 220 ms. The first hit enters strike on the sim damage tick, then recovery. Later hits start wind-up when the remaining cooldown is within the wind-up duration and the target is valid and in range. Strike begins on the damage tick. An invulnerable target holds the wind-up pose until the hit lands. Leaving range, losing the target, death, or raise cuts the attack pose immediately. West mirrors the East row. The foot anchor stays `(24, 47)`.
 

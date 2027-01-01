@@ -22,6 +22,31 @@ SpriteFacing FacingFromDeltaAxis(const Vec2& delta, SpriteFacing fallback, f32 a
     return fallback;
 }
 
+bool CombatFacingValid(const Vec2& delta, SpriteFacing facing, f32 axisRatio, f32 bandLow,
+                       f32 bandHigh)
+{
+    if (facing == FacingFromDeltaAxis(delta, facing, axisRatio))
+        return true;
+    const f32 ax_ = std::fabs(delta.x);
+    const f32 ay_ = std::fabs(delta.y);
+    if (ay_ <= kSpriteMoveEpsilon)
+        return false;
+    const f32 ratio_ = ax_ / ay_;
+    if (ratio_ < bandLow || ratio_ > bandHigh)
+        return false;
+    switch (facing) {
+    case SpriteFacing::East:
+        return delta.x > 0.0f;
+    case SpriteFacing::West:
+        return delta.x < 0.0f;
+    case SpriteFacing::South:
+        return delta.y > 0.0f;
+    case SpriteFacing::North:
+        return delta.y < 0.0f;
+    }
+    return false;
+}
+
 bool SpriteFlipX(SpriteFacing facing)
 {
     return facing == SpriteFacing::West;

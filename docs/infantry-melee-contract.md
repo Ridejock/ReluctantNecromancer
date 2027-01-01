@@ -40,3 +40,13 @@ Only the South wind-up and strike cells were revised after review. Wind-up tucks
 
 ## Scope decision (Ervin, 2027-01-01)
 Both Crown and Undead infantry get melee attack atlases. Ervin confirmed via the Art Director (11:31 PT) that "crown infantry is being left alone" meant the Crown sheet was unchanged in the South-correction revision; Crown uses `crown_infantry_attack.png` at 90/80/120 ms with the same renderer rules. Both atlases approved by Ervin.
+
+## Combat facing band (Ervin, 2027-01-01)
+
+Strike and attack facing use a hysteresis band around the diagonal instead of a relaxed reversal limit. The band is `combatAxisBandLow`..`combatAxisBandHigh` in `data/unit_sprites.json`, tuned to 0.37..0.8 (the defaults when the keys are absent are 0.45 and 0.8). `facingAxisRatio` stays 0.55 as the nominal boundary, and movement facing is unchanged.
+
+A strike or attack frame keeps its current axis while the target's axis ratio `|dx| / |dy|` is inside the band, and switches only when the ratio leaves the band or the held facing no longer points toward the target on its own axis.
+
+The review harness counts a strike or attack frame as matching when its facing is valid under the band: either the facing the target requires by the 0.55 rule, or the held axis while the ratio is inside the band and that axis still points toward the target. `AttackPosesFaceTargetImmediately`, `MixedFightFacingHoldsAfterAttack` and `RealCombatFacingStaysStable` use the same band-aware mismatch check. `combatFacingConfirmTicks` is 4 (was 6), and the JSON tests that pin that value were updated to match.
+
+On the round-3 mixed fight, ticks 120..599 (2-10 s): 0.23 facing changes per unit per second, 3 reversals within 10 ticks, 0 strike mismatches, 2.65% attack mismatches, longest mismatch episode 8 ticks. Facing is presentation-only.

@@ -57,6 +57,8 @@ struct UnitSpriteAtlasDef {
     f32 m_FacingAxisRatio = 0.55f;
     i32 m_FacingConfirmTicks = 8;
     i32 m_CombatFacingConfirmTicks = 6;
+    f32 m_CombatAxisBandLow = 0.45f;
+    f32 m_CombatAxisBandHigh = 0.8f;
     i32 m_WalkFrames = 4;
     f32 m_WalkPixelsPerFrame = 7.5f;
     f32 m_WalkMinDistance = 0.75f;
@@ -136,6 +138,9 @@ private:
         u32 m_CombatTarget = 0;
         u32 m_PendingTarget = 0;
         i32 m_PendingTargetTicks = 0;
+        SpriteFacing m_OlderFacing = SpriteFacing::South;
+        i32 m_LastChangeTick = -100;
+        bool m_HasChange = false;
     };
 
     struct FallState {

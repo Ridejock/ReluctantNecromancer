@@ -51,6 +51,11 @@ inline constexpr f32 kSpriteMoveEpsilon = 0.0001f;
 // Infantry facing: East/West only when |dx| > axisRatio * |dy|. Otherwise North/South.
 [[nodiscard]] SpriteFacing FacingFromDeltaAxis(const Vec2& delta, SpriteFacing fallback,
                                                f32 axisRatio);
+// Combat facing with a hysteresis band around the diagonal. The facing is valid when it is
+// the facing the nominal axis rule requires, or, while |dx| / |dy| lies inside
+// [bandLow, bandHigh], when it is the held facing and still points toward the target.
+[[nodiscard]] bool CombatFacingValid(const Vec2& delta, SpriteFacing facing, f32 axisRatio,
+                                     f32 bandLow, f32 bandHigh);
 
 [[nodiscard]] bool SpriteFlipX(SpriteFacing facing);
 [[nodiscard]] i32 IdleAtlasColumn(SpriteFacing facing);

@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #ifndef RN_DATA_DIR
@@ -129,7 +130,7 @@ TEST(UnitSpriteJsonLoads)
     CHECK(def_.m_UndeadTint.m_Enabled);
     CHECK_EQ(def_.m_WalkFrames, 4);
     CHECK(def_.m_WalkPixelsPerFrame == 7.5f);
-    CHECK_EQ(def_.m_CombatFacingConfirmTicks, 6);
+    CHECK_EQ(def_.m_CombatFacingConfirmTicks, 4);
     CHECK(def_.Find("crown_infantry")->m_Walk == "assets/sprites/crown_infantry_walk.png");
     CHECK(def_.Find("undead_infantry")->m_Walk == "assets/sprites/undead_infantry_walk.png");
     CHECK(def_.Find("crown_infantry")->m_Attack.Enabled());
@@ -1097,9 +1098,10 @@ TEST(AttackPosesFaceTargetImmediately)
                 continue;
             ++samples_;
             const Rn::Vec2 delta_ = target_->m_Position - unit_->m_Position;
-            const Rn::SpriteFacing expect_ = Rn::FacingFromDeltaAxis(
-                delta_, sprites_.Facing(id_), sprites_.Def().m_FacingAxisRatio);
-            if (sprites_.Facing(id_) != expect_)
+            // Band-aware: the strike may keep its held axis while the target is diagonal.
+            if (!Rn::CombatFacingValid(delta_, sprites_.Facing(id_), sprites_.Def().m_FacingAxisRatio,
+                                       sprites_.Def().m_CombatAxisBandLow,
+                                       sprites_.Def().m_CombatAxisBandHigh))
                 ++mismatches_;
             const Rn::SpriteFacing face_ = sprites_.Facing(id_);
             const bool awayNow_ =
@@ -1276,7 +1278,7 @@ TEST(UnitSpriteJsonDuplicateAndWalkBoundsFail)
 
     text_ = base_;
     error_.clear();
-    CHECK(ReplaceOnce(text_, "\"combatFacingConfirmTicks\": 6", "\"combatFacingConfirmTicks\": 0"));
+    CHECK(ReplaceOnce(text_, "\"combatFacingConfirmTicks\": 4", "\"combatFacingConfirmTicks\": 0"));
     WriteFile(dir_ / "unit_sprites.json", text_);
     CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
                                error_));
@@ -1559,9 +1561,11 @@ TEST(MixedFightFacingHoldsAfterAttack)
             if (sprites_.AttackColumn(ids_[i_]) == 1 && unit_->m_TargetId != 0) {
                 const Rn::Unit* target_ = sim_.FindUnit(unit_->m_TargetId);
                 if (target_ != nullptr && target_->m_Alive) {
-                    const Rn::SpriteFacing expect_ = Rn::FacingFromDeltaAxis(
-                        target_->m_Position - unit_->m_Position, now_, sprites_.Def().m_FacingAxisRatio);
-                    if (now_ != expect_)
+                    // Band-aware: the strike may keep its held axis while the target is diagonal.
+                    if (!Rn::CombatFacingValid(target_->m_Position - unit_->m_Position, now_,
+                                               sprites_.Def().m_FacingAxisRatio,
+                                               sprites_.Def().m_CombatAxisBandLow,
+                                               sprites_.Def().m_CombatAxisBandHigh))
                         ++mismatches_;
                 }
             }
@@ -1739,7 +1743,7 @@ TEST(UnitSpriteJsonRejectsWalkAndFacingEdges)
 
     text_ = base_;
     error_.clear();
-    CHECK(ReplaceOnce(text_, "\"combatFacingConfirmTicks\": 6", "\"combatFacingConfirmTicks\": 61"));
+    CHECK(ReplaceOnce(text_, "\"combatFacingConfirmTicks\": 4", "\"combatFacingConfirmTicks\": 61"));
     WriteFile(dir_ / "unit_sprites.json", text_);
     CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
                                error_));
@@ -2030,9 +2034,10 @@ TEST(RealCombatFacingStaysStable)
                 const Rn::Unit* target_ = sim_.FindUnit(unit_->m_TargetId);
                 if (target_ != nullptr && target_->m_Alive) {
                     ++attackSamples_;
-                    const Rn::SpriteFacing expect_ = Rn::FacingFromDeltaAxis(
-                        target_->m_Position - unit_->m_Position, now_, sprites_.Def().m_FacingAxisRatio);
-                    mismatched_ = now_ != expect_;
+                    // Band-aware: attack facing may keep its held axis while the target is diagonal.
+                    mismatched_ = !Rn::CombatFacingValid(
+                        target_->m_Position - unit_->m_Position, now_, sprites_.Def().m_FacingAxisRatio,
+                        sprites_.Def().m_CombatAxisBandLow, sprites_.Def().m_CombatAxisBandHigh);
                     if (mismatched_)
                         ++attackMismatches_;
                     if (sprites_.AttackColumn(ids_[i_]) == 1) {
@@ -2065,6 +2070,115 @@ TEST(RealCombatFacingStaysStable)
     const f32 mismatchRate_ =
         attackSamples_ > 0 ? static_cast<f32>(attackMismatches_) / static_cast<f32>(attackSamples_) : 1.0f;
     std::printf("    real combat facing: %d changes, %.2f per unit per second, %d reversals, %d strike mismatches of %d, %d attack mismatches of %d (%.2f%%), longest episode %d\n",
+                changes_, rate_, reversals_, strikeMismatches_, strikeSamples_, attackMismatches_,
+                attackSamples_, mismatchRate_ * 100.0f, longestEpisode_);
+    CHECK(samples_ > 0);
+    CHECK(strikeSamples_ > 0);
+    CHECK(attackSamples_ > 0);
+    CHECK(rate_ <= 0.35f);
+    CHECK(reversals_ <= 3);
+    CHECK_EQ(strikeMismatches_, 0);
+    CHECK(mismatchRate_ < 0.03f);
+    CHECK(longestEpisode_ <= 8);
+}
+
+TEST(RealCombatFacingHarness)
+{
+    // Round-3 mixed-fight review harness: 18 undead and 12 Crown infantry, player away,
+    // every alive sprite unit sampled, metrics over ticks 120..599 (2-10 s).
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    Rn::UnitSprites sprites_;
+    sprites_.Start(def_);
+    Rn::SimState& state_ = const_cast<Rn::SimState&>(sim_.GetState());
+    state_.m_WaveWait = 100000;
+    sim_.DebugSetPlayerPosition({100.0f, 650.0f});
+    for (int i_ = 0; i_ < 18; ++i_) {
+        sim_.DebugSpawn("undead_infantry",
+                        {540.0f + 20.0f * static_cast<f32>(i_ % 6), 300.0f + 24.0f * static_cast<f32>(i_ / 6)});
+    }
+    for (int i_ = 0; i_ < 12; ++i_) {
+        sim_.DebugSpawn("crown_infantry",
+                        {540.0f + 26.0f * static_cast<f32>(i_ % 6), 430.0f + 26.0f * static_cast<f32>(i_ / 6)});
+    }
+    sprites_.Observe(sim_.GetState());
+
+    std::unordered_map<u32, Rn::SpriteFacing> prev_;
+    std::unordered_map<u32, Rn::SpriteFacing> older_;
+    std::unordered_map<u32, i32> lastChange_;
+    std::unordered_map<u32, i32> episode_;
+    for (const Rn::Unit& unit_ : sim_.GetState().m_Units)
+        prev_[unit_.m_Id] = sprites_.Facing(unit_.m_Id);
+
+    i32 changes_ = 0;
+    i32 samples_ = 0;
+    i32 reversals_ = 0;
+    i32 strikeSamples_ = 0;
+    i32 strikeMismatches_ = 0;
+    i32 attackSamples_ = 0;
+    i32 attackMismatches_ = 0;
+    i32 longestEpisode_ = 0;
+    for (int t_ = 0; t_ < 600; ++t_) {
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        const bool window_ = t_ >= 120;
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            if (!unit_.m_Alive || !sprites_.HasSprite(unit_.m_DefId))
+                continue;
+            const Rn::SpriteFacing now_ = sprites_.Facing(unit_.m_Id);
+            const Rn::Unit* target_ = unit_.m_TargetId != 0 ? sim_.FindUnit(unit_.m_TargetId) : nullptr;
+            const bool liveTarget_ = target_ != nullptr && target_->m_Alive;
+            const bool attacking_ =
+                unit_.m_State == Rn::UnitState::Attack || unit_.m_State == Rn::UnitState::Windup;
+            const bool mismatched_ =
+                liveTarget_ &&
+                !Rn::CombatFacingValid(target_->m_Position - unit_.m_Position, now_,
+                                       def_.m_FacingAxisRatio, def_.m_CombatAxisBandLow,
+                                       def_.m_CombatAxisBandHigh);
+            if (window_) {
+                ++samples_;
+                if (now_ != prev_[unit_.m_Id]) {
+                    ++changes_;
+                    const auto olderIt_ = older_.find(unit_.m_Id);
+                    if (olderIt_ != older_.end() && olderIt_->second == now_ &&
+                        t_ - lastChange_[unit_.m_Id] < 10)
+                        ++reversals_;
+                    older_[unit_.m_Id] = prev_[unit_.m_Id];
+                    lastChange_[unit_.m_Id] = t_;
+                }
+                if (attacking_ && liveTarget_) {
+                    ++attackSamples_;
+                    if (mismatched_)
+                        ++attackMismatches_;
+                }
+                if (attacking_ && mismatched_) {
+                    ++episode_[unit_.m_Id];
+                    longestEpisode_ = std::max(longestEpisode_, episode_[unit_.m_Id]);
+                } else {
+                    episode_[unit_.m_Id] = 0;
+                }
+                if (sprites_.AttackColumn(unit_.m_Id) == 1 && liveTarget_) {
+                    ++strikeSamples_;
+                    if (mismatched_)
+                        ++strikeMismatches_;
+                }
+            }
+            prev_[unit_.m_Id] = now_;
+        }
+        for (Rn::Unit& unit_ : state_.m_Units) {
+            if (unit_.m_Alive)
+                unit_.m_Health = unit_.m_MaxHealth;
+        }
+    }
+    const f32 unitSeconds_ = static_cast<f32>(samples_) * Rn::kSimDt;
+    const f32 rate_ = unitSeconds_ > 0.0f ? static_cast<f32>(changes_) / unitSeconds_ : 0.0f;
+    const f32 mismatchRate_ = attackSamples_ > 0
+                                  ? static_cast<f32>(attackMismatches_) / static_cast<f32>(attackSamples_)
+                                  : 1.0f;
+    std::printf("    mixed-fight harness 2-10s: %d changes, %.2f per unit per second, %d reversals, "
+                "%d strike mismatches of %d, %d attack mismatches of %d (%.2f%%), longest episode %d\n",
                 changes_, rate_, reversals_, strikeMismatches_, strikeSamples_, attackMismatches_,
                 attackSamples_, mismatchRate_ * 100.0f, longestEpisode_);
     CHECK(samples_ > 0);

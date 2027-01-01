@@ -251,13 +251,28 @@ void UnitSprites::Observe(const SimState& state)
                                (unit_.m_State == UnitState::Windup || unit_.m_State == UnitState::Attack);
             ApplyAttack(pose_, unit_, state, *sprite_);
         }
+        const SpriteFacing facingBefore_ = pose_.m_Facing;
         if (hadPose_) {
             const bool windup_ = unit_.m_State == UnitState::Windup || pose_.m_AttackColumn == 0;
             const bool windupStart_ = (pose_.m_AttackColumn == 0 && prevColumn_ != 0) ||
                                       (unit_.m_State == UnitState::Windup && !pose_.m_WasWindup);
+            // A first hit enters strike directly, with no wind-up to aim in.
+            const bool strikeStart_ = pose_.m_AttackColumn == 1 && prevColumn_ != 1 &&
+                                      prevColumn_ != 0 && !pose_.m_WasWindup;
             const Unit* faceTarget_ =
                 unit_.m_TargetId != 0 ? FindUnit(state, unit_.m_TargetId) : nullptr;
             const bool targetAlive_ = faceTarget_ != nullptr && faceTarget_->m_Alive;
+            auto bandValid_ = [&](const Unit& target) {
+                return CombatFacingValid(target.m_Position - unit_.m_Position, pose_.m_Facing,
+                                         m_Def.m_FacingAxisRatio, m_Def.m_CombatAxisBandLow,
+                                         m_Def.m_CombatAxisBandHigh);
+            };
+            // A non-strike turn that would undo a facing change from fewer than 10 ticks
+            // ago is held back; the strike itself still turns whenever it must.
+            auto wouldReverse_ = [&](SpriteFacing want) {
+                return pose_.m_HasChange && pose_.m_OlderFacing == want &&
+                       state.m_Tick - pose_.m_LastChangeTick < 10;
+            };
             auto faceNow_ = [&](const Unit& target) {
                 pose_.m_FaceDelta = {};
                 pose_.m_FaceTarget = unit_.m_TargetId;
@@ -266,57 +281,107 @@ void UnitSprites::Observe(const SimState& state)
                 pose_.m_PendingTargetTicks = 0;
                 pose_.m_CombatFacing = true;
                 pose_.m_SwingLocked = true;
-                ApplyFacing(pose_, target.m_Position - unit_.m_Position, true, true);
+                // Keep the held axis while the target stays inside the diagonal band.
+                if (!bandValid_(target))
+                    ApplyFacing(pose_, target.m_Position - unit_.m_Position, true, true);
             };
-            if (windup_ && targetAlive_ &&
-                (windupStart_ || unit_.m_TargetId != pose_.m_CombatTarget)) {
-                // Face the current target at wind-up start, and re-aim once if the target changes.
+            auto pointsToward_ = [&](const Unit& target) {
+                const Vec2 d_ = target.m_Position - unit_.m_Position;
+                switch (pose_.m_Facing) {
+                case SpriteFacing::East:
+                    return d_.x > 0.0f;
+                case SpriteFacing::West:
+                    return d_.x < 0.0f;
+                case SpriteFacing::South:
+                    return d_.y > 0.0f;
+                case SpriteFacing::North:
+                    return d_.y < 0.0f;
+                }
+                return false;
+            };
+            auto faceUnlessReversal_ = [&](const Unit& target) {
+                if (pointsToward_(target) && !pose_.m_HoldIdle)
+                    return;
+                if (bandValid_(target))
+                    return;
+                const SpriteFacing want_ = FacingFromDeltaAxis(
+                    target.m_Position - unit_.m_Position, pose_.m_Facing, m_Def.m_FacingAxisRatio);
+                if (!wouldReverse_(want_))
+                    faceNow_(target);
+            };
+            if (targetAlive_ && windup_ && windupStart_ && pose_.m_AttackColumn != 1 && pose_.m_HoldIdle) {
                 faceNow_(*faceTarget_);
-            } else if (pose_.m_AttackColumn == 1 && targetAlive_) {
-                // Strike faces the current target. Wind-up re-aim keeps this from snapping.
+            } else if (targetAlive_ && windup_ && windupStart_ && pose_.m_AttackColumn != 1) {
+                // Aim at wind-up start unless that would undo a very recent turn.
+                faceUnlessReversal_(*faceTarget_);
+                pose_.m_CombatFacing = true;
+                pose_.m_SwingLocked = true;
+            } else if (targetAlive_ && (strikeStart_ || pose_.m_AttackColumn == 1)) {
+                // Strike faces the current target.
                 faceNow_(*faceTarget_);
-            } else if (windup_ || pose_.m_AttackColumn == 2) {
-                // Recovery keeps the strike facing.
+            } else if (windup_) {
+                // Wind-up holds the aim set at its start. A target that leaves the band is
+                // followed only after the combat confirm, so a flickering target does not
+                // turn the unit back and forth; the strike still corrects at once.
                 pose_.m_SwingLocked = true;
                 pose_.m_CombatFacing = true;
                 pose_.m_FaceDelta = {};
+                // A wind-up keeps a facing that still points toward its target, unless that
+                // has been off-axis for longer than the episode limit allows.
+                if (targetAlive_ && !bandValid_(*faceTarget_)) {
+                    const SpriteFacing want_ = FacingFromDeltaAxis(
+                        faceTarget_->m_Position - unit_.m_Position, pose_.m_Facing,
+                        m_Def.m_FacingAxisRatio);
+                    if (pose_.m_PendingTargetTicks == 0 || pose_.m_Pending != want_) {
+                        pose_.m_Pending = want_;
+                        pose_.m_PendingTargetTicks = 1;
+                    } else {
+                        ++pose_.m_PendingTargetTicks;
+                    }
+                    const i32 base_ = m_Def.m_CombatFacingConfirmTicks > 0
+                                          ? m_Def.m_CombatFacingConfirmTicks
+                                          : 1;
+                    const i32 need_ = pointsToward_(*faceTarget_) && !pose_.m_HoldIdle ? 8 : base_;
+                    if (pose_.m_PendingTargetTicks >= need_ && !wouldReverse_(want_)) {
+                        pose_.m_CombatTarget = unit_.m_TargetId;
+                        pose_.m_FaceTarget = unit_.m_TargetId;
+                        pose_.m_PendingTarget = 0;
+                        pose_.m_PendingTargetTicks = 0;
+                        ApplyFacing(pose_, faceTarget_->m_Position - unit_.m_Position, true, true);
+                    }
+                } else if (targetAlive_) {
+                    pose_.m_PendingTarget = 0;
+                    pose_.m_PendingTargetTicks = 0;
+                }
+            } else if (targetAlive_ && pose_.m_CombatFacing &&
+                       unit_.m_State != UnitState::Attack && unit_.m_State != UnitState::Windup) {
+                // A one-tick drop out of Attack (Seek/Regroup retarget flicker) keeps the
+                // combat facing instead of chasing the momentary target.
+                pose_.m_FaceDelta = {};
             } else if (targetAlive_ &&
-                       (unit_.m_State == UnitState::Attack || pose_.m_CombatFacing)) {
-                // Between swings, follow the current target after the short combat confirm.
-                // Keep that confirm across brief Attack/Seek flicker.
+                       (unit_.m_State == UnitState::Attack || pose_.m_AttackColumn == 2)) {
+                // Between swings and during recovery, follow the current target after the
+                // combat confirm.
                 pose_.m_CombatFacing = true;
                 pose_.m_SwingLocked = false;
                 pose_.m_FaceDelta = {};
                 const SpriteFacing want_ = FacingFromDeltaAxis(
                     faceTarget_->m_Position - unit_.m_Position, pose_.m_Facing, m_Def.m_FacingAxisRatio);
-                if (want_ == pose_.m_Facing) {
+                if (bandValid_(*faceTarget_)) {
                     pose_.m_CombatTarget = unit_.m_TargetId;
-                    // Axis hysteresis can match for a tick while the target is still turning.
-                    if (pose_.m_PendingTargetTicks > 0)
-                        ++pose_.m_PendingTarget;
-                    if (pose_.m_PendingTargetTicks == 0 || pose_.m_PendingTarget >= 3) {
-                        pose_.m_PendingTarget = 0;
-                        pose_.m_PendingTargetTicks = 0;
-                    }
+                    pose_.m_PendingTarget = 0;
+                    pose_.m_PendingTargetTicks = 0;
                 } else {
-                    const bool opposite_ =
-                        (pose_.m_Facing == SpriteFacing::East && want_ == SpriteFacing::West) ||
-                        (pose_.m_Facing == SpriteFacing::West && want_ == SpriteFacing::East) ||
-                        (pose_.m_Facing == SpriteFacing::North && want_ == SpriteFacing::South) ||
-                        (pose_.m_Facing == SpriteFacing::South && want_ == SpriteFacing::North);
                     if (pose_.m_PendingTargetTicks == 0 || pose_.m_Pending != want_) {
                         pose_.m_Pending = want_;
-                        pose_.m_PendingTarget = 0;
                         pose_.m_PendingTargetTicks = 1;
                     } else {
-                        pose_.m_PendingTarget = 0;
                         ++pose_.m_PendingTargetTicks;
                     }
-                    const i32 need_ = opposite_ ? 1
-                                                : (m_Def.m_CombatFacingConfirmTicks > 0
-                                                       ? m_Def.m_CombatFacingConfirmTicks
-                                                       : 1);
-                    if (pose_.m_PendingTargetTicks >= need_) {
+                    const i32 need_ = m_Def.m_CombatFacingConfirmTicks > 0
+                                          ? m_Def.m_CombatFacingConfirmTicks
+                                          : 1;
+                    if (pose_.m_PendingTargetTicks >= need_ && !wouldReverse_(want_)) {
                         pose_.m_CombatTarget = unit_.m_TargetId;
                         pose_.m_FaceTarget = unit_.m_TargetId;
                         pose_.m_PendingTarget = 0;
@@ -344,6 +409,11 @@ void UnitSprites::Observe(const SimState& state)
                 }
             }
             pose_.m_WasWindup = unit_.m_State == UnitState::Windup;
+            if (pose_.m_Facing != facingBefore_) {
+                pose_.m_OlderFacing = facingBefore_;
+                pose_.m_LastChangeTick = state.m_Tick;
+                pose_.m_HasChange = true;
+            }
         }
         pose_.m_Prev = unit_.m_Position;
         next_[unit_.m_Id] = pose_;

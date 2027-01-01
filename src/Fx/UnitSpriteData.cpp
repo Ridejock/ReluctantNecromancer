@@ -317,7 +317,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                        {"cellWidth", "cellHeight", "anchorX", "anchorY", "scale", "healthBarPad",
                         "healthBarWidth", "healthBarHeight", "hideFullHealthBar", "facingHold",
                         "facingMinSpeed", "facingMinDistance", "facingAxisRatio",
-                        "facingConfirmTicks", "combatFacingConfirmTicks", "walkFrames",
+                        "facingConfirmTicks", "combatFacingConfirmTicks", "combatAxisBandLow",
+                        "combatAxisBandHigh", "walkFrames",
                         "walkPixelsPerFrame", "walkMinDistance", "riseStartAlpha", "riseStartReveal",
                         "riseFxDim", "riseReadFraction", "lifecycleAnchorX", "lifecycleAnchorY",
                         "fallMs", "raiseLowMs", "undeadDeathMs", "allyRing", "windupRing",
@@ -354,6 +355,12 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return false;
     if (!ReadInt(root_, "combatFacingConfirmTicks", "unitSprites", def.m_CombatFacingConfirmTicks,
                  error))
+        return false;
+    if (root_.contains("combatAxisBandLow") &&
+        !ReadNumber(root_, "combatAxisBandLow", "unitSprites", def.m_CombatAxisBandLow, error))
+        return false;
+    if (root_.contains("combatAxisBandHigh") &&
+        !ReadNumber(root_, "combatAxisBandHigh", "unitSprites", def.m_CombatAxisBandHigh, error))
         return false;
     if (!ReadInt(root_, "walkFrames", "unitSprites", def.m_WalkFrames, error))
         return false;
@@ -403,6 +410,10 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return Fail(error, "unitSprites.facingAxisRatio", "must be between 0 and 2");
     if (def.m_FacingConfirmTicks < 1 || def.m_FacingConfirmTicks > 60)
         return Fail(error, "unitSprites.facingConfirmTicks", "must be an integer from 1 to 60");
+    if (def.m_CombatAxisBandLow < 0.0f || def.m_CombatAxisBandHigh > 4.0f ||
+        def.m_CombatAxisBandLow > def.m_CombatAxisBandHigh)
+        return Fail(error, "unitSprites.combatAxisBand",
+                    "must satisfy 0 <= combatAxisBandLow <= combatAxisBandHigh <= 4");
     if (def.m_CombatFacingConfirmTicks < 1 || def.m_CombatFacingConfirmTicks > 60)
         return Fail(error, "unitSprites.combatFacingConfirmTicks", "must be an integer from 1 to 60");
     if (def.m_WalkFrames < 1 || def.m_WalkFrames > 16)
