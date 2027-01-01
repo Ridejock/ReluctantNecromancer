@@ -43,10 +43,65 @@ void Effects::Reset()
     m_PrevCorpses.clear();
     m_GlowCorpses.clear();
     m_GlintCooldown.clear();
+    m_BoltDrawOffset.clear();
     m_Hud = {};
     m_HasSnapshot = false;
+    m_HasCasterPalm = false;
+    m_CasterPalm = {};
     m_LastTick = -1;
     m_PeakParticles = 0;
+}
+
+void Effects::SetCasterPalm(const Vec2& palm)
+{
+    m_HasCasterPalm = true;
+    m_CasterPalm = palm;
+}
+
+void Effects::ClearCasterPalm()
+{
+    m_HasCasterPalm = false;
+    m_CasterPalm = {};
+}
+
+void Effects::SetBoltDrawDecay(f32 decay)
+{
+    m_BoltDrawDecay = decay;
+}
+
+void Effects::SetMuzzlePresentation(f32 offsetPx, f32 radius)
+{
+    m_MuzzleOffsetPx = offsetPx;
+    m_MuzzleRadius = radius;
+}
+
+Vec2 Effects::CasterPalmOr(const Vec2& fallback) const
+{
+    return m_HasCasterPalm ? m_CasterPalm : fallback;
+}
+
+Vec2 Effects::ShotOrigin(const SimState& state, const Vec2& fallback) const
+{
+    if (m_HasCasterPalm)
+        return m_CasterPalm;
+    const Unit* player_ = FindUnit(state, state.m_PlayerId);
+    return player_ != nullptr ? player_->m_Position : fallback;
+}
+
+Vec2 Effects::MuzzleOrigin(const SimState& state, const Vec2& fallback, const Vec2& direction) const
+{
+    const Vec2 palm_ = ShotOrigin(state, fallback);
+    if (m_MuzzleOffsetPx <= 0.0f)
+        return palm_;
+    return palm_ + Normalize(direction) * m_MuzzleOffsetPx;
+}
+
+Vec2 Effects::SoulBoltDrawPosition(u32 projectileId, const Vec2& simPosition) const
+{
+    const auto it_ = m_BoltDrawOffset.find(projectileId);
+    if (it_ == m_BoltDrawOffset.end())
+        return simPosition;
+    return simPosition + it_->second;
 }
 
 void Effects::SetEnabled(bool enabled)
@@ -216,6 +271,21 @@ void Effects::Observe(const SimState& state)
         return;
     }
 
+    for (auto it_ = m_BoltDrawOffset.begin(); it_ != m_BoltDrawOffset.end();) {
+        it_->second *= m_BoltDrawDecay;
+        if (LengthSquared(it_->second) < 0.25f)
+            it_ = m_BoltDrawOffset.erase(it_);
+        else
+            ++it_;
+    }
+
+    for (const Projectile& bolt_ : state.m_Projectiles) {
+        if (FindPrevProj(bolt_.m_Id) != nullptr || bolt_.m_Kind != ProjectileKind::SoulBolt)
+            continue;
+        const Vec2 origin_ = MuzzleOrigin(state, bolt_.m_Position, bolt_.m_Velocity);
+        m_BoltDrawOffset[bolt_.m_Id] = origin_ - bolt_.m_Position;
+    }
+
     if (m_Enabled) {
         DetectRaises(state);
         DetectShots(state);
@@ -325,7 +395,13 @@ void Effects::Snapshot(const SimState& state)
     m_PrevProjectiles.clear();
     m_PrevProjectiles.reserve(state.m_Projectiles.size());
     for (const Projectile& bolt_ : state.m_Projectiles) {
-        m_PrevProjectiles.push_back({bolt_.m_Id, bolt_.m_Position, bolt_.m_Velocity,
+        Vec2 trailFrom_ = bolt_.m_Position;
+        if (bolt_.m_Kind == ProjectileKind::SoulBolt) {
+            const auto it_ = m_BoltDrawOffset.find(bolt_.m_Id);
+            if (it_ != m_BoltDrawOffset.end())
+                trailFrom_ = bolt_.m_Position + it_->second;
+        }
+        m_PrevProjectiles.push_back({bolt_.m_Id, bolt_.m_Position, bolt_.m_Velocity, trailFrom_,
                                      bolt_.m_RemainingRange, bolt_.m_Kind, bolt_.m_Faction});
     }
     m_PrevCorpses.clear();
@@ -379,14 +455,15 @@ void Effects::DetectRaises(const SimState& state)
                    FxPriority::High);
 
         if (player_ != nullptr) {
+            const Vec2 origin_ = ShotOrigin(state, player_->m_Position);
             TimedMark cast_;
-            cast_.m_From = player_->m_Position;
+            cast_.m_From = origin_;
             cast_.m_Position = unit_.m_Position;
             cast_.m_Life = m_Def.m_Raise.m_CastDuration;
             cast_.m_MaxLife = m_Def.m_Raise.m_CastDuration;
             cast_.m_Color = m_Def.m_Raise.m_Color;
             m_Casts.push_back(cast_);
-            SpawnBurst(player_->m_Position, Normalize(unit_.m_Position - player_->m_Position),
+            SpawnBurst(origin_, Normalize(unit_.m_Position - origin_),
                        ScaledCount(m_Def.m_Raise.m_CastSparks), m_Def.m_Raise.m_CastDuration,
                        m_Def.m_Raise.m_CastSparkSpeed, m_Def.m_Raise.m_ParticleSize,
                        m_Def.m_Raise.m_Color, ParticleKind::Spark, FxPriority::High);
@@ -402,13 +479,12 @@ void Effects::DetectShots(const SimState& state)
         if (FindPrevProj(bolt_.m_Id) != nullptr)
             continue;
         if (bolt_.m_Kind == ProjectileKind::SoulBolt) {
-            const Unit* player_ = FindUnit(state, state.m_PlayerId);
-            const Vec2 origin_ = player_ != nullptr ? player_->m_Position : bolt_.m_Position;
+            const Vec2 origin_ = MuzzleOrigin(state, bolt_.m_Position, bolt_.m_Velocity);
             TimedMark muzzle_;
             muzzle_.m_Position = origin_;
             muzzle_.m_Life = m_Def.m_SoulBolt.m_MuzzleLife;
             muzzle_.m_MaxLife = m_Def.m_SoulBolt.m_MuzzleLife;
-            muzzle_.m_Radius = m_Def.m_SoulBolt.m_MuzzleRadius;
+            muzzle_.m_Radius = m_MuzzleRadius > 0.0f ? m_MuzzleRadius : m_Def.m_SoulBolt.m_MuzzleRadius;
             muzzle_.m_Color = m_Def.m_SoulBolt.m_Color;
             m_Rings.push_back(muzzle_);
             SpawnBurst(origin_, Normalize(bolt_.m_Velocity), ScaledCount(m_Def.m_SoulBolt.m_MuzzleSparks),
@@ -430,7 +506,7 @@ void Effects::DetectShots(const SimState& state)
         }
         const bool soul_ = prev_.m_Kind == ProjectileKind::SoulBolt;
         TrailPoint trail_;
-        trail_.m_Position = now_;
+        trail_.m_Position = soul_ ? SoulBoltDrawPosition(prev_.m_Id, now_) : now_;
         trail_.m_Life = soul_ ? m_Def.m_SoulBolt.m_TrailLife : m_Def.m_Arrows.m_TrailLife;
         trail_.m_MaxLife = trail_.m_Life;
         trail_.m_Width = soul_ ? m_Def.m_SoulBolt.m_TrailWidth : m_Def.m_Arrows.m_TrailWidth;
@@ -442,7 +518,7 @@ void Effects::DetectShots(const SimState& state)
                                                               : m_Def.m_Arrows.m_AllyColor;
         m_Trails.push_back(trail_);
         TrailPoint tail_ = trail_;
-        tail_.m_Position = prev_.m_Position;
+        tail_.m_Position = soul_ ? prev_.m_TrailFrom : prev_.m_Position;
         m_Trails.push_back(tail_);
 
         if (alive_)
