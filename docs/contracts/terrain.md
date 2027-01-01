@@ -15,7 +15,7 @@ JSON parsing stays in `TerrainData.cpp`. Public headers expose no third-party ty
 
 ## Load rules
 
-Unknown fields, unknown layers, unknown custom properties, unresolved tile or prop references, missing files and rotation all fail with a path in the error string. There is no silent fallback. The map may keep its existing `purpose` property. Layers and props must be visible, opacity 1, and offset 0. The hidden `Collision_CANDIDATE_NOT_APPROVED` layer is the one allowed exception for visibility. Duplicate prop tile ids and duplicate tileset properties fail. Vertical flips on props fail; horizontal flips stay allowed. Each collision candidate rectangle must match its prop footprint. Atlas paths are compared as resolved full paths.
+Unknown fields, unknown layers, unknown custom properties, unresolved tile or prop references, missing files and rotation all fail with a path in the error string. There is no silent fallback. The map may keep its existing `purpose` property; when present it must be a string with the art-test disclosure value. Layers and props must be visible, opacity 1, and offset 0. The hidden `Collision_CANDIDATE_NOT_APPROVED` layer is the one allowed exception for visibility. Duplicate prop tile ids, duplicate tileset properties, repeated `sortY` properties, and duplicate collision `propObjectId` values fail. Vertical flips on props fail; horizontal flips stay allowed. Each collision candidate rectangle must match its prop footprint. Atlas paths are compared as resolved full paths.
 
 Each encounter names a `terrain` map. The field must exist, and the map pixel size must match the arena.
 
@@ -43,9 +43,9 @@ Sort rules:
 - Smaller base line draws first (farther up the screen).
 - On a tie, the prop draws first.
 - The player is y-sorted with the other units.
-- Player and sprite units use the foot (`position.y`).
-- Placeholder units with no sprite, such as shieldbearers, use `position.y + radius`.
-- Sprite corpses and undead death animations use the lifecycle foot: the draw anchor plus the pixels from the lifecycle anchor down to the last cell row.
+- Player and sprite units, including shieldbearers, use the foot (`position.y`).
+- Placeholder units with no sprite use `position.y + radius`.
+- Sprite corpses and undead death animations use the same foot line as the live unit (`position.y`), so a death just behind a prop stays behind that prop.
 - Placeholder corpses use `position.y + 8`.
 - Corpses hidden by an in-progress raise are skipped.
 - Rise particles stay in the ground-effects pass and are not sorted again.
@@ -68,6 +68,7 @@ ReluctantNecromancer --stage sort --shot-tick 12 --shot sort.png --hide-hud
 ReluctantNecromancer --stage battle --shot battle.png
 ReluctantNecromancer --stage battle --reduce-fx --shot battle-reduce.png
 ReluctantNecromancer --stage markers --shot markers.png
+ReluctantNecromancer --stage raisenearprop --shot raise.png --hide-hud
 ```
 
 `--reduce-fx` starts with F7 reduce-effects on. `--grayscale` is a runtime presentation mode: colours and sprite textures are converted to luma while the frame is drawn.

@@ -52,7 +52,8 @@ enum class CaptureStage : Rn::u8 {
     Commander,
     Sort,
     Markers,
-    Map
+    Map,
+    RaiseNearProp
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -453,7 +454,7 @@ protected:
         if (m_Stage != CaptureStage::None || g_HideHud)
             m_ShowControls = false;
         if (g_HideHud || m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort ||
-            m_Stage == CaptureStage::Markers)
+            m_Stage == CaptureStage::Markers || m_Stage == CaptureStage::RaiseNearProp)
             m_HideHud = true;
     }
 
@@ -521,6 +522,8 @@ protected:
             else
                 PlaceSortActors(m_StageTick - 1);
         }
+        if (m_Stage == CaptureStage::RaiseNearProp)
+            PlaceRaiseNearPropActors();
         if (m_Campaign.EncounterIndex() != encounterBefore_ ||
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
@@ -532,14 +535,16 @@ protected:
             m_Effects.SetBossDefeatIds(std::move(bossIds_));
         }
             m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
-        m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
+            m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
             m_Sprite.Start(m_SpriteDef);
             m_UnitSprites.Start(m_UnitSpriteDef);
-            std::string terrainError_;
-            if (!LoadEncounterTerrain(terrainError_)) {
-                EM_ERROR("Failed to load encounter terrain: {}", terrainError_);
-                Quit();
-                return;
+            if (encounter_.m_Terrain != m_LoadedTerrain) {
+                std::string terrainError_;
+                if (!LoadEncounterTerrain(terrainError_)) {
+                    EM_ERROR("Failed to load encounter terrain: {}", terrainError_);
+                    Quit();
+                    return;
+                }
             }
         }
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),
@@ -647,6 +652,11 @@ private:
         Emerald::Image grayFloor_ = baked_;
         GrayImage(grayFloor_);
         m_FloorGrayTex = Emerald::Texture::Create(GetRenderer().GetDevice(), grayFloor_, texOpts_);
+        if (!m_FloorGrayTex) {
+            error = "failed to bake grayscale terrain floor";
+            return false;
+        }
+        m_LoadedTerrain = encounter_.m_Terrain;
         if (!MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Idle, m_IdleGrayTex) ||
             !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Walk, m_WalkGrayTex) ||
             !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Cast, m_CastGrayTex) ||
@@ -708,13 +718,6 @@ private:
         if (colorIt_ != color.end() && colorIt_->second)
             return &*colorIt_->second;
         return nullptr;
-    }
-
-    [[nodiscard]] f32 LifecycleFootY(f32 anchorY) const
-    {
-        const Rn::SpriteCell cell_ = m_UnitSprites.LifecycleCell();
-        const f32 scale_ = static_cast<f32>(cell_.m_Scale);
-        return anchorY + static_cast<f32>(cell_.m_Height - 1 - cell_.m_AnchorY) * scale_;
     }
 
     void RequestShot(const std::string& path)
@@ -1670,6 +1673,25 @@ private:
             }
             if (m_StageTick == 8)
                 m_StageShotAt = m_StageTick;
+        } else if (m_Stage == CaptureStage::RaiseNearProp) {
+            if (m_StageTick == 0)
+                m_StageUnit = sim_.DebugSpawn("crown_infantry", {208.0f, 142.0f});
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy &&
+                    unit_.m_Id != m_StageUnit)
+                    sim_.DebugDamage(unit_.m_Id, 100);
+            }
+            PlaceRaiseNearPropActors();
+            if (m_StageTick == 2 && m_StageUnit != 0)
+                sim_.DebugDamage(m_StageUnit, 100);
+            if (m_StageTick >= 24 && !sim_.GetState().m_Corpses.empty() && !m_StageRaised) {
+                const Rn::Vec2 corpse_ = sim_.GetState().m_Corpses.front().m_Position;
+                frame_.m_Raise = true;
+                frame_.m_Aim = corpse_;
+                m_StageRaised = true;
+                m_StageRiseAt = m_StageTick;
+                m_StageShotAt = m_StageTick + 10;
+            }
         }
         ++m_StageTick;
         return frame_;
@@ -1683,6 +1705,17 @@ private:
             return;
         sim_.DebugSetUnitPosition(m_StageShield, {stone_->m_TiledX, stone_->m_BaseLine - 4.0f});
         sim_.DebugSetPlayerPosition({64.0f, 680.0f});
+    }
+
+    void PlaceRaiseNearPropActors()
+    {
+        Rn::Sim& sim_ = m_Campaign.GetSim();
+        const Rn::TerrainProp* stone_ = FindSortProp(0);
+        if (stone_ == nullptr)
+            return;
+        sim_.DebugSetPlayerPosition({stone_->m_TiledX - 28.0f, stone_->m_BaseLine + 22.0f});
+        if (m_StageUnit != 0)
+            sim_.DebugSetUnitPosition(m_StageUnit, {stone_->m_TiledX, stone_->m_BaseLine - 4.0f});
     }
 
     void PlaceSortActors(i32 tick)
@@ -1895,8 +1928,9 @@ private:
             const bool spriteCorpse_ =
                 m_UnitSprites.CorpsePose(corpse_, state.m_Tick, corpsePose_) &&
                 UnitSheetTexture(m_UnitDeathTex, m_UnitDeathGrayTex, corpse_.m_SourceUnit) != nullptr;
-            const f32 footY_ = spriteCorpse_ ? LifecycleFootY(corpse_.m_Position.y)
-                                             : corpse_.m_Position.y + 8.0f;
+            // Keep the live unit's foot line so a death just behind a prop cannot
+            // pop the corpse in front of that prop.
+            const f32 footY_ = spriteCorpse_ ? corpse_.m_Position.y : corpse_.m_Position.y + 8.0f;
             m_DrawItems.push_back({footY_, Rn::DrawKind::Corpse, static_cast<Rn::i32>(i_), order_++});
         }
         for (Rn::usize i_ = 0; i_ < state.m_Units.size(); ++i_) {
@@ -1918,8 +1952,8 @@ private:
         m_UnitSprites.CollectUndeadDeaths(deathIds_);
         std::sort(deathIds_.begin(), deathIds_.end());
         for (Rn::u32 id_ : deathIds_) {
-            m_DrawItems.push_back({LifecycleFootY(m_UnitSprites.UndeadDeathPosition(id_).y),
-                                   Rn::DrawKind::Death, static_cast<Rn::i32>(id_), order_++});
+            m_DrawItems.push_back({m_UnitSprites.UndeadDeathPosition(id_).y, Rn::DrawKind::Death,
+                                   static_cast<Rn::i32>(id_), order_++});
         }
         if (m_Effects.Enabled()) {
             const auto& particles_ = m_Effects.Particles();
@@ -2692,7 +2726,7 @@ private:
         if (hit > 0.0f) {
             const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
             Emerald::SpriteOptions flashOpts_ = options_;
-            flashOpts_.Tint = {flash_.m_R, flash_.m_G, flash_.m_B, hit * rise_.m_Alpha};
+            flashOpts_.Tint = Paint({flash_.m_R, flash_.m_G, flash_.m_B, hit * rise_.m_Alpha});
             renderer.SetBlendMode(Emerald::BlendMode::Additive);
             renderer.DrawSprite(sprite_, foot_, flashOpts_);
             renderer.SetBlendMode(Emerald::BlendMode::Alpha);
@@ -2741,7 +2775,7 @@ private:
         if (hit > 0.0f) {
             const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
             Emerald::SpriteOptions flashOpts_ = options_;
-            flashOpts_.Tint = {flash_.m_R, flash_.m_G, flash_.m_B, hit};
+            flashOpts_.Tint = Paint({flash_.m_R, flash_.m_G, flash_.m_B, hit});
             renderer.SetBlendMode(Emerald::BlendMode::Additive);
             renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), flashOpts_);
             renderer.SetBlendMode(Emerald::BlendMode::Alpha);
@@ -2998,6 +3032,7 @@ private:
     std::optional<Emerald::Texture> m_WalkGrayTex;
     std::optional<Emerald::Texture> m_CastGrayTex;
     std::optional<Emerald::Texture> m_TerrainGrayTex;
+    std::string m_LoadedTerrain;
     Rn::TerrainAtlas m_TerrainAtlas;
     Rn::TerrainMap m_TerrainMap;
     std::vector<Rn::DrawItem> m_DrawItems;
@@ -3088,6 +3123,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::Markers;
             else if (std::strcmp(name_, "map") == 0)
                 g_Stage = CaptureStage::Map;
+            else if (std::strcmp(name_, "raisenearprop") == 0)
+                g_Stage = CaptureStage::RaiseNearProp;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)

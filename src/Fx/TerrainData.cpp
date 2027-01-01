@@ -386,6 +386,17 @@ bool ValidateMapProperties(const Json& root, std::string& error)
             return false;
         if (name_ != "purpose")
             return Fail(error, propPath_ + ".name", "unknown field '" + name_ + "'");
+        std::string type_;
+        if (!ReadString(prop_, "type", propPath_, type_, error))
+            return false;
+        if (type_ != "string")
+            return Fail(error, propPath_ + ".type", "purpose must be a string");
+        std::string value_;
+        if (!ReadString(prop_, "value", propPath_, value_, error))
+            return false;
+        if (value_ != "Art/readability test only; not a production encounter or approved collision map.")
+            return Fail(error, propPath_ + ".value",
+                        "purpose must match the art-test map disclosure");
         ++index_;
     }
     return true;
@@ -956,6 +967,7 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
             if (!object_.at("properties").is_array())
                 return Fail(error, objectPath_ + ".properties", "expected array");
             i32 propIndex_ = 0;
+            bool sawSortY_ = false;
             for (const Json& custom_ : object_.at("properties")) {
                 const std::string customPath_ =
                     objectPath_ + ".properties[" + std::to_string(propIndex_) + "]";
@@ -970,6 +982,8 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
                 if (customName_ != "sortY")
                     return Fail(error, customPath_ + ".name",
                                 "unknown field '" + customName_ + "'");
+                if (sawSortY_)
+                    return Fail(error, customPath_ + ".name", "duplicate sortY property");
                 if (!RequireField(custom_, "value", customPath_, error))
                     return false;
                 i32 sortY_ = 0;
@@ -978,6 +992,7 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
                 if (static_cast<f32>(sortY_) != prop_.m_BaseLine)
                     return Fail(error, customPath_ + ".value",
                                 "sortY must equal the prop base line");
+                sawSortY_ = true;
                 ++propIndex_;
             }
         }
@@ -1008,6 +1023,7 @@ bool LoadCollisionLayer(const Json& layer, const TerrainMap& map, TerrainMap& ou
         return Fail(error, path + ".objects", "expected array");
     out.m_CollisionCandidates.clear();
     std::unordered_map<i32, const TerrainProp*> propsById_;
+    std::unordered_set<i32> usedPropIds_;
     for (const TerrainProp& prop_ : map.m_Props)
         propsById_.emplace(prop_.m_ObjectId, &prop_);
     i32 index_ = 0;
@@ -1061,6 +1077,8 @@ bool LoadCollisionLayer(const Json& layer, const TerrainMap& map, TerrainMap& ou
                 return false;
             if (customName_ != "propObjectId")
                 return Fail(error, customPath_ + ".name", "unknown field '" + customName_ + "'");
+            if (sawProp_)
+                return Fail(error, customPath_ + ".name", "duplicate propObjectId property");
             if (!RequireField(custom_, "value", customPath_, error))
                 return false;
             if (customType_ != "object" || !custom_.at("value").is_number_integer())
@@ -1072,6 +1090,10 @@ bool LoadCollisionLayer(const Json& layer, const TerrainMap& map, TerrainMap& ou
         }
         if (!sawProp_)
             return Fail(error, objectPath_ + ".properties", "missing propObjectId");
+        if (!usedPropIds_.insert(collision_.m_PropObjectId).second)
+            return Fail(error, objectPath_,
+                        "duplicate collision propObjectId " +
+                            std::to_string(collision_.m_PropObjectId));
         const auto propIt_ = propsById_.find(collision_.m_PropObjectId);
         if (propIt_ == propsById_.end())
             return Fail(error, objectPath_,

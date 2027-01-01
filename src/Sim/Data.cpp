@@ -975,6 +975,25 @@ bool ResolveReferences(const Catalog& catalog, std::string& error)
 
 } // namespace
 
+// LoadCatalog resolves terrain from the data directory. Encounter files live in
+// data/encounters, so walk up to that same content root instead of treating the
+// encounter folder as the root.
+static std::filesystem::path CatalogContentRoot(const std::filesystem::path& start)
+{
+    std::filesystem::path dir_ =
+        start.has_parent_path() ? start.parent_path() : std::filesystem::path(".");
+    for (;;) {
+        if (std::filesystem::exists(dir_ / "catalog.json") ||
+            std::filesystem::exists(dir_ / "units.json"))
+            return dir_;
+        const std::filesystem::path parent_ = dir_.parent_path();
+        if (parent_.empty() || parent_ == dir_)
+            break;
+        dir_ = parent_;
+    }
+    return start.has_parent_path() ? start.parent_path() : std::filesystem::path(".");
+}
+
 bool LoadCatalogFromFiles(const std::filesystem::path& unitsPath,
                           const std::filesystem::path& combatPath,
                           const std::filesystem::path& encounterPath, Catalog& catalog,
@@ -994,7 +1013,7 @@ bool LoadCatalogFromFiles(const std::filesystem::path& unitsPath,
         return false;
     if (!LoadCombat(combat_, catalog, error))
         return false;
-    if (!LoadEncounter(encounter_, catalog, error, encounterPath.parent_path()))
+    if (!LoadEncounter(encounter_, catalog, error, CatalogContentRoot(unitsPath)))
         return false;
     catalog.m_Encounters = {catalog.m_Encounter};
     return ResolveReferences(catalog, error);
@@ -1006,7 +1025,7 @@ bool LoadEncounterFile(const std::filesystem::path& encounterPath, Catalog& cata
     Json encounter_;
     if (!ParseFile(encounterPath, encounter_, error))
         return false;
-    if (!LoadEncounter(encounter_, catalog, error, encounterPath.parent_path()))
+    if (!LoadEncounter(encounter_, catalog, error, CatalogContentRoot(encounterPath)))
         return false;
     return ResolveEncounter(catalog, catalog.m_Encounter, "encounter", error);
 }

@@ -390,6 +390,67 @@ TEST(TerrainUnknownMapPropertyFails)
     CHECK(error_.find("unknown field") != std::string::npos);
 }
 
+TEST(TerrainPurposeTypeAndValueFail)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-purpose";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto typePos_ = text_.find("\"name\": \"purpose\",\n      \"type\": \"string\"");
+    CHECK(typePos_ != std::string::npos);
+    std::string badType_ = text_;
+    badType_.replace(typePos_, std::string("\"name\": \"purpose\",\n      \"type\": \"string\"").size(),
+                     "\"name\": \"purpose\",\n      \"type\": \"int\"");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, badType_, error_));
+    CHECK(error_.find("purpose must be a string") != std::string::npos);
+
+    const auto valuePos_ = text_.find(
+        "\"value\": \"Art/readability test only; not a production encounter or approved collision map.\"");
+    CHECK(valuePos_ != std::string::npos);
+    std::string badValue_ = text_;
+    badValue_.replace(
+        valuePos_,
+        std::string("\"value\": \"Art/readability test only; not a production encounter or approved collision map.\"")
+            .size(),
+        "\"value\": \"production encounter\"");
+    error_.clear();
+    CHECK(!LoadMutatedMap(dir_, badValue_, error_));
+    CHECK(error_.find("purpose must match the art-test map disclosure") != std::string::npos);
+}
+
+TEST(TerrainRepeatedSortYFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-sorty";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"sortY\",\n              \"type\": \"int\",\n              \"value\": 112");
+    CHECK(pos_ != std::string::npos);
+    const std::string once_ =
+        "\"name\": \"sortY\",\n              \"type\": \"int\",\n              \"value\": 112";
+    text_.replace(pos_, once_.size(), once_ + "\n            },\n            {\n              " + once_);
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("duplicate sortY") != std::string::npos);
+}
+
+TEST(TerrainDuplicateCollisionPropObjectIdFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-dup-collision";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto first_ = text_.find("\"name\": \"propObjectId\",\n              \"type\": \"object\",\n              \"value\": 1");
+    CHECK(first_ != std::string::npos);
+    const auto second_ = text_.find("\"name\": \"propObjectId\",\n              \"type\": \"object\",\n              \"value\": 3");
+    CHECK(second_ != std::string::npos);
+    text_.replace(second_,
+                  std::string("\"name\": \"propObjectId\",\n              \"type\": \"object\",\n              \"value\": 3")
+                      .size(),
+                  "\"name\": \"propObjectId\",\n              \"type\": \"object\",\n              \"value\": 1");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("duplicate collision propObjectId") != std::string::npos);
+}
+
 TEST(TerrainHiddenFloorFails)
 {
     const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-hidden-floor";
@@ -542,6 +603,31 @@ TEST(TerrainAtlasPathMustMatchResolvedFile)
     std::string error_;
     CHECK(!LoadMutatedMap(dir_, text_, error_));
     CHECK(error_.find("atlas image must match") != std::string::npos);
+}
+
+TEST(ShippedEncounterLoadsThroughEachEntryPoint)
+{
+    const auto dataDir_ = std::filesystem::path(RN_DATA_DIR);
+    const auto encounterPath_ = dataDir_ / "encounters" / "m1_first_playable.json";
+    Rn::Catalog fromFiles_;
+    std::string error_;
+    CHECK(Rn::LoadCatalogFromFiles(dataDir_ / "units.json", dataDir_ / "combat.json", encounterPath_,
+                                   fromFiles_, error_));
+    if (!error_.empty())
+        std::printf("    LoadCatalogFromFiles error: %s\n", error_.c_str());
+    CHECK_EQ(fromFiles_.m_Encounter.m_Terrain,
+             std::string("assets/terrain/burial_grounds_art_test.tmj"));
+    CHECK_EQ(fromFiles_.m_Encounter.m_Id, std::string("m1_first_playable"));
+
+    Rn::Catalog fromCatalog_ = LoadCatalogOrDie();
+    error_.clear();
+    CHECK(Rn::LoadEncounterFile(dataDir_ / "encounters" / "m2_archer_test.json", fromCatalog_,
+                                error_));
+    if (!error_.empty())
+        std::printf("    LoadEncounterFile error: %s\n", error_.c_str());
+    CHECK_EQ(fromCatalog_.m_Encounter.m_Terrain,
+             std::string("assets/terrain/burial_grounds_art_test.tmj"));
+    CHECK_EQ(fromCatalog_.m_Encounter.m_Id, std::string("m2_archer_test"));
 }
 
 TEST(EncounterTerrainRequiredAndSized)
