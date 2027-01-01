@@ -8,6 +8,8 @@
 #include "Fx/SpriteAtlas.h"
 #include "Fx/UnitSprite.h"
 #include "Fx/UnitSpriteData.h"
+#include "Fx/Terrain.h"
+#include "Fx/TerrainData.h"
 #include "Sim/Campaign.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -45,7 +48,10 @@ enum class CaptureStage : Rn::u8 {
     ShieldbearerMelee,
     ShieldbearerLife,
     ArcherLife,
-    Commander
+    Commander,
+    Sort,
+    Markers,
+    Map
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -61,6 +67,8 @@ std::string g_LifeShot = "fall";
 bool g_ReduceFx = false;
 bool g_HoldStage = false;
 bool g_FacingSpecified = false;
+bool g_Grayscale = false;
+bool g_HideHud = false;
 
 Rn::Vec2 FacingDelta(CaptureFacing facing)
 {
@@ -343,6 +351,27 @@ protected:
                     unit_.m_AggroRange = 0.0f;
             }
         }
+        const auto terrainDir_ = assetRoot_ / "assets" / "terrain";
+        if (!Rn::LoadTerrainAtlas(terrainDir_ / "burial_grounds_prop_regions.json", assetRoot_,
+                                  m_TerrainAtlas, error_)) {
+            EM_ERROR("Failed to load terrain atlas: {}", error_);
+            Quit();
+            return;
+        }
+        if (!Rn::LoadTerrainMap(terrainDir_ / "burial_grounds_art_test.tmj", m_TerrainAtlas, assetRoot_,
+                                m_TerrainMap, error_)) {
+            EM_ERROR("Failed to load terrain map: {}", error_);
+            Quit();
+            return;
+        }
+        m_TerrainTex = GetAssets().Load<Emerald::Texture>(
+            (std::filesystem::path("assets") / "terrain" / m_TerrainAtlas.m_Image).generic_string(),
+            texOpts_);
+        if (!m_TerrainTex) {
+            EM_ERROR("Failed to load terrain atlas texture");
+            Quit();
+            return;
+        }
         if (!m_Campaign.Start(m_Catalog, error_)) {
             EM_ERROR("Failed to start campaign: {}", error_);
             Quit();
@@ -350,6 +379,7 @@ protected:
         }
 
         const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
+        m_Camera.SetPixelSnap(true);
         const f32 extra_ = ApplyTopClearance();
         m_Camera.SetPosition({encounter_.m_ArenaWidth * 0.5f, (encounter_.m_ArenaHeight - extra_) * 0.5f});
         m_Camera.GetShakeParams().MaxOffset = m_EffectsDef.m_Camera.m_ShakeMaxOffset;
@@ -378,8 +408,15 @@ protected:
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Stage = g_Stage;
         m_ShotPath = g_ShotPath;
-        if (m_Stage != CaptureStage::None)
+        m_ReduceFx = g_ReduceFx;
+        m_Grayscale = g_Grayscale;
+        m_Effects.SetReduce(m_ReduceFx);
+        (void)m_Grayscale;
+        if (m_Stage != CaptureStage::None || g_HideHud)
             m_ShowControls = false;
+        if (m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort ||
+            m_Stage == CaptureStage::Markers)
+            m_HideHud = true;
     }
 
     void OnFixedUpdate(f32 dt) override
@@ -487,7 +524,8 @@ protected:
 
         renderer.Begin(Emerald::Mat4::OrthoPixelSpace(static_cast<f32>(pixels_.x),
                                                       static_cast<f32>(pixels_.y)));
-        DrawHud(renderer, pixels_);
+        if (!m_HideHud)
+            DrawHud(renderer, pixels_);
         renderer.End();
     }
 
@@ -1392,9 +1430,74 @@ private:
                         m_StageShotAt = m_StageTick;
                 }
             }
+        } else if (m_Stage == CaptureStage::Sort) {
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                    sim_.DebugDamage(unit_.m_Id, 100);
+            }
+            const Rn::TerrainProp* target_ = FindSortProp();
+            if (m_StageTick == 0 || (m_StageTick % 70) == 0) {
+                if (target_ != nullptr) {
+                    sim_.DebugSetPlayerPosition({target_->m_TiledX, target_->m_BaseLine - 36.0f});
+                    m_Sprite.Reset();
+                    m_Sprite.Start(m_SpriteDef);
+                }
+            }
+            frame_.m_MoveY = 1.0f;
+            if (player_ != nullptr)
+                frame_.m_Aim = player_->m_Position + Rn::Vec2{0.0f, 40.0f};
+            if (m_StageTick == 200)
+                m_StageShotAt = m_StageTick;
+        } else if (m_Stage == CaptureStage::Markers) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({360.0f, 400.0f});
+                sim_.DebugSpawn("undead_infantry", {430.0f, 400.0f});
+                sim_.DebugSpawn("undead_archer", {500.0f, 430.0f});
+                const u32 corpseA_ = sim_.DebugSpawn("crown_infantry", {470.0f, 370.0f});
+                const u32 corpseB_ = sim_.DebugSpawn("crown_archer", {540.0f, 400.0f});
+                sim_.DebugDamage(corpseA_, 100);
+                sim_.DebugDamage(corpseB_, 100);
+            }
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                    sim_.DebugDamage(unit_.m_Id, 100);
+            }
+            if (m_StageTick == 12)
+                m_StageShotAt = m_StageTick;
+        } else if (m_Stage == CaptureStage::Map) {
+            if (m_StageTick == 0)
+                sim_.DebugSetPlayerPosition({64.0f, 680.0f});
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                    sim_.DebugDamage(unit_.m_Id, 100);
+            }
+            if (m_StageTick == 8)
+                m_StageShotAt = m_StageTick;
         }
         ++m_StageTick;
         return frame_;
+    }
+
+    const Rn::TerrainProp* FindSortProp() const
+    {
+        const char* names_[] = {"headstone_round", "wall_low", "mausoleum"};
+        const i32 phase_ = m_StageTick / 70;
+        const char* want_ = names_[phase_ < 3 ? phase_ : 2];
+        const Rn::TerrainProp* best_ = nullptr;
+        for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
+            if (prop_.m_Asset != want_)
+                continue;
+            if (best_ == nullptr)
+                best_ = &prop_;
+            if (prop_.m_Asset == "headstone_round" && prop_.m_TiledX > 200.0f &&
+                prop_.m_TiledX < 220.0f)
+                return &prop_;
+            if (prop_.m_Asset == "wall_low" && prop_.m_TiledX > 110.0f && prop_.m_TiledX < 130.0f)
+                return &prop_;
+            if (prop_.m_Asset == "mausoleum")
+                return &prop_;
+        }
+        return best_;
     }
 
     void MaybeStageShot()
@@ -1455,12 +1558,12 @@ private:
         const f32 w_ = catalog_.m_Encounter.m_ArenaWidth;
         const f32 h_ = catalog_.m_Encounter.m_ArenaHeight;
 
-        renderer.FillRect({0.0f, 0.0f}, {w_, h_}, {0.16f, 0.14f, 0.12f, 1.0f});
-        renderer.DrawRect({8.0f, 8.0f}, {w_ - 16.0f, h_ - 16.0f}, {0.32f, 0.28f, 0.22f, 1.0f});
+        DrawTerrainLayers(renderer);
         DrawAmbient(renderer, w_, h_);
 
         const Rn::Unit* player_ = sim_.Player();
-        if (player_ != nullptr) {
+        const bool hideMarks_ = m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort;
+        if (!hideMarks_ && player_ != nullptr) {
             const bool inRange_ =
                 Rn::Distance(player_->m_Position, m_Aim) <= catalog_.m_Combat.m_Raise.m_CastRange;
             const Emerald::Vec4 ring_ =
@@ -1469,7 +1572,7 @@ private:
             renderer.DrawCircle(ToEmerald(m_Aim), catalog_.m_Combat.m_Raise.m_Radius, ring_, 28);
         }
 
-        if (state_.m_HasAssaultPoint) {
+        if (!hideMarks_ && state_.m_HasAssaultPoint) {
             renderer.DrawCircle(ToEmerald(state_.m_AssaultPoint), 18.0f, {0.95f, 0.55f, 0.20f, 1.0f},
                                 20);
             renderer.DrawLine(ToEmerald(state_.m_AssaultPoint) + Emerald::Vec2{-10.0f, 0.0f},
@@ -1485,20 +1588,143 @@ private:
         DrawGroundZones(renderer);
         DrawSeverance(renderer);
 
-        for (const Rn::Corpse& corpse_ : state_.m_Corpses) {
-            if (corpse_.m_Consumed || m_UnitSprites.CorpseHiddenByRise(state_, corpse_))
-                continue;
-            const bool inRaise_ = sim_.CountRaiseableNear(m_Aim) > 0 &&
-                                  Rn::Distance(corpse_.m_Position, m_Aim) <=
-                                      catalog_.m_Combat.m_Raise.m_Radius;
-            const bool hover_ = Rn::Distance(corpse_.m_Position, m_Aim) <= 28.0f;
-            DrawCorpse(renderer, corpse_, inRaise_ || hover_, catalog_);
-        }
-        DrawUndeadDeaths(renderer);
-
+        DrawYSortedWorld(renderer, sim_, catalog_, state_);
         DrawTrails(renderer);
+        DrawProjectiles(renderer, state_);
+        DrawAirEffects(renderer);
 
-        for (const Rn::Projectile& bolt_ : state_.m_Projectiles) {
+        if (m_Debug)
+            DrawDebugWorld(renderer);
+        (void)w_;
+        (void)h_;
+    }
+
+    void DrawTerrainLayers(Emerald::Renderer2D& renderer)
+    {
+        if (!m_TerrainTex)
+            return;
+        const Emerald::Texture& atlas_ = *m_TerrainTex;
+        const i32 tileW_ = m_TerrainMap.m_TileWidth;
+        const i32 tileH_ = m_TerrainMap.m_TileHeight;
+        auto drawLayer_ = [&](const std::vector<Rn::TerrainTile>& tiles) {
+            for (Rn::i32 row_ = 0; row_ < m_TerrainMap.m_Height; ++row_) {
+                for (Rn::i32 col_ = 0; col_ < m_TerrainMap.m_Width; ++col_) {
+                    const Rn::usize index_ = static_cast<Rn::usize>(row_ * m_TerrainMap.m_Width + col_);
+                    if (index_ >= tiles.size())
+                        continue;
+                    const Rn::TerrainTile& tile_ = tiles[index_];
+                    if (tile_.m_Gid == 0)
+                        continue;
+                    Emerald::Sprite sprite_ =
+                        Emerald::Sprite::FromTexture(atlas_).Crop(
+                            {static_cast<f32>(tile_.m_Atlas.m_X), static_cast<f32>(tile_.m_Atlas.m_Y)},
+                            {static_cast<f32>(tile_.m_Atlas.m_W), static_cast<f32>(tile_.m_Atlas.m_H)});
+                    Emerald::SpriteOptions options_{};
+                    options_.Origin = {0.0f, 0.0f};
+                    options_.FlipX = tile_.m_FlipX;
+                    options_.FlipY = tile_.m_FlipY;
+                    options_.PixelSnap = true;
+                    renderer.DrawSprite(sprite_,
+                                        {static_cast<f32>(col_ * tileW_), static_cast<f32>(row_ * tileH_)},
+                                        options_);
+                }
+            }
+        };
+        drawLayer_(m_TerrainMap.m_Floor);
+        drawLayer_(m_TerrainMap.m_Overlays);
+    }
+
+    void DrawTerrainProp(Emerald::Renderer2D& renderer, const Rn::TerrainProp& prop)
+    {
+        if (!m_TerrainTex)
+            return;
+        Emerald::Sprite sprite_ =
+            Emerald::Sprite::FromTexture(*m_TerrainTex)
+                .Crop({static_cast<f32>(prop.m_Atlas.m_X), static_cast<f32>(prop.m_Atlas.m_Y)},
+                      {static_cast<f32>(prop.m_Atlas.m_W), static_cast<f32>(prop.m_Atlas.m_H)});
+        Emerald::SpriteOptions options_{};
+        options_.Origin = {0.0f, 0.0f};
+        options_.FlipX = prop.m_FlipX;
+        options_.FlipY = prop.m_FlipY;
+        options_.PixelSnap = true;
+        const Rn::Vec2 origin_ = Rn::PropDrawOrigin(prop);
+        renderer.DrawSprite(sprite_, ToEmerald(origin_), options_);
+    }
+
+    void DrawYSortedWorld(Emerald::Renderer2D& renderer, const Rn::Sim& sim, const Rn::Catalog& catalog,
+                          const Rn::SimState& state)
+    {
+        std::vector<Rn::DrawItem> items_;
+        i32 order_ = 0;
+        for (Rn::usize i_ = 0; i_ < m_TerrainMap.m_Props.size(); ++i_) {
+            items_.push_back({m_TerrainMap.m_Props[i_].m_BaseLine, Rn::DrawKind::Prop,
+                              static_cast<Rn::i32>(i_), order_++});
+        }
+        for (Rn::usize i_ = 0; i_ < state.m_Corpses.size(); ++i_) {
+            if (state.m_Corpses[i_].m_Consumed)
+                continue;
+            items_.push_back({state.m_Corpses[i_].m_Position.y + 8.0f, Rn::DrawKind::Corpse,
+                              static_cast<Rn::i32>(i_), order_++});
+        }
+        for (Rn::usize i_ = 0; i_ < state.m_Units.size(); ++i_) {
+            const Rn::Unit& unit_ = state.m_Units[i_];
+            if (!unit_.m_Alive)
+                continue;
+            if (unit_.m_Faction == Rn::Faction::Player) {
+                items_.push_back({unit_.m_Position.y, Rn::DrawKind::Player, static_cast<Rn::i32>(i_),
+                                  order_++});
+            } else {
+                items_.push_back({unit_.m_Position.y + unit_.m_Radius, Rn::DrawKind::Unit,
+                                  static_cast<Rn::i32>(i_), order_++});
+            }
+        }
+        if (m_Effects.Enabled()) {
+            const auto& particles_ = m_Effects.Particles();
+            for (Rn::usize i_ = 0; i_ < particles_.size(); ++i_) {
+                if (!particles_[i_].m_Alive)
+                    continue;
+                items_.push_back({particles_[i_].m_Position.y, Rn::DrawKind::Fx,
+                                  static_cast<Rn::i32>(i_), order_++});
+            }
+        }
+        Rn::SortDrawItems(items_);
+        for (const Rn::DrawItem& item_ : items_) {
+            if (item_.m_Kind == Rn::DrawKind::Prop) {
+                DrawTerrainProp(renderer, m_TerrainMap.m_Props[static_cast<Rn::usize>(item_.m_Index)]);
+            } else if (item_.m_Kind == Rn::DrawKind::Corpse) {
+                const Rn::Corpse& corpse_ = state.m_Corpses[static_cast<Rn::usize>(item_.m_Index)];
+                const bool inRaise_ = sim.CountRaiseableNear(m_Aim) > 0 &&
+                                      Rn::Distance(corpse_.m_Position, m_Aim) <=
+                                          catalog.m_Combat.m_Raise.m_Radius;
+                const bool hover_ = Rn::Distance(corpse_.m_Position, m_Aim) <= 28.0f;
+                DrawCorpse(renderer, corpse_, inRaise_ || hover_, catalog);
+            } else if (item_.m_Kind == Rn::DrawKind::Fx) {
+                DrawSortedParticle(renderer, m_Effects.Particles()[static_cast<Rn::usize>(item_.m_Index)]);
+            } else {
+                DrawUnit(renderer, state.m_Units[static_cast<Rn::usize>(item_.m_Index)]);
+            }
+        }
+    }
+
+    void DrawSortedParticle(Emerald::Renderer2D& renderer, const Rn::Particle& particle)
+    {
+        if (!particle.m_Alive)
+            return;
+        renderer.SetBlendMode(Emerald::BlendMode::Additive);
+        const f32 fade_ =
+            particle.m_MaxLife > 0.0f ? Rn::Clamp(particle.m_Life / particle.m_MaxLife, 0.0f, 1.0f)
+                                      : 0.0f;
+        const f32 size_ = particle.m_Size;
+        const Emerald::Vec2 p_ = ToEmerald(particle.m_Position);
+        renderer.FillRect(p_ + Emerald::Vec2{-size_ * 0.5f, -size_ * 0.5f}, {size_, size_},
+                          ToColor(particle.m_Color, fade_));
+        renderer.DrawCircle(p_, size_ * 0.85f, ToColor(particle.m_Color, fade_ * 0.8f), 8);
+        renderer.SetBlendMode(Emerald::BlendMode::Alpha);
+    }
+
+    void DrawProjectiles(Emerald::Renderer2D& renderer, const Rn::SimState& state)
+    {
+        for (const Rn::Projectile& bolt_ : state.m_Projectiles) {
             if (bolt_.m_Kind == Rn::ProjectileKind::Arrow) {
                 const Emerald::Vec2 p_ = ToEmerald(bolt_.m_Position);
                 const Emerald::Vec2 dir_ = Emerald::Vec2{bolt_.m_Velocity.x, bolt_.m_Velocity.y};
@@ -1514,42 +1740,6 @@ private:
                                   {0.55f, 0.95f, 0.70f, 1.0f});
             }
         }
-
-        std::vector<Rn::SpriteDrawItem> order_;
-        order_.reserve(state_.m_Units.size());
-        for (const Rn::Unit& unit_ : state_.m_Units) {
-            if (!unit_.m_Alive)
-                continue;
-            Rn::SpriteDrawItem item_;
-            item_.m_Id = unit_.m_Id;
-            item_.m_FootY = unit_.m_Position.y;
-            item_.m_Player = unit_.m_Faction == Rn::Faction::Player;
-            order_.push_back(item_);
-        }
-        // Fallen boss bodies sort with the living units by their unchanged ground position.
-        for (const Rn::BossDefeatBody& body_ : m_UnitSprites.BossBodies()) {
-            Rn::SpriteDrawItem item_;
-            item_.m_Id = body_.m_Id;
-            item_.m_FootY = body_.m_Position.y;
-            order_.push_back(item_);
-        }
-        Rn::SortUnitsByFeet(order_);
-        for (const Rn::SpriteDrawItem& item_ : order_) {
-            const Rn::Unit* unit_ = sim_.FindUnit(item_.m_Id);
-            if (unit_ != nullptr && unit_->m_Alive) {
-                DrawUnit(renderer, *unit_);
-                continue;
-            }
-            for (const Rn::BossDefeatBody& body_ : m_UnitSprites.BossBodies()) {
-                if (body_.m_Id == item_.m_Id)
-                    DrawBossDefeat(renderer, body_);
-            }
-        }
-
-        DrawAirEffects(renderer);
-
-        if (m_Debug)
-            DrawDebugWorld(renderer);
     }
 
     void DrawAmbient(Emerald::Renderer2D& renderer, f32 w, f32 h)
@@ -1922,23 +2112,6 @@ private:
             const f32 fade_ = MarkFade(glint_);
             renderer.DrawCircle(ToEmerald(glint_.m_Position), glint_.m_Radius,
                                 ToColor(glint_.m_Color, fade_), 16);
-        }
-        for (const Rn::Particle& particle_ : m_Effects.Particles()) {
-            if (!particle_.m_Alive || particle_.m_Kind == Rn::ParticleKind::Rise)
-                continue;
-            f32 fade_ =
-                particle_.m_MaxLife > 0.0f ? Rn::Clamp(particle_.m_Life / particle_.m_MaxLife, 0.0f, 1.0f)
-                                           : 0.0f;
-            f32 size_ = particle_.m_Size;
-            const f32 dim_ = RiseFxScaleAt(particle_.m_Position);
-            fade_ *= dim_;
-            size_ *= dim_ < 1.0f ? (0.45f + 0.55f * dim_) : 1.0f;
-            if (fade_ <= 0.0f || size_ <= 0.0f)
-                continue;
-            const Emerald::Vec2 p_ = ToEmerald(particle_.m_Position);
-            renderer.FillRect(p_ + Emerald::Vec2{-size_ * 0.5f, -size_ * 0.5f}, {size_, size_},
-                              ToColor(particle_.m_Color, fade_));
-            renderer.DrawCircle(p_, size_ * 0.85f, ToColor(particle_.m_Color, fade_ * 0.8f), 8);
         }
         renderer.SetBlendMode(Emerald::BlendMode::Alpha);
     }
@@ -2359,6 +2532,15 @@ private:
             renderer.DrawLine(ToEmerald(unit_.m_Position), ToEmerald(target_->m_Position),
                               {0.95f, 0.95f, 0.55f, 0.85f});
         }
+        for (const Rn::TerrainCollision& collision_ : m_TerrainMap.m_CollisionCandidates) {
+            renderer.DrawRect({collision_.m_X, collision_.m_Y}, {collision_.m_W, collision_.m_H},
+                              {0.95f, 0.35f, 0.25f, 0.85f});
+        }
+        for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
+            renderer.DrawLine({prop_.m_Left, prop_.m_BaseLine},
+                              {prop_.m_Left + prop_.m_Width, prop_.m_BaseLine},
+                              {0.95f, 0.85f, 0.25f, 0.9f});
+        }
     }
 
     void DrawHud(Emerald::Renderer2D& renderer, const Emerald::Vec2i& pixels)
@@ -2549,6 +2731,9 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitDeathTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitRaiseTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_BossDefeatTex;
+    Emerald::AssetHandle<Emerald::Texture> m_TerrainTex;
+    Rn::TerrainAtlas m_TerrainAtlas;
+    Rn::TerrainMap m_TerrainMap;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;
@@ -2556,6 +2741,8 @@ private:
     bool m_ShowControls = true;
     bool m_ShakeOn = true;
     bool m_ReduceFx = false;
+    bool m_Grayscale = false;
+    bool m_HideHud = false;
     bool m_AmbientOn = true;
     CaptureStage m_Stage = CaptureStage::None;
     std::string m_ShotPath;
@@ -2626,6 +2813,12 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::ArcherLife;
             else if (std::strcmp(name_, "commander") == 0)
                 g_Stage = CaptureStage::Commander;
+            else if (std::strcmp(name_, "sort") == 0)
+                g_Stage = CaptureStage::Sort;
+            else if (std::strcmp(name_, "markers") == 0)
+                g_Stage = CaptureStage::Markers;
+            else if (std::strcmp(name_, "map") == 0)
+                g_Stage = CaptureStage::Map;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
@@ -2663,10 +2856,15 @@ int main(int argc, char** argv)
             g_RiseShotTicks = std::atoi(argv[++i_]);
         } else if (std::strcmp(argv[i_], "--shot") == 0 && i_ + 1 < argc) {
             g_ShotPath = argv[++i_];
-        } else if (std::strcmp(argv[i_], "--reduce") == 0) {
+        } else if (std::strcmp(argv[i_], "--reduce") == 0 ||
+                   std::strcmp(argv[i_], "--reduce-fx") == 0) {
             g_ReduceFx = true;
         } else if (std::strcmp(argv[i_], "--hold") == 0) {
             g_HoldStage = true;
+        } else if (std::strcmp(argv[i_], "--grayscale") == 0) {
+            g_Grayscale = true;
+        } else if (std::strcmp(argv[i_], "--hide-hud") == 0) {
+            g_HideHud = true;
         }
     }
 
