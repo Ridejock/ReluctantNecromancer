@@ -27,7 +27,7 @@ python tools/check_package.py build/release/ReluctantNecromancer-0.1.0-windows-x
 
 Use the `debug` preset in place of `release` for development.
 
-Headless simulation tests do not need a window:
+Effects tuning and capture flags are in `docs/effects.md`. Headless simulation tests do not need a window:
 
 ```powershell
 .\build\release\bin\ReluctantNecromancerTests.exe
@@ -53,6 +53,10 @@ The Windows executable uses the static C/C++ runtime.
 | F2 | Debug overlay |
 | Tab | Toggle controls strip |
 | F4 | Quit |
+| F5 | Screenshot |
+| F6 | Toggle screen shake |
+| F7 | Reduce effects |
+| F8 | Toggle ambient motes, fog and vignette |
 
 ## Continuous integration
 

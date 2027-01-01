@@ -1,0 +1,108 @@
+{
+  "pool": {
+    "capacity": 512,
+    "seed": 2027
+  },
+  "reduce": {
+    "particleScale": 0.35
+  },
+  "raise": {
+    "runeRadius": 36,
+    "runeDuration": 0.7,
+    "runeSpin": 2.6,
+    "particleCount": 22,
+    "particleLife": 0.62,
+    "particleSpeed": 52,
+    "particleSize": 5.2,
+    "flashDuration": 0.4,
+    "castDuration": 0.36,
+    "castSparks": 8,
+    "color": {"r": 0.42, "g": 0.95, "b": 0.72, "a": 0.92},
+    "flashColor": {"r": 0.86, "g": 1.0, "b": 0.90, "a": 0.88}
+  },
+  "soulBolt": {
+    "trailLife": 0.22,
+    "trailWidth": 4.4,
+    "muzzleLife": 0.16,
+    "muzzleSparks": 9,
+    "impactSparks": 11,
+    "impactLife": 0.22,
+    "dissipateSparks": 10,
+    "dissipateLife": 0.28,
+    "particleSize": 3.2,
+    "color": {"r": 0.55, "g": 0.98, "b": 0.74, "a": 0.95},
+    "impactColor": {"r": 0.92, "g": 1.0, "b": 0.78, "a": 0.95}
+  },
+  "hit": {
+    "flashDuration": 0.12,
+    "sparkCount": 8,
+    "sparkLife": 0.2,
+    "sparkSpeed": 86,
+    "sparkSize": 3.0,
+    "playerKick": 2.4,
+    "playerKickDuration": 0.10,
+    "playerTrauma": 0.16,
+    "flashColor": {"r": 1.0, "g": 1.0, "b": 0.94, "a": 1.0},
+    "sparkColor": {"r": 1.0, "g": 0.92, "b": 0.72, "a": 0.95}
+  },
+  "death": {
+    "enemyBurst": 16,
+    "enemyLife": 0.36,
+    "enemySpeed": 72,
+    "allyWisps": 14,
+    "allyLife": 0.7,
+    "allySpeed": 32,
+    "corpseGlow": 0.62,
+    "particleSize": 3.4,
+    "enemyColor": {"r": 0.86, "g": 0.42, "b": 0.28, "a": 0.9},
+    "allyColor": {"r": 0.55, "g": 0.92, "b": 0.82, "a": 0.88},
+    "corpseColor": {"r": 0.48, "g": 0.86, "b": 0.62, "a": 0.42}
+  },
+  "release": {
+    "wispCount": 16,
+    "wispLife": 0.95,
+    "wispSpeed": 38,
+    "wispSize": 5.4,
+    "color": {"r": 0.72, "g": 0.96, "b": 0.88, "a": 0.9}
+  },
+  "orders": {
+    "assaultPulse": 0.45,
+    "assaultRadius": 22,
+    "recallRipple": 0.5,
+    "recallRadius": 54,
+    "assaultColor": {"r": 0.95, "g": 0.58, "b": 0.22, "a": 0.95},
+    "recallColor": {"r": 0.55, "g": 0.82, "b": 0.98, "a": 0.9}
+  },
+  "arrows": {
+    "trailLife": 0.12,
+    "trailWidth": 1.6,
+    "impactSparks": 5,
+    "impactLife": 0.14,
+    "windupLife": 0.28,
+    "sparkSize": 1.8,
+    "enemyColor": {"r": 0.95, "g": 0.78, "b": 0.32, "a": 0.9},
+    "allyColor": {"r": 0.55, "g": 0.95, "b": 0.78, "a": 0.9},
+    "windupColor": {"r": 0.98, "g": 0.92, "b": 0.48, "a": 0.9}
+  },
+  "ambient": {
+    "moteCount": 36,
+    "moteSpeed": 10,
+    "moteSize": 2.6,
+    "fogBands": 3,
+    "fogAlpha": 0.10,
+    "vignette": 0.32,
+    "moteColor": {"r": 0.70, "g": 0.78, "b": 0.64, "a": 0.42},
+    "fogColor": {"r": 0.18, "g": 0.20, "b": 0.16, "a": 0.10}
+  },
+  "hud": {
+    "slotPulse": 0.28,
+    "healthFlash": 0.22,
+    "healthShake": 3.0,
+    "bannerFade": 0.45
+  },
+  "camera": {
+    "shakeMaxOffset": 2.6,
+    "shakeMaxAngle": 0.008,
+    "shakeDecay": 2.4
+  }
+}
