@@ -2,7 +2,7 @@
 
 This pass is presentation only. The simulation stays deterministic: effects read snapshots after each tick and never write unit, corpse, projectile, hash or campaign state. Tuning lives in `data/effects.json`. Unknown fields, missing fields and out-of-range values fail at load with a path.
 
-Placeholder shapes can be replaced later. Effects attach to unit positions and radii, corpse positions, projectile positions and HUD values.
+The player uses the protagonist sprites in `docs/player-sprite.md`. Other units still use placeholder shapes. Effects attach to unit positions and radii, corpse positions, projectile positions and HUD values. Soul-bolt muzzle sparks, the muzzle ring, raise cast sparks and the raise cast line start at the caster palm. Raise runes stay on the corpse.
 
 ## Toggles
 
@@ -24,7 +24,7 @@ ReluctantNecromancer --stage battle --shot battle.png
 ReluctantNecromancer --stage release --shot release.png
 ```
 
-`--stage raise` kills a nearby infantry soldier, raises the corpse and saves a frame mid-rise. `--stage battle` places 18 allies against a mixed wave. `--stage release` raises, waits for victory, releases the ally, and waits until the victory banner has fully faded in. Emerald `--screenshot` and `--frames` still work.
+`--stage raise` kills a nearby infantry soldier, raises the corpse and saves a frame mid-rise. `--stage battle` places 18 allies against a mixed wave. `--stage release` raises, waits for victory, releases the ally, and waits until the victory banner has fully faded in. `--stage player` captures the protagonist walking or casting; see `docs/player-sprite.md`. Emerald `--screenshot` and `--frames` still work.
 
 ## What plays
 

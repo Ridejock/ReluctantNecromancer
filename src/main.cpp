@@ -3,6 +3,8 @@
 
 #include "Fx/Effects.h"
 #include "Fx/EffectsData.h"
+#include "Fx/PlayerSprite.h"
+#include "Fx/PlayerSpriteData.h"
 #include "Sim/Campaign.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
@@ -20,10 +22,25 @@ namespace {
 constexpr u32 kWindowWidth = 1280;
 constexpr u32 kWindowHeight = 720;
 
-enum class CaptureStage : Rn::u8 { None, Raise, Battle, Release };
+enum class CaptureStage : Rn::u8 { None, Raise, Battle, Release, Player };
+enum class CapturePose : Rn::u8 { Walk, Cast };
+enum class CaptureFacing : Rn::u8 { South, East, North, West };
 
 CaptureStage g_Stage = CaptureStage::None;
+CapturePose g_Pose = CapturePose::Walk;
+CaptureFacing g_Facing = CaptureFacing::East;
 std::string g_ShotPath;
+
+Rn::Vec2 FacingDelta(CaptureFacing facing)
+{
+    if (facing == CaptureFacing::East)
+        return {1.0f, 0.0f};
+    if (facing == CaptureFacing::West)
+        return {-1.0f, 0.0f};
+    if (facing == CaptureFacing::North)
+        return {0.0f, -1.0f};
+    return {0.0f, 1.0f};
+}
 
 Emerald::Vec2 ToEmerald(const Rn::Vec2& v)
 {
@@ -85,6 +102,22 @@ protected:
             Quit();
             return;
         }
+        const auto assetRoot_ = Emerald::Paths::GetBasePath();
+        if (!Rn::LoadPlayerSprite(dataDir_ / "player_sprite.json", assetRoot_, m_SpriteDef, error_)) {
+            EM_ERROR("Failed to load player sprite data: {}", error_);
+            Quit();
+            return;
+        }
+        Emerald::TextureOptions texOpts_{};
+        texOpts_.Filter = Emerald::TextureFilter::Nearest;
+        m_IdleTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Idle, texOpts_);
+        m_WalkTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Walk, texOpts_);
+        m_CastTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Cast, texOpts_);
+        if (!m_IdleTex || !m_WalkTex || !m_CastTex) {
+            EM_ERROR("Failed to load protagonist textures");
+            Quit();
+            return;
+        }
         if (!m_Campaign.Start(m_Catalog, error_)) {
             EM_ERROR("Failed to start campaign: {}", error_);
             Quit();
@@ -99,6 +132,9 @@ protected:
         m_Camera.GetShakeParams().Decay = m_EffectsDef.m_Camera.m_ShakeDecay;
         m_Camera.Snap();
         m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+        m_Sprite.Start(m_SpriteDef);
+        m_Sprite.Observe(m_Campaign.GetSim().GetState(), m_Aim);
+        m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Stage = g_Stage;
         m_ShotPath = g_ShotPath;
@@ -168,7 +204,12 @@ protected:
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
             m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+            m_Sprite.Start(m_SpriteDef);
         }
+        m_Sprite.Observe(m_Campaign.GetSim().GetState(),
+                         m_Stage != CaptureStage::None ? frame_.m_Aim : aim_);
+        m_Sprite.Tick();
+        m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Effects.Tick();
         ApplyCameraFeel(dt);
@@ -282,6 +323,30 @@ private:
                     }
                 }
             }
+        } else if (m_Stage == CaptureStage::Player) {
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({640.0f, 360.0f});
+                m_Sprite.Reset();
+                m_Sprite.Start(m_SpriteDef);
+            }
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                    sim_.DebugDamage(unit_.m_Id, 100);
+            }
+            if (player_ != nullptr)
+                frame_.m_Aim = player_->m_Position + dir_ * 80.0f;
+            if (g_Pose == CapturePose::Walk) {
+                frame_.m_MoveX = dir_.x;
+                frame_.m_MoveY = dir_.y;
+                if (m_StageTick == 18)
+                    m_StageShotAt = m_StageTick;
+            } else {
+                if (m_StageTick == 2) {
+                    frame_.m_Fire = true;
+                    m_StageShotAt = m_StageTick + 1;
+                }
+            }
         }
         ++m_StageTick;
         return frame_;
@@ -376,8 +441,9 @@ private:
                                                  : Emerald::Vec4{0.55f, 0.95f, 0.78f, 1.0f};
                 renderer.DrawLine(p_ - n_ * 8.0f, p_ + n_ * 8.0f, color_);
             } else {
-                renderer.FillRect(ToEmerald(bolt_.m_Position) + Emerald::Vec2{-5.0f, -5.0f},
-                                  {10.0f, 10.0f}, {0.55f, 0.95f, 0.70f, 1.0f});
+                const Rn::Vec2 drawn_ = m_Effects.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
+                renderer.FillRect(ToEmerald(drawn_) + Emerald::Vec2{-5.0f, -5.0f}, {10.0f, 10.0f},
+                                  {0.55f, 0.95f, 0.70f, 1.0f});
             }
         }
 
@@ -598,19 +664,7 @@ private:
             renderer.DrawCircle(p_, r_ + 8.0f, ToColor(m_Effects.Def().m_Raise.m_FlashColor, rise_), 18);
         }
         if (unit.m_Faction == Rn::Faction::Player) {
-            const Emerald::Vec2 robe_[5] = {
-                {p_.x, p_.y - r_ - 6.0f},
-                {p_.x + r_ * 0.85f, p_.y + r_},
-                {p_.x + r_ * 0.35f, p_.y + r_ * 0.55f},
-                {p_.x - r_ * 0.35f, p_.y + r_ * 0.55f},
-                {p_.x - r_ * 0.85f, p_.y + r_},
-            };
-            renderer.FillRect(p_ + Emerald::Vec2{-r_ * 0.55f, -r_ * 0.2f}, {r_ * 1.1f, r_ * 1.2f},
-                              fill_);
-            renderer.DrawPolygon(robe_, edge_);
-            renderer.DrawCircle(p_ + Emerald::Vec2{0.0f, -r_ * 0.55f}, r_ * 0.42f, edge_, 14);
-            renderer.FillRect(p_ + Emerald::Vec2{-r_ * 0.28f, -r_ * 0.85f}, {r_ * 0.56f, r_ * 0.5f},
-                              fill_);
+            DrawPlayerSprite(renderer, unit, hit_);
         } else {
             if (unit.m_Faction == Rn::Faction::Ally)
                 renderer.DrawCircle(p_, r_ + 6.0f, {0.45f, 0.95f, 0.72f, 0.55f}, 18);
@@ -648,7 +702,43 @@ private:
         const f32 hp_ = unit.m_MaxHealth > 0
                             ? static_cast<f32>(unit.m_Health) / static_cast<f32>(unit.m_MaxHealth)
                             : 0.0f;
-        renderer.DrawMeter(p_ + Emerald::Vec2{-16.0f, -r_ - 14.0f}, {32.0f, 5.0f}, hp_, fill_);
+        const f32 meterY_ = unit.m_Faction == Rn::Faction::Player
+                                ? p_.y - static_cast<f32>(m_SpriteDef.m_AnchorY * m_SpriteDef.m_Scale) -
+                                      10.0f
+                                : p_.y - r_ - 14.0f;
+        renderer.DrawMeter(Emerald::Vec2{p_.x - 16.0f, meterY_}, {32.0f, 5.0f}, hp_, fill_);
+    }
+
+    void DrawPlayerSprite(Emerald::Renderer2D& renderer, const Rn::Unit& unit, f32 hit)
+    {
+        const Rn::SpritePose pose_ = m_Sprite.Pose();
+        const Emerald::Texture* texture_ = nullptr;
+        if (pose_.m_Sheet == Rn::SpriteSheet::Walk)
+            texture_ = m_WalkTex ? &*m_WalkTex : nullptr;
+        else if (pose_.m_Sheet == Rn::SpriteSheet::Cast)
+            texture_ = m_CastTex ? &*m_CastTex : nullptr;
+        else
+            texture_ = m_IdleTex ? &*m_IdleTex : nullptr;
+        if (texture_ == nullptr)
+            return;
+        const f32 cellW_ = static_cast<f32>(m_SpriteDef.m_CellWidth);
+        const f32 cellH_ = static_cast<f32>(m_SpriteDef.m_CellHeight);
+        Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*texture_).Crop(
+            {static_cast<f32>(pose_.m_Column) * cellW_, static_cast<f32>(pose_.m_Row) * cellH_},
+            {cellW_, cellH_});
+        Emerald::SpriteOptions options_{};
+        const f32 scale_ = static_cast<f32>(m_SpriteDef.m_Scale);
+        options_.Scale = {scale_, scale_};
+        options_.Origin = {static_cast<f32>(m_SpriteDef.m_AnchorX) / cellW_,
+                           static_cast<f32>(m_SpriteDef.m_AnchorY) / cellH_};
+        options_.FlipX = pose_.m_FlipX;
+        options_.PixelSnap = true;
+        if (hit > 0.0f) {
+            const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
+            options_.Tint = {1.0f + (flash_.m_R - 1.0f) * hit, 1.0f + (flash_.m_G - 1.0f) * hit,
+                             1.0f + (flash_.m_B - 1.0f) * hit, 1.0f};
+        }
+        renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), options_);
     }
 
     void DrawDebugWorld(Emerald::Renderer2D& renderer)
@@ -660,6 +750,10 @@ private:
         if (player_ != nullptr) {
             renderer.DrawCircle(ToEmerald(player_->m_Position), catalog_.m_Combat.m_Raise.m_CastRange,
                                 {0.45f, 0.75f, 0.95f, 0.7f}, 32);
+            renderer.DrawCircle(ToEmerald(player_->m_Position), player_->m_Radius,
+                                {0.95f, 0.85f, 0.35f, 0.8f}, 16);
+            renderer.DrawCircle(ToEmerald(m_Sprite.Foot()), 2.0f, {0.95f, 0.95f, 0.40f, 1.0f}, 8);
+            renderer.DrawCircle(ToEmerald(m_Sprite.Palm()), 2.5f, {0.45f, 0.95f, 0.85f, 1.0f}, 8);
             if (state_.m_Order == Rn::OrderKind::Recall) {
                 renderer.DrawCircle(ToEmerald(player_->m_Position),
                                     catalog_.m_Combat.m_Orders.m_RecallLeash,
@@ -858,6 +952,11 @@ private:
     Rn::Campaign m_Campaign;
     Rn::EffectsDef m_EffectsDef;
     Rn::Effects m_Effects;
+    Rn::PlayerSpriteDef m_SpriteDef;
+    Rn::PlayerSprite m_Sprite;
+    Emerald::AssetHandle<Emerald::Texture> m_IdleTex;
+    Emerald::AssetHandle<Emerald::Texture> m_WalkTex;
+    Emerald::AssetHandle<Emerald::Texture> m_CastTex;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;
@@ -893,6 +992,24 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::Battle;
             else if (std::strcmp(name_, "release") == 0)
                 g_Stage = CaptureStage::Release;
+            else if (std::strcmp(name_, "player") == 0)
+                g_Stage = CaptureStage::Player;
+        } else if (std::strcmp(argv[i_], "--pose") == 0 && i_ + 1 < argc) {
+            const char* name_ = argv[++i_];
+            if (std::strcmp(name_, "cast") == 0)
+                g_Pose = CapturePose::Cast;
+            else
+                g_Pose = CapturePose::Walk;
+        } else if (std::strcmp(argv[i_], "--facing") == 0 && i_ + 1 < argc) {
+            const char* name_ = argv[++i_];
+            if (std::strcmp(name_, "s") == 0 || std::strcmp(name_, "south") == 0)
+                g_Facing = CaptureFacing::South;
+            else if (std::strcmp(name_, "n") == 0 || std::strcmp(name_, "north") == 0)
+                g_Facing = CaptureFacing::North;
+            else if (std::strcmp(name_, "w") == 0 || std::strcmp(name_, "west") == 0)
+                g_Facing = CaptureFacing::West;
+            else
+                g_Facing = CaptureFacing::East;
         } else if (std::strcmp(argv[i_], "--shot") == 0 && i_ + 1 < argc) {
             g_ShotPath = argv[++i_];
         }

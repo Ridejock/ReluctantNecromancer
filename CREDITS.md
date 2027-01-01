@@ -11,9 +11,10 @@ Developer: Ervin Ashley
 ## AI tools
 
 - Grok Bot: prepared the generic build, packaging and continuous integration setup.
-- Code for M0, M1, M2 and the effects pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
+- Code for M0, M1, M2, the effects pass and the protagonist sprite pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
 
 ## Assets and other reused material
 
 - Placeholder unit, corpse, projectile, HUD and effects shapes are generated at runtime. No paid or commercial art is included.
-- No CC0 asset packs are used in M1, M2 or the effects pass.
+- Protagonist idle, walk and cast atlases (`assets/sprites/necromancer_idle.png`, `necromancer_walk.png`, `necromancer_cast.png`) were created by Dot with ImageGen after the jam began, from the Game Director-approved reference. Technical cell packing, palette reduction, stable-head/torso walk-frame compositing, and limited limb and boot pixel corrections were done with ImageMagick. No spells or effects are baked in. No third-party game assets used.
+- No CC0 asset packs are used in M1, M2, the effects pass or the protagonist sprite pass.

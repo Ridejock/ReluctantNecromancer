@@ -251,6 +251,8 @@ public:
     void SetShakeEnabled(bool enabled);
     void SetAmbientEnabled(bool enabled);
     void SetReduce(bool reduce);
+    void SetCasterPalm(const Vec2& palm);
+    void ClearCasterPalm();
     void Observe(const SimState& state);
     void Tick();
 
@@ -277,6 +279,8 @@ public:
     [[nodiscard]] f32 RaiseFlash(u32 unitId) const;
     [[nodiscard]] FxColor HitFlashColor(u32 unitId) const;
     [[nodiscard]] bool CorpseGlow(u32 corpseId) const;
+    [[nodiscard]] Vec2 SoulBoltDrawPosition(u32 projectileId, const Vec2& simPosition) const;
+    [[nodiscard]] Vec2 CasterPalmOr(const Vec2& fallback) const;
     [[nodiscard]] f32 FlashScale() const;
     [[nodiscard]] f32 RuneScale() const;
     [[nodiscard]] f32 TrailScale() const;
@@ -300,6 +304,7 @@ private:
         u32 m_Id = 0;
         Vec2 m_Position;
         Vec2 m_Velocity;
+        Vec2 m_TrailFrom;
         f32 m_RemainingRange = 0.0f;
         ProjectileKind m_Kind = ProjectileKind::SoulBolt;
         Faction m_Faction = Faction::Player;
@@ -332,6 +337,7 @@ private:
     void FadeMarks(std::vector<TimedMark>& marks);
     [[nodiscard]] const UnitSnap* FindPrevUnit(u32 id) const;
     [[nodiscard]] const ProjSnap* FindPrevProj(u32 id) const;
+    [[nodiscard]] Vec2 ShotOrigin(const SimState& state, const Vec2& fallback) const;
     [[nodiscard]] const Unit* FindUnit(const SimState& state, u32 id) const;
     [[nodiscard]] bool HasLiveGlint(u32 unitId) const;
 
@@ -341,6 +347,8 @@ private:
     bool m_AmbientEnabled = true;
     bool m_Reduce = false;
     bool m_HasSnapshot = false;
+    bool m_HasCasterPalm = false;
+    Vec2 m_CasterPalm;
     f32 m_ArenaWidth = 1280.0f;
     f32 m_ArenaHeight = 720.0f;
     u32 m_Rng = 1;
@@ -366,6 +374,7 @@ private:
     std::vector<CorpseSnap> m_PrevCorpses;
     std::vector<u32> m_GlowCorpses;
     std::unordered_map<u32, f32> m_GlintCooldown;
+    std::unordered_map<u32, Vec2> m_BoltDrawOffset;
 };
 
 } // namespace Rn

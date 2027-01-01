@@ -1,0 +1,18 @@
+{
+  "idle": "assets/sprites/necromancer_idle.png",
+  "walk": "assets/sprites/necromancer_walk.png",
+  "cast": "assets/sprites/necromancer_cast.png",
+  "cellWidth": 48,
+  "cellHeight": 48,
+  "anchorX": 24,
+  "anchorY": 47,
+  "scale": 1,
+  "walkPixelsPerFrame": 7.5,
+  "castFps": 12,
+  "palm": {
+    "south": { "x": 13, "y": 35 },
+    "east": { "x": 35, "y": 35 },
+    "north": { "x": 38, "y": 27 },
+    "west": { "x": 12, "y": 35 }
+  }
+}
