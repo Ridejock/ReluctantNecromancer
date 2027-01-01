@@ -1,6 +1,6 @@
 # The Reluctant Necromancer — infantry melee atlas contract
 
-**Status:** Native-pixel attack candidates for Director visual approval / Coder integration testing. Timings are locked per the agreed renderer-only design. No simulation damage, range, speed, attack interval, collision or invulnerability changes.
+**Status:** Approved by Ervin (2027-01-01) for integration. Timings are locked per the agreed renderer-only design. No simulation damage, range, speed, attack interval, collision or invulnerability changes.
 
 ## Runtime assets
 Both atlas files are 144 × 144 transparent RGBA PNGs with nine 48 × 48 cells.
@@ -38,5 +38,5 @@ Original Crown and Undead idle art and ImageGen three-pose melee references by D
 ## Undead South review correction
 Only the South wind-up and strike cells were revised after review. Wind-up tucks the blade low beside the hip; the actual strike is the widest pose and reaches down and outward toward the viewer. The South recovery, all East/North poses, and the full Crown atlas are pixel-identical to the preceding revision. Original head and boot pixels are preserved. Timing and renderer rules above are unchanged. Crown North remains as reviewed.
 
-## Scope decision (Ervin, 2027-01-01 11:29 PT)
-"crown infantry is being left alone": only the Undead infantry gets a melee attack atlas. Crown infantry keep their existing idle/walk sheets during attacks; there is no `crown_infantry_attack.png`. References to the Crown atlas and Crown timing above are not implemented. The Undead atlas is integrated for in-game testing; final visual approval is pending Ervin.
+## Scope decision (Ervin, 2027-01-01)
+Both Crown and Undead infantry get melee attack atlases. Ervin confirmed via the Art Director (11:31 PT) that "crown infantry is being left alone" meant the Crown sheet was unchanged in the South-correction revision; Crown uses `crown_infantry_attack.png` at 90/80/120 ms with the same renderer rules. Both atlases approved by Ervin.
