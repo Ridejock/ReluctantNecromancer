@@ -241,6 +241,7 @@ TEST(TerrainSortOrderAndTieBreak)
         {20.0f, Rn::DrawKind::Corpse, 3, 3},
         {15.0f, Rn::DrawKind::Fx, 4, 4},
         {20.0f, Rn::DrawKind::Prop, 5, 5},
+        {20.0f, Rn::DrawKind::Death, 6, 6},
     };
     Rn::SortDrawItems(items_);
     CHECK_EQ(items_[0].m_Kind, Rn::DrawKind::Player);
@@ -251,6 +252,7 @@ TEST(TerrainSortOrderAndTieBreak)
     CHECK_EQ(items_[3].m_Index, 5);
     CHECK_EQ(items_[4].m_Kind, Rn::DrawKind::Unit);
     CHECK_EQ(items_[5].m_Kind, Rn::DrawKind::Corpse);
+    CHECK_EQ(items_[6].m_Kind, Rn::DrawKind::Death);
 }
 
 TEST(TerrainCollisionExcludedFromRuntime)

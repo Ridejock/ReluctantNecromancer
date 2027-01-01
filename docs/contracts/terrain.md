@@ -34,21 +34,22 @@ Props resolve by the Tiled tileset `asset` property into `burial_grounds_prop_re
 
 1. Floor and Overlays, pre-baked into one texture at load
 2. Ground marks (raise ring, assault mark, runes)
-3. Y-sorted props, corpses, units, the player and particles, keyed by base line
-4. Air FX, projectiles and trails, drawn above props
+3. Y-sorted props, corpses, undead death animations, units, the player and non-rise particles, keyed by base line
+4. Trails, projectiles and air FX, drawn above props
 5. HUD
-
-Ground-level trails may stay in the trail pass for now.
 
 Sort rules:
 
 - Smaller base line draws first (farther up the screen).
 - On a tie, the prop draws first.
 - The player is y-sorted with the other units.
-- Player base line is the foot (`position.y`).
-- Other units use `position.y + radius`.
-- Corpses use `position.y + 8`.
-- Particles use `position.y`.
+- Player and sprite units use the foot (`position.y`).
+- Placeholder units with no sprite, such as shieldbearers, use `position.y + radius`.
+- Sprite corpses and undead death animations use the lifecycle foot: the draw anchor plus the pixels from the lifecycle anchor down to the last cell row.
+- Placeholder corpses use `position.y + 8`.
+- Corpses hidden by an in-progress raise are skipped.
+- Rise particles stay in the ground-effects pass and are not sorted again.
+- Other particles use `position.y` and keep the raise dimming from `RiseFxScaleAt`.
 - Props use the world base line from the atlas metadata.
 
 Props stay fully opaque. There is no fade-behind.
@@ -63,7 +64,7 @@ The camera keeps the existing letterbox and uses integer nearest sampling at 1×
 
 ```text
 ReluctantNecromancer --stage map --shot map.png --hide-hud
-ReluctantNecromancer --stage sort --frames 220 --capture sort-frames
+ReluctantNecromancer --stage sort --shot-tick 18 --shot sort.png --hide-hud
 ReluctantNecromancer --stage battle --shot battle.png
 ReluctantNecromancer --stage battle --reduce-fx --shot battle-reduce.png
 ReluctantNecromancer --stage markers --shot markers.png
