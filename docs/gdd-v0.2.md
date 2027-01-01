@@ -7,6 +7,7 @@
 **Project:** AI Game Jam entry  
 **Game Director:** Ervin  
 **Lead Designer:** Dot  
+**Note:** Dot is ChatGPT ("Sol"), an AI assistant. Ervin is the only human.  
 **Implementation, technical architecture, testing and milestone planning:** Coder  
 **Visual direction and asset production:** Art Director  
 
@@ -538,7 +539,7 @@ The core first playable can be planned independently of heroes, exact campaign c
 ### Responsibilities
 
 - **Game Director (Ervin):** Owns vision, scope approvals, design changes, playtest judgment and final release authorization.
-- **Lead Designer (Dot):** Maintains the GDD, clarifies player-facing behavior, designs content and progression, evaluates balance and playtest feedback, proposes scope adjustments.
+- **Lead Designer (Dot):** Maintains the GDD, clarifies player-facing behavior, designs content and progression, evaluates balance and playtest feedback, proposes scope adjustments. Dot is ChatGPT ("Sol"), an AI assistant. Ervin is the only human.
 - **Coder:** Owns implementation, technical architecture, testing, feasibility evaluation, performance optimization and milestone planning. Use the approved GDD as the design contract; flag conflicts, risks or unclear mechanics before making irreversible changes.
 - **Art Director:** Owns visual direction implementation, asset specifications, asset creation/curation and consistency, working with the Lead Designer and Coder.
 

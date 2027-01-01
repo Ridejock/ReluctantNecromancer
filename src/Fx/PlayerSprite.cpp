@@ -105,31 +105,21 @@ SpritePose PlayerSprite::Pose() const
         pose_.m_Row = FacingAtlasRow(m_Facing);
         return pose_;
     }
-    if (m_Moving) {
-        pose_.m_Sheet = SpriteSheet::Walk;
-        pose_.m_Column = m_WalkFrame;
-        pose_.m_Row = FacingAtlasRow(m_Facing);
-        return pose_;
-    }
+    if (m_Moving)
+        return WalkSpritePose(m_Facing, m_WalkFrame);
     return IdleSpritePose(m_Facing);
 }
 
 void PlayerSprite::ApplyDisplacement(const Vec2& delta)
 {
     const f32 dist_ = Length(delta);
-    m_Moving = dist_ > kSpriteMoveEpsilon;
+    AdvanceWalk(m_WalkDistance, m_WalkFrame, m_Moving, dist_, m_Def.m_WalkPixelsPerFrame,
+                m_Def.m_WalkFrames, kSpriteMoveEpsilon);
     if (!m_Moving)
         return;
     m_MoveFacing = FacingFromDelta(delta, m_MoveFacing);
     if (!m_Casting)
         m_Facing = m_MoveFacing;
-    m_WalkDistance += dist_;
-    const f32 stride_ = m_Def.m_WalkPixelsPerFrame;
-    if (stride_ > 0.0f) {
-        const i32 frames_ = m_Def.m_WalkFrames > 0 ? m_Def.m_WalkFrames : 1;
-        const i32 steps_ = static_cast<i32>(m_WalkDistance / stride_);
-        m_WalkFrame = steps_ % frames_;
-    }
 }
 
 void PlayerSprite::BeginCast(const Vec2& direction)

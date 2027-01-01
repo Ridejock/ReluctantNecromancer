@@ -1,6 +1,6 @@
 # The Reluctant Necromancer — infantry sprite contract
 
-**Approval:** Game Director approved the paired infantry visual design. Idle sheets below retain the approved geometry with the targeted Crown tabard and Undead eye-glint readability correction. This revised palette/eye pass awaits Director review; animation proposals remain subject to gameplay-scale review. No combat tuning changes are requested.
+**Approval:** Game Director approved the paired infantry visual design. Idle sheets below retain the approved geometry with the targeted Crown tabard and Undead eye-glint readability correction. The revised palette and eye pass was approved and locked by Ervin on 2027-01-01. Animation proposals remain subject to gameplay-scale review. No combat tuning changes are requested.
 
 ## Visual identity
 
@@ -41,4 +41,4 @@ Validation: S/E/N for both families match the updated paired atlas pixel-for-pix
 3. Death and corpse: fallen Crown Infantry visually identifiable as a Crown soldier's remains, single reusable lying corpse sprite if readable. Undead death has no recruitable Crown corpse; follow existing gameplay eligibility. No gore. Hand the corpse reference to Coder for eligibility effects.
 4. Raise: if practical, one or two simple rise poses transitioning from eligible remains to standing Undead Infantry; independent raise rune/particles from Coder. Use the existing rise timing; do not extend it without Director approval. Prioritize role and faction readability over elaborate animation.
 
-**Provenance:** Original AI-generated paired infantry visual reference created by Dot using ImageGen after the jam began, referencing the approved custom necromancer idle art for style. Technical packing, palette restriction, alpha threshold, and exact production-cell splitting via ImageMagick; candidate-to-production pixel comparison and validation performed locally. The targeted post-review tabard recolor and two eye glints were added by Dot via ImageMagick at native pixel resolution. No third-party assets. Record in jam art and AI disclosure logs.
+**Provenance:** Original AI-generated paired infantry visual reference created by Dot, ChatGPT ("Sol"), Ervin's AI lead designer, using ChatGPT image generation (ImageGen) after the jam began, referencing the approved custom necromancer idle art for style. Technical packing, palette restriction, alpha threshold, and exact production-cell splitting via ImageMagick; candidate-to-production pixel comparison and validation performed locally. The targeted post-review tabard recolor and two eye glints were added by Dot via ImageMagick at native pixel resolution. No third-party assets. Record in jam art and AI disclosure logs.

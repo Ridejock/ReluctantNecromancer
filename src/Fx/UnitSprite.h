@@ -12,7 +12,21 @@ namespace Rn {
 struct UnitSpriteDef {
     std::string m_Id;
     std::string m_Idle;
+    std::string m_Walk;
     i32 m_CharacterHeight = 36;
+};
+
+struct UnitRingDef {
+    f32 m_RadiusScale = 1.15f;
+    f32 m_RadiusPad = 2.0f;
+    f32 m_RadiusGrow = 0.0f;
+    SpriteColor m_Color{0.45f, 0.95f, 0.72f, 0.28f};
+};
+
+struct UnitTintDef {
+    bool m_Enabled = true;
+    f32 m_Radius = 11.0f;
+    SpriteColor m_Color{0.28f, 0.42f, 0.38f, 0.38f};
 };
 
 struct UnitSpriteAtlasDef {
@@ -22,8 +36,24 @@ struct UnitSpriteAtlasDef {
     i32 m_AnchorY = 47;
     i32 m_Scale = 1;
     i32 m_HealthBarPad = 3;
-    f32 m_RiseStartAlpha = 0.35f;
-    f32 m_RiseLiftPx = 10.0f;
+    i32 m_HealthBarWidth = 28;
+    i32 m_HealthBarHeight = 3;
+    bool m_HideFullHealthBar = true;
+    f32 m_FacingHold = 0.2f;
+    f32 m_FacingMinSpeed = 28.0f;
+    f32 m_FacingMinDistance = 6.0f;
+    f32 m_FacingAxisRatio = 0.55f;
+    i32 m_FacingConfirmTicks = 8;
+    i32 m_WalkFrames = 4;
+    f32 m_WalkPixelsPerFrame = 7.5f;
+    f32 m_WalkMinDistance = 0.75f;
+    f32 m_RiseStartAlpha = 0.45f;
+    f32 m_RiseStartReveal = 0.18f;
+    f32 m_RiseFxDim = 0.28f;
+    f32 m_RiseReadFraction = 0.5f;
+    UnitRingDef m_AllyRing;
+    UnitRingDef m_WindupRing{1.15f, 3.0f, 6.0f, {0.95f, 0.90f, 0.40f, 0.70f}};
+    UnitTintDef m_UndeadTint;
     std::vector<UnitSpriteDef> m_Units;
 
     [[nodiscard]] const UnitSpriteDef* Find(const std::string& id) const;
@@ -41,7 +71,11 @@ public:
     [[nodiscard]] bool HasSprite(const std::string& defId) const;
     [[nodiscard]] SpriteFacing Facing(u32 unitId) const;
     [[nodiscard]] SpritePose Pose(u32 unitId) const;
+    [[nodiscard]] i32 WalkFrame(u32 unitId) const;
+    [[nodiscard]] f32 WalkDistance(u32 unitId) const;
+    [[nodiscard]] bool Walking(u32 unitId) const;
     [[nodiscard]] RisePresentation Rise(const Unit& unit, i32 riseDuration) const;
+    [[nodiscard]] bool ShowHealthBar(i32 health, i32 maxHealth) const;
 
     // Test helper that still goes through the same facing rule.
     void DebugMove(u32 unitId, const Vec2& from, const Vec2& to);
@@ -51,10 +85,20 @@ private:
     struct PoseState {
         SpriteFacing m_Facing = SpriteFacing::South;
         Vec2 m_Prev;
+        Vec2 m_FaceDelta;
+        u32 m_FaceTarget = 0;
+        SpriteFacing m_Pending = SpriteFacing::South;
+        i32 m_PendingTicks = 0;
+        i32 m_HoldTicks = 0;
+        i32 m_WalkFrame = 0;
+        f32 m_WalkDistance = 0.0f;
+        bool m_Walking = false;
         bool m_HasPose = false;
     };
 
-    void ApplyFacing(PoseState& pose, const Vec2& delta);
+    void ApplyFacing(PoseState& pose, const Vec2& delta, bool overrideHold, bool instant = false);
+    void ApplyWalk(PoseState& pose, f32 dist);
+    [[nodiscard]] i32 HoldTicks() const;
     [[nodiscard]] const Unit* FindUnit(const SimState& state, u32 id) const;
 
     UnitSpriteAtlasDef m_Def;

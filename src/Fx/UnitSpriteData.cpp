@@ -213,6 +213,68 @@ bool SafeAssetPath(const std::string& relative, const std::string& path, std::st
     return true;
 }
 
+bool ReadBool(const Json& object, const char* key, const std::string& path, bool& out,
+              std::string& error)
+{
+    if (!RequireField(object, key, path, error))
+        return false;
+    if (!object.at(key).is_boolean())
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be a boolean");
+    out = object.at(key).get<bool>();
+    return true;
+}
+
+bool ReadColor(const Json& object, const char* key, const std::string& path, SpriteColor& out,
+               std::string& error)
+{
+    if (!RequireField(object, key, path, error) ||
+        !RequireObject(object.at(key), path + "." + key, error))
+        return false;
+    const Json& color_ = object.at(key);
+    const std::string colorPath_ = path + "." + key;
+    if (!RejectUnknown(color_, {"r", "g", "b", "a"}, colorPath_, error))
+        return false;
+    if (!ReadNumber(color_, "r", colorPath_, out.m_R, error))
+        return false;
+    if (!ReadNumber(color_, "g", colorPath_, out.m_G, error))
+        return false;
+    if (!ReadNumber(color_, "b", colorPath_, out.m_B, error))
+        return false;
+    if (!ReadNumber(color_, "a", colorPath_, out.m_A, error))
+        return false;
+    if (out.m_R < 0.0f || out.m_R > 1.0f || out.m_G < 0.0f || out.m_G > 1.0f || out.m_B < 0.0f ||
+        out.m_B > 1.0f || out.m_A < 0.0f || out.m_A > 1.0f)
+        return Fail(error, colorPath_, "channels must be between 0 and 1");
+    return true;
+}
+
+bool ReadRing(const Json& object, const char* key, const std::string& path, UnitRingDef& out,
+              std::string& error)
+{
+    if (!RequireField(object, key, path, error) ||
+        !RequireObject(object.at(key), path + "." + key, error))
+        return false;
+    const Json& ring_ = object.at(key);
+    const std::string ringPath_ = path + "." + key;
+    if (!RejectUnknown(ring_, {"radiusScale", "radiusPad", "radiusGrow", "color"}, ringPath_, error))
+        return false;
+    if (!ReadNumber(ring_, "radiusScale", ringPath_, out.m_RadiusScale, error))
+        return false;
+    if (!ReadNumber(ring_, "radiusPad", ringPath_, out.m_RadiusPad, error))
+        return false;
+    if (!ReadNumber(ring_, "radiusGrow", ringPath_, out.m_RadiusGrow, error))
+        return false;
+    if (!ReadColor(ring_, "color", ringPath_, out.m_Color, error))
+        return false;
+    if (!(out.m_RadiusScale > 0.0f) || out.m_RadiusScale > 4.0f)
+        return Fail(error, ringPath_ + ".radiusScale", "must be in (0, 4]");
+    if (out.m_RadiusPad < 0.0f || out.m_RadiusPad > 16.0f)
+        return Fail(error, ringPath_ + ".radiusPad", "must be between 0 and 16");
+    if (out.m_RadiusGrow < 0.0f || out.m_RadiusGrow > 16.0f)
+        return Fail(error, ringPath_ + ".radiusGrow", "must be between 0 and 16");
+    return true;
+}
+
 bool RequireSprite(const std::filesystem::path& assetRoot, const std::string& relative, i32 expectW,
                    i32 expectH, const std::string& path, std::string& error)
 {
@@ -253,7 +315,12 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return false;
     if (!RejectUnknown(root_,
                        {"cellWidth", "cellHeight", "anchorX", "anchorY", "scale", "healthBarPad",
-                        "riseStartAlpha", "riseLiftPx", "units"},
+                        "healthBarWidth", "healthBarHeight", "hideFullHealthBar", "facingHold",
+                        "facingMinSpeed", "facingMinDistance", "facingAxisRatio",
+                        "facingConfirmTicks", "walkFrames",
+                        "walkPixelsPerFrame", "walkMinDistance", "riseStartAlpha", "riseStartReveal",
+                        "riseFxDim", "riseReadFraction", "allyRing", "windupRing", "undeadTint",
+                        "units"},
                        "unitSprites", error))
         return false;
     if (!ReadInt(root_, "cellWidth", "unitSprites", def.m_CellWidth, error))
@@ -268,9 +335,35 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return false;
     if (!ReadInt(root_, "healthBarPad", "unitSprites", def.m_HealthBarPad, error))
         return false;
+    if (!ReadInt(root_, "healthBarWidth", "unitSprites", def.m_HealthBarWidth, error))
+        return false;
+    if (!ReadInt(root_, "healthBarHeight", "unitSprites", def.m_HealthBarHeight, error))
+        return false;
+    if (!ReadBool(root_, "hideFullHealthBar", "unitSprites", def.m_HideFullHealthBar, error))
+        return false;
+    if (!ReadNumber(root_, "facingHold", "unitSprites", def.m_FacingHold, error))
+        return false;
+    if (!ReadNumber(root_, "facingMinSpeed", "unitSprites", def.m_FacingMinSpeed, error))
+        return false;
+    if (!ReadNumber(root_, "facingMinDistance", "unitSprites", def.m_FacingMinDistance, error))
+        return false;
+    if (!ReadNumber(root_, "facingAxisRatio", "unitSprites", def.m_FacingAxisRatio, error))
+        return false;
+    if (!ReadInt(root_, "facingConfirmTicks", "unitSprites", def.m_FacingConfirmTicks, error))
+        return false;
+    if (!ReadInt(root_, "walkFrames", "unitSprites", def.m_WalkFrames, error))
+        return false;
+    if (!ReadNumber(root_, "walkPixelsPerFrame", "unitSprites", def.m_WalkPixelsPerFrame, error))
+        return false;
+    if (!ReadNumber(root_, "walkMinDistance", "unitSprites", def.m_WalkMinDistance, error))
+        return false;
     if (!ReadNumber(root_, "riseStartAlpha", "unitSprites", def.m_RiseStartAlpha, error))
         return false;
-    if (!ReadNumber(root_, "riseLiftPx", "unitSprites", def.m_RiseLiftPx, error))
+    if (!ReadNumber(root_, "riseStartReveal", "unitSprites", def.m_RiseStartReveal, error))
+        return false;
+    if (!ReadNumber(root_, "riseFxDim", "unitSprites", def.m_RiseFxDim, error))
+        return false;
+    if (!ReadNumber(root_, "riseReadFraction", "unitSprites", def.m_RiseReadFraction, error))
         return false;
     if (def.m_CellWidth <= 0 || def.m_CellHeight <= 0)
         return Fail(error, "unitSprites.cellWidth", "cell size must be positive");
@@ -282,10 +375,52 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return Fail(error, "unitSprites.scale", "must be 1");
     if (def.m_HealthBarPad < 0)
         return Fail(error, "unitSprites.healthBarPad", "must not be negative");
+    if (def.m_HealthBarWidth < 8 || def.m_HealthBarWidth > 48)
+        return Fail(error, "unitSprites.healthBarWidth", "must be an integer from 8 to 48");
+    if (def.m_HealthBarHeight < 1 || def.m_HealthBarHeight > 8)
+        return Fail(error, "unitSprites.healthBarHeight", "must be an integer from 1 to 8");
+    if (def.m_FacingHold < 0.0f || def.m_FacingHold > 1.5f)
+        return Fail(error, "unitSprites.facingHold", "must be between 0 and 1.5");
+    if (def.m_FacingMinSpeed < 0.0f || def.m_FacingMinSpeed > 120.0f)
+        return Fail(error, "unitSprites.facingMinSpeed", "must be between 0 and 120");
+    if (def.m_FacingMinDistance < 0.0f || def.m_FacingMinDistance > 24.0f)
+        return Fail(error, "unitSprites.facingMinDistance", "must be between 0 and 24");
+    if (def.m_FacingAxisRatio < 0.0f || def.m_FacingAxisRatio > 2.0f)
+        return Fail(error, "unitSprites.facingAxisRatio", "must be between 0 and 2");
+    if (def.m_FacingConfirmTicks < 1 || def.m_FacingConfirmTicks > 60)
+        return Fail(error, "unitSprites.facingConfirmTicks", "must be an integer from 1 to 60");
+    if (def.m_WalkFrames < 1 || def.m_WalkFrames > 16)
+        return Fail(error, "unitSprites.walkFrames", "must be an integer from 1 to 16");
+    if (!(def.m_WalkPixelsPerFrame > 0.0f))
+        return Fail(error, "unitSprites.walkPixelsPerFrame", "must be positive");
+    if (def.m_WalkMinDistance < 0.0f || def.m_WalkMinDistance > 8.0f)
+        return Fail(error, "unitSprites.walkMinDistance", "must be between 0 and 8");
     if (!(def.m_RiseStartAlpha > 0.0f) || def.m_RiseStartAlpha > 1.0f)
         return Fail(error, "unitSprites.riseStartAlpha", "must be in (0, 1]");
-    if (def.m_RiseLiftPx < 0.0f || def.m_RiseLiftPx > 24.0f)
-        return Fail(error, "unitSprites.riseLiftPx", "must be between 0 and 24");
+    if (!(def.m_RiseStartReveal > 0.0f) || def.m_RiseStartReveal > 1.0f)
+        return Fail(error, "unitSprites.riseStartReveal", "must be in (0, 1]");
+    if (def.m_RiseFxDim < 0.0f || def.m_RiseFxDim > 1.0f)
+        return Fail(error, "unitSprites.riseFxDim", "must be between 0 and 1");
+    if (!(def.m_RiseReadFraction > 0.0f) || def.m_RiseReadFraction > 1.0f)
+        return Fail(error, "unitSprites.riseReadFraction", "must be in (0, 1]");
+    if (!ReadRing(root_, "allyRing", "unitSprites", def.m_AllyRing, error))
+        return false;
+    if (!ReadRing(root_, "windupRing", "unitSprites", def.m_WindupRing, error))
+        return false;
+    if (!RequireField(root_, "undeadTint", "unitSprites", error) ||
+        !RequireObject(root_.at("undeadTint"), "unitSprites.undeadTint", error))
+        return false;
+    const Json& tint_ = root_.at("undeadTint");
+    if (!RejectUnknown(tint_, {"enabled", "radius", "color"}, "unitSprites.undeadTint", error))
+        return false;
+    if (!ReadBool(tint_, "enabled", "unitSprites.undeadTint", def.m_UndeadTint.m_Enabled, error))
+        return false;
+    if (!ReadNumber(tint_, "radius", "unitSprites.undeadTint", def.m_UndeadTint.m_Radius, error))
+        return false;
+    if (!ReadColor(tint_, "color", "unitSprites.undeadTint", def.m_UndeadTint.m_Color, error))
+        return false;
+    if (!(def.m_UndeadTint.m_Radius > 0.0f) || def.m_UndeadTint.m_Radius > 24.0f)
+        return Fail(error, "unitSprites.undeadTint.radius", "must be in (0, 24]");
     if (!RequireField(root_, "units", "unitSprites", error) ||
         !RequireObject(root_.at("units"), "unitSprites.units", error))
         return false;
@@ -297,7 +432,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         const std::string unitPath_ = "unitSprites.units." + it_.key();
         if (!RequireObject(it_.value(), unitPath_, error))
             return false;
-        if (!RejectUnknown(it_.value(), {"idle", "characterHeight"}, unitPath_, error))
+        if (!RejectUnknown(it_.value(), {"idle", "walk", "characterHeight"}, unitPath_, error))
             return false;
         const UnitDef* catalogUnit_ = catalog.FindUnit(it_.key());
         if (catalogUnit_ == nullptr)
@@ -308,12 +443,17 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         unit_.m_Id = it_.key();
         if (!ReadString(it_.value(), "idle", unitPath_, unit_.m_Idle, error))
             return false;
+        if (!ReadString(it_.value(), "walk", unitPath_, unit_.m_Walk, error))
+            return false;
         if (!ReadInt(it_.value(), "characterHeight", unitPath_, unit_.m_CharacterHeight, error))
             return false;
         if (unit_.m_CharacterHeight <= 0 || unit_.m_CharacterHeight > def.m_CellHeight)
             return Fail(error, unitPath_ + ".characterHeight", "must be between 1 and cellHeight");
         if (!RequireSprite(assetRoot, unit_.m_Idle, def.m_CellWidth * 3, def.m_CellHeight,
                            unitPath_ + ".idle", error))
+            return false;
+        if (!RequireSprite(assetRoot, unit_.m_Walk, def.m_CellWidth * def.m_WalkFrames,
+                           def.m_CellHeight * 3, unitPath_ + ".walk", error))
             return false;
         def.m_Units.push_back(unit_);
     }

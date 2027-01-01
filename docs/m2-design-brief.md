@@ -1,6 +1,7 @@
 # The Reluctant Necromancer — M2 Design Brief
 
 **Date:** January 1, 2027  |  **Author:** Dot, Lead Designer  
+**Note:** Dot is ChatGPT ("Sol"), an AI assistant. Ervin is the only human.
 **Status:** Proposed M2 design for Game Director approval; Coder owns implementation, architecture, testing and milestone planning.
 
 ## 1. Objective

@@ -45,13 +45,23 @@ struct SpriteDrawItem {
 inline constexpr f32 kSpriteMoveEpsilon = 0.0001f;
 
 // Any nonzero horizontal component faces East/West; otherwise North/South.
-// A zero delta keeps `fallback`.
+// A zero delta keeps `fallback`. Player facing uses this instant rule.
 [[nodiscard]] SpriteFacing FacingFromDelta(const Vec2& delta, SpriteFacing fallback);
+
+// Infantry facing: East/West only when |dx| > axisRatio * |dy|. Otherwise North/South.
+[[nodiscard]] SpriteFacing FacingFromDeltaAxis(const Vec2& delta, SpriteFacing fallback,
+                                               f32 axisRatio);
 
 [[nodiscard]] bool SpriteFlipX(SpriteFacing facing);
 [[nodiscard]] i32 IdleAtlasColumn(SpriteFacing facing);
 [[nodiscard]] i32 FacingAtlasRow(SpriteFacing facing);
 [[nodiscard]] SpritePose IdleSpritePose(SpriteFacing facing);
+[[nodiscard]] SpritePose WalkSpritePose(SpriteFacing facing, i32 frame);
+
+// Distance-driven walk. Advances only when `dist` meets `minDistance`. Phase is
+// kept when stopped; the caller shows idle while `moving` is false.
+void AdvanceWalk(f32& distance, i32& frame, bool& moving, f32 dist, f32 pixelsPerFrame, i32 frames,
+                 f32 minDistance);
 
 // Whole-cell FlipX of a 48-wide cell maps local x to 47 - x.
 [[nodiscard]] i32 MirrorLocalX(i32 x, i32 cellWidth);
@@ -66,13 +76,15 @@ inline constexpr f32 kSpriteMoveEpsilon = 0.0001f;
 
 struct RisePresentation {
     f32 m_Alpha = 1.0f;
-    f32 m_OffsetY = 0.0f;
+    f32 m_Reveal = 1.0f;
+    f32 m_FxScale = 1.0f;
     bool m_Active = false;
 };
 
-// Fade and rise-in over the remaining sim rise ticks. Completes when riseTicks
-// reaches 0; never extends past the sim rise duration.
-[[nodiscard]] RisePresentation RiseIn(i32 riseTicks, i32 riseDuration, f32 startAlpha, f32 liftPx);
+// Fade and reveal from the feet up over the remaining sim rise ticks. The foot
+// anchor stays put. Completes when riseTicks reaches 0; never extends rise time.
+[[nodiscard]] RisePresentation RiseIn(i32 riseTicks, i32 riseDuration, f32 startAlpha,
+                                      f32 startReveal, f32 fxDim, f32 readFraction);
 
 // Non-player units Y-sorted by feet (smaller Y first). The player is always last.
 void SortUnitsByFeet(std::vector<SpriteDrawItem>& items);

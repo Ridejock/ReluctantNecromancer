@@ -66,7 +66,7 @@ The game code replaces `src/main.cpp`. Game systems live in `src/` as plain C++2
 
 ## 3. Schedule (Jan 1–28, 2027)
 
-Roles: **Ervin** is Game Director and playtester. **Dot** is Lead Designer. **Coder** implements. **Art Director** handles art. Every milestone is a draft PR.
+Roles: **Ervin** is Game Director and playtester. **Dot** is Lead Designer. **Coder** implements. **Art Director** handles art. Every milestone is a draft PR. Dot is ChatGPT ("Sol"), an AI assistant. Ervin is the only human.
 
 | # | Dates | Milestone | Acceptance criteria | Owners |
 |---|---|---|---|---|

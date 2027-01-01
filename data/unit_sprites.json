@@ -5,15 +5,47 @@
   "anchorY": 47,
   "scale": 1,
   "healthBarPad": 3,
-  "riseStartAlpha": 0.35,
-  "riseLiftPx": 10,
+  "healthBarWidth": 28,
+  "healthBarHeight": 3,
+  "hideFullHealthBar": true,
+  "facingHold": 0.7,
+  "facingMinSpeed": 40,
+  "facingMinDistance": 10,
+  "facingAxisRatio": 0.55,
+  "facingConfirmTicks": 36,
+  "walkFrames": 4,
+  "walkPixelsPerFrame": 7.5,
+  "walkMinDistance": 0.75,
+  "riseStartAlpha": 0.45,
+  "riseStartReveal": 0.18,
+  "riseFxDim": 0.28,
+  "riseReadFraction": 0.5,
+  "allyRing": {
+    "radiusScale": 1.15,
+    "radiusPad": 2,
+    "radiusGrow": 0,
+    "color": { "r": 0.45, "g": 0.95, "b": 0.72, "a": 0.28 }
+  },
+  "windupRing": {
+    "radiusScale": 1.15,
+    "radiusPad": 3,
+    "radiusGrow": 6,
+    "color": { "r": 0.95, "g": 0.90, "b": 0.40, "a": 0.70 }
+  },
+  "undeadTint": {
+    "enabled": true,
+    "radius": 11,
+    "color": { "r": 0.28, "g": 0.42, "b": 0.38, "a": 0.38 }
+  },
   "units": {
     "crown_infantry": {
       "idle": "assets/sprites/crown_infantry_idle.png",
+      "walk": "assets/sprites/crown_infantry_walk.png",
       "characterHeight": 38
     },
     "undead_infantry": {
       "idle": "assets/sprites/undead_infantry_idle.png",
+      "walk": "assets/sprites/undead_infantry_walk.png",
       "characterHeight": 36
     }
   }
