@@ -107,7 +107,12 @@ TEST(UnitSpriteJsonLoads)
     CHECK(def_.Find("undead_infantry") != nullptr);
     CHECK_EQ(def_.Find("crown_infantry")->m_CharacterHeight, 38);
     CHECK_EQ(def_.Find("undead_infantry")->m_CharacterHeight, 36);
-    CHECK(def_.Find("crown_archer") == nullptr);
+    CHECK(def_.Find("crown_archer") != nullptr);
+    CHECK(def_.Find("undead_archer") != nullptr);
+    CHECK_EQ(def_.Find("crown_archer")->m_CharacterHeight, 37);
+    CHECK_EQ(def_.Find("undead_archer")->m_CharacterHeight, 35);
+    CHECK(def_.Find("crown_archer")->m_Walk.empty());
+    CHECK(!def_.Find("crown_archer")->m_Attack.Enabled());
     CHECK(def_.Find("undead_shieldbearer") == nullptr);
     CHECK(def_.m_HideFullHealthBar);
     CHECK(def_.m_HealthBarHeight < 5);
@@ -195,9 +200,14 @@ TEST(UnitSpriteJsonMissingInfantryFails)
                       "        \"strikeMs\": 140,\n"
                       "        \"recoveryMs\": 220\n"
                       "      }\n"
-                      "    }\n",
+                      "    },\n",
                       ""));
-    CHECK(ReplaceOnce(text_, "    },\n  }", "    }\n  }"));
+    CHECK(ReplaceOnce(text_,
+                      "    \"crown_archer\": {\n"
+                      "      \"idle\": \"assets/sprites/crown_archer_idle.png\",\n"
+                      "      \"characterHeight\": 37\n"
+                      "    },\n",
+                      ""));
     WriteFile(dir_ / "unit_sprites.json", text_);
     Rn::UnitSpriteAtlasDef def_;
     std::string error_;
@@ -235,21 +245,18 @@ TEST(UnitSpriteJsonAbsoluteAndParentPathsFail)
     CHECK(error_.find("asset root") != std::string::npos);
 }
 
-TEST(UnitSpriteJsonArcherEntryFails)
+TEST(UnitSpriteJsonShieldbearerEntryFails)
 {
     const auto dir_ = std::filesystem::temp_directory_path() / "rn-unit-sprite-validate";
     std::filesystem::create_directories(dir_);
     std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
     CHECK(ReplaceOnce(text_,
-                      "      \"recoveryMs\": 220\n"
-                      "      }\n"
+                      "      \"characterHeight\": 35\n"
                       "    }\n",
-                      "      \"recoveryMs\": 220\n"
-                      "      }\n"
+                      "      \"characterHeight\": 35\n"
                       "    },\n"
-                      "    \"crown_archer\": {\n"
+                      "    \"crown_shieldbearer\": {\n"
                       "      \"idle\": \"assets/sprites/crown_infantry_idle.png\",\n"
-                      "      \"walk\": \"assets/sprites/crown_infantry_walk.png\",\n"
                       "      \"characterHeight\": 38\n"
                       "    }\n"));
     WriteFile(dir_ / "unit_sprites.json", text_);
@@ -257,7 +264,7 @@ TEST(UnitSpriteJsonArcherEntryFails)
     std::string error_;
     CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
                                error_));
-    CHECK(error_.find("infantry") != std::string::npos);
+    CHECK(error_.find("infantry and archers") != std::string::npos);
 }
 
 TEST(UnitFacingSelectsCardinalAndDiagonal)
@@ -1287,4 +1294,69 @@ TEST(MeleeHitSignalDoesNotChangeHashOrM2Table)
         CHECK_EQ(sim_.Hash(), hash_);
     }
     CHECK(hit_);
+}
+
+TEST(ArcherIdleAtlasLoadsAndAnchors)
+{
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    CHECK(def_.Find("crown_archer")->m_Idle == "assets/sprites/crown_archer_idle.png");
+    CHECK(def_.Find("undead_archer")->m_Idle == "assets/sprites/undead_archer_idle.png");
+    const Rn::SpriteCell cell_ = def_.Cell();
+    CHECK_EQ(cell_.m_AnchorX, 24);
+    CHECK_EQ(cell_.m_AnchorY, 47);
+    const Rn::Vec2 top_ = Rn::SpriteCellTopLeft({100.0f, 200.0f}, cell_);
+    CHECK(top_.x == 76.0f);
+    CHECK(top_.y == 153.0f);
+    CHECK_EQ(Rn::MirrorLocalX(0, 48), 47);
+    CHECK_EQ(Rn::IdleAtlasColumn(Rn::SpriteFacing::West), Rn::IdleAtlasColumn(Rn::SpriteFacing::East));
+    CHECK(Rn::IdleSpritePose(Rn::SpriteFacing::West).m_FlipX);
+}
+
+TEST(ArcherShowsIdleAndFacesTargetWhileFiring)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    sim_.DebugSetPlayerPosition({200.0f, 200.0f});
+    const u32 west_ = sim_.DebugSpawn("crown_shieldbearer", {500.0f, 360.0f});
+    const u32 north_ = sim_.DebugSpawn("crown_shieldbearer", {620.0f, 250.0f});
+    const u32 crown_ = sim_.DebugSpawn("crown_archer", {620.0f, 360.0f});
+    const u32 undead_ = sim_.DebugSpawn("undead_archer", {620.0f, 400.0f});
+    sim_.DebugForceTarget(crown_, west_);
+    sim_.DebugForceTarget(undead_, west_);
+    sprites_.Observe(sim_.GetState());
+    bool sawWindup_ = false;
+    for (int i_ = 0; i_ < 40; ++i_) {
+        sim_.DebugSetUnitPosition(west_, {500.0f, 360.0f});
+        sim_.DebugSetUnitPosition(crown_, {620.0f, 360.0f});
+        sim_.DebugSetUnitPosition(undead_, {620.0f, 400.0f});
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        const Rn::Unit* unit_ = sim_.FindUnit(crown_);
+        CHECK(unit_ != nullptr);
+        CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
+        CHECK(sprites_.Pose(undead_).m_Sheet == Rn::SpriteSheet::Idle);
+        if (unit_->m_State == Rn::UnitState::Windup || unit_->m_State == Rn::UnitState::Attack) {
+            CHECK(sprites_.Facing(crown_) == Rn::SpriteFacing::West);
+            CHECK(sprites_.Pose(crown_).m_FlipX);
+            sawWindup_ = true;
+        }
+    }
+    CHECK(sawWindup_);
+    sim_.DebugForceTarget(crown_, north_);
+    bool facedNorth_ = false;
+    for (int i_ = 0; i_ < 20; ++i_) {
+        sim_.DebugSetUnitPosition(north_, {620.0f, 250.0f});
+        sim_.DebugSetUnitPosition(crown_, {620.0f, 360.0f});
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        if (sprites_.Facing(crown_) == Rn::SpriteFacing::North) {
+            facedNorth_ = true;
+            break;
+        }
+    }
+    CHECK(facedNorth_);
+    CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
 }

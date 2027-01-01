@@ -21,4 +21,4 @@ Both use 48 × 48 cells, zero-based fixed foot anchor (24,47), binary transparen
 - Crown confident, steady draw; Undead visibly labored bow draw and weaker posture, without changing the existing wind-up duration.
 
 ## Provenance
-Original ImageGen archer concept by Dot generated after the game jam began from the team's approved infantry art as style reference; deterministic native crop, nearest-neighbor resampling, family palette restriction, one-pixel neck compression, exact alpha and anchor packing via ImageMagick and technical pixel cluster assembly. No third-party assets. Record in the jam's art/AI disclosure log.
+Original archer concept by Dot, ChatGPT ("Sol"), Ervin's AI lead designer, using ChatGPT image generation (ImageGen) after the game jam began from the team's approved infantry art as style reference; deterministic native crop, nearest-neighbor resampling, family palette restriction, one-pixel neck compression, exact alpha and anchor packing via ImageMagick and technical pixel cluster assembly. No third-party assets. Record in the jam's art/AI disclosure log. Idle atlases approved by Ervin on 2027-01-01.

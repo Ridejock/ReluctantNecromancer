@@ -104,6 +104,7 @@ private:
         i32 m_WalkFrame = 0;
         f32 m_WalkDistance = 0.0f;
         bool m_Walking = false;
+        bool m_HasWalk = false;
         bool m_HasPose = false;
         i32 m_SeenHitTick = -1;
         i32 m_AttackColumn = -1;

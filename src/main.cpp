@@ -35,7 +35,8 @@ enum class CaptureStage : Rn::u8 {
     Player,
     Infantry,
     InfantryWalk,
-    InfantryMelee
+    InfantryMelee,
+    Archer
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -144,15 +145,22 @@ protected:
         for (const Rn::UnitSpriteDef& unit_ : m_UnitSpriteDef.m_Units) {
             Emerald::AssetHandle<Emerald::Texture> idle_ =
                 GetAssets().Load<Emerald::Texture>(unit_.m_Idle, texOpts_);
-            Emerald::AssetHandle<Emerald::Texture> walk_ =
-                GetAssets().Load<Emerald::Texture>(unit_.m_Walk, texOpts_);
-            if (!idle_ || !walk_) {
+            if (!idle_) {
                 EM_ERROR("Failed to load unit texture {}", unit_.m_Idle);
                 Quit();
                 return;
             }
             m_UnitTex[unit_.m_Id] = idle_;
-            m_UnitWalkTex[unit_.m_Id] = walk_;
+            if (!unit_.m_Walk.empty()) {
+                Emerald::AssetHandle<Emerald::Texture> walk_ =
+                    GetAssets().Load<Emerald::Texture>(unit_.m_Walk, texOpts_);
+                if (!walk_) {
+                    EM_ERROR("Failed to load unit texture {}", unit_.m_Walk);
+                    Quit();
+                    return;
+                }
+                m_UnitWalkTex[unit_.m_Id] = walk_;
+            }
             if (unit_.m_Attack.Enabled()) {
                 Emerald::AssetHandle<Emerald::Texture> attack_ =
                     GetAssets().Load<Emerald::Texture>(unit_.m_Attack.m_Sprite, texOpts_);
@@ -439,6 +447,49 @@ private:
                 sim_.DebugForceTarget(crown_, sim_.GetState().m_PlayerId);
                 sim_.DebugForceTarget(undead_, sim_.GetState().m_PlayerId);
                 m_StageShotAt = 90;
+            }
+        } else if (m_Stage == CaptureStage::Archer) {
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({520.0f, 460.0f});
+                frame_.m_Assault = true;
+                frame_.m_Aim = {600.0f + dir_.x * 110.0f, 375.0f + dir_.y * 110.0f};
+                if (g_Melee == CaptureMelee::Crowd) {
+                    sim_.DebugSpawn("crown_archer", {700.0f, 300.0f});
+                    sim_.DebugSpawn("crown_infantry", {680.0f, 340.0f});
+                    sim_.DebugSpawn("undead_archer", {560.0f, 400.0f});
+                    sim_.DebugSpawn("undead_infantry", {580.0f, 430.0f});
+                    sim_.DebugSpawn("crown_shieldbearer", {740.0f, 380.0f});
+                    frame_.m_Assault = true;
+                    frame_.m_Aim = {700.0f, 340.0f};
+                    m_StageShotAt = 50;
+                } else if (g_Melee == CaptureMelee::Repeat) {
+                    const u32 archer_ = sim_.DebugSpawn("crown_archer", {560.0f, 360.0f});
+                    const u32 undead_ = sim_.DebugSpawn("undead_archer", {560.0f, 410.0f});
+                    const u32 foe_ = sim_.DebugSpawn("crown_shieldbearer", {700.0f, 385.0f});
+                    sim_.DebugForceTarget(archer_, foe_);
+                    sim_.DebugForceTarget(undead_, foe_);
+                    m_StageShotAt = 20;
+                } else {
+                    const u32 crown_ = sim_.DebugSpawn("crown_archer", {600.0f, 340.0f});
+                    const u32 undead_ = sim_.DebugSpawn("undead_archer", {600.0f, 410.0f});
+                    const u32 foe_ = sim_.DebugSpawn(
+                        "crown_shieldbearer", {600.0f + dir_.x * 110.0f, 375.0f + dir_.y * 110.0f});
+                    sim_.DebugForceTarget(crown_, foe_);
+                    sim_.DebugForceTarget(undead_, foe_);
+                    m_StageShotAt = 36;
+                }
+            }
+            if (g_Melee != CaptureMelee::Crowd && g_Melee != CaptureMelee::Repeat) {
+                for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                    if (unit_.m_DefId == "crown_archer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {600.0f, 340.0f});
+                    else if (unit_.m_DefId == "undead_archer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {600.0f, 410.0f});
+                    else if (unit_.m_DefId == "crown_shieldbearer")
+                        sim_.DebugSetUnitPosition(
+                            unit_.m_Id, {600.0f + dir_.x * 110.0f, 375.0f + dir_.y * 110.0f});
+                }
             }
         } else if (m_Stage == CaptureStage::InfantryMelee) {
             if (m_StageTick == 0) {
@@ -1307,6 +1358,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::InfantryWalk;
             else if (std::strcmp(name_, "infantrymelee") == 0)
                 g_Stage = CaptureStage::InfantryMelee;
+            else if (std::strcmp(name_, "archer") == 0)
+                g_Stage = CaptureStage::Archer;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
@@ -1319,6 +1372,8 @@ int main(int argc, char** argv)
                 g_Melee = CaptureMelee::Crowd;
             else if (std::strcmp(name_, "west") == 0)
                 g_Melee = CaptureMelee::West;
+            else if (std::strcmp(name_, "crowd") == 0)
+                g_Melee = CaptureMelee::Crowd;
             else
                 g_Melee = CaptureMelee::First;
         } else if (std::strcmp(argv[i_], "--pose") == 0 && i_ + 1 < argc) {

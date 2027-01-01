@@ -1,6 +1,6 @@
 # Infantry sprites
 
-This pass replaces the Crown Infantry and Undead Infantry placeholders with the locked idle and walk sheets. Archers and Shieldbearers of both factions keep their placeholder shapes. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
+This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, and the archer placeholders with the locked idle sheets. Shieldbearers of both factions keep their placeholder shapes. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
 
 Authoritative art rules are in `docs/infantry-sprite-contract.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
 
@@ -14,6 +14,8 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`. Tuning lives 
 | `assets/sprites/undead_infantry_walk.png` | 192×144, 4 columns × South / East / North | 36 px contact, 37 px passing |
 | `assets/sprites/crown_infantry_attack.png` | 144×144, wind-up / strike / recovery × South / East / North | 38 px |
 | `assets/sprites/undead_infantry_attack.png` | 144×144, wind-up / strike / recovery × South / East / North | 36 px |
+| `assets/sprites/crown_archer_idle.png` | 144×48, South / East / North | 37 px |
+| `assets/sprites/undead_archer_idle.png` | 144×48, South / East / North | 35 px |
 
 West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
 
@@ -31,6 +33,8 @@ The protagonist still uses the instant rule: any nonzero horizontal component fa
 Movement facing uses that smoothing. While a unit is in Attack or Windup, or playing an attack pose, it faces the target immediately and skips the hold and confirm. Facing is kept when stopped. The player keeps instant input facing.
 
 Melee attack art is optional per unit in `unit_sprites.json`. A unit with no `attack` entry keeps idle and walk. Crown uses wind-up 90 ms, strike 80 ms, recovery 120 ms. Undead uses 260 / 140 / 220 ms. The first hit enters strike on the sim damage tick, then recovery. Later hits start wind-up when the remaining cooldown is within the wind-up duration and the target is valid and in range. Strike begins on the damage tick. An invulnerable target holds the wind-up pose until the hit lands. Leaving range, losing the target, death, or raise cuts the attack pose immediately. West mirrors the East row. The foot anchor stays `(24, 47)`.
+
+Archers have no walk or attack atlas yet. `walk` and `attack` stay optional in `unit_sprites.json`, so those sheets can be added later. Until then an archer shows its idle cell while moving, drawing, or firing, with facing from movement or from the target during wind-up and fire. The Undead South bow tip reaches row 47, so archers are placed by the same foot anchor.
 
 Walk uses the same shared distance accumulator as the player. One of `walkFrames` frames advances every `walkPixelsPerFrame` (7.5) of actual movement, about 14 fps at 105 px/s. Blocked or tiny jostle below `walkMinDistance` does not advance. Phase is kept across turns. Idle is shown when stopped. Walk rows are South / East / North; West is a whole-cell `FlipX` of East. The passing-frame bob is baked upward in the art; the draw origin stays on `(24, 47)`.
 

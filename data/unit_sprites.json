@@ -59,6 +59,14 @@
         "strikeMs": 140,
         "recoveryMs": 220
       }
+    },
+    "crown_archer": {
+      "idle": "assets/sprites/crown_archer_idle.png",
+      "characterHeight": 37
+    },
+    "undead_archer": {
+      "idle": "assets/sprites/undead_archer_idle.png",
+      "characterHeight": 35
     }
   }
 }

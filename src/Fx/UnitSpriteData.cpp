@@ -438,13 +438,14 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         const UnitDef* catalogUnit_ = catalog.FindUnit(it_.key());
         if (catalogUnit_ == nullptr)
             return Fail(error, unitPath_, "unresolved unit reference '" + it_.key() + "'");
-        if (catalogUnit_->m_Role != UnitRole::Infantry)
-            return Fail(error, unitPath_, "sprite is only defined for infantry");
+        if (catalogUnit_->m_Role != UnitRole::Infantry && catalogUnit_->m_Role != UnitRole::Archer)
+            return Fail(error, unitPath_, "sprite is only defined for infantry and archers");
         UnitSpriteDef unit_;
         unit_.m_Id = it_.key();
         if (!ReadString(it_.value(), "idle", unitPath_, unit_.m_Idle, error))
             return false;
-        if (!ReadString(it_.value(), "walk", unitPath_, unit_.m_Walk, error))
+        if (it_.value().contains("walk") &&
+            !ReadString(it_.value(), "walk", unitPath_, unit_.m_Walk, error))
             return false;
         if (!ReadInt(it_.value(), "characterHeight", unitPath_, unit_.m_CharacterHeight, error))
             return false;
@@ -453,7 +454,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RequireSprite(assetRoot, unit_.m_Idle, def.m_CellWidth * 3, def.m_CellHeight,
                            unitPath_ + ".idle", error))
             return false;
-        if (!RequireSprite(assetRoot, unit_.m_Walk, def.m_CellWidth * def.m_WalkFrames,
+        if (!unit_.m_Walk.empty() &&
+            !RequireSprite(assetRoot, unit_.m_Walk, def.m_CellWidth * def.m_WalkFrames,
                            def.m_CellHeight * 3, unitPath_ + ".walk", error))
             return false;
         if (it_.value().contains("attack")) {
@@ -484,7 +486,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
     }
 
     for (const UnitDef& catalogUnit_ : catalog.m_Units) {
-        if (catalogUnit_.m_Role != UnitRole::Infantry)
+        if (catalogUnit_.m_Role != UnitRole::Infantry && catalogUnit_.m_Role != UnitRole::Archer)
             continue;
         if (def.Find(catalogUnit_.m_Id) == nullptr)
             return Fail(error, "unitSprites.units." + catalogUnit_.m_Id,
