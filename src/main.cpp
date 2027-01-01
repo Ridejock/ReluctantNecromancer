@@ -5,6 +5,9 @@
 #include "Fx/EffectsData.h"
 #include "Fx/PlayerSprite.h"
 #include "Fx/PlayerSpriteData.h"
+#include "Fx/SpriteAtlas.h"
+#include "Fx/UnitSprite.h"
+#include "Fx/UnitSpriteData.h"
 #include "Sim/Campaign.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
@@ -13,6 +16,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <Emerald/Emerald.h>
@@ -22,7 +26,7 @@ namespace {
 constexpr u32 kWindowWidth = 1280;
 constexpr u32 kWindowHeight = 720;
 
-enum class CaptureStage : Rn::u8 { None, Raise, Battle, Release, Player };
+enum class CaptureStage : Rn::u8 { None, Raise, Battle, Release, Player, Infantry };
 enum class CapturePose : Rn::u8 { Walk, Cast };
 enum class CaptureFacing : Rn::u8 { South, East, North, West };
 
@@ -108,6 +112,12 @@ protected:
             Quit();
             return;
         }
+        if (!Rn::LoadUnitSprites(dataDir_ / "unit_sprites.json", assetRoot_, m_Catalog, m_UnitSpriteDef,
+                                 error_)) {
+            EM_ERROR("Failed to load unit sprite data: {}", error_);
+            Quit();
+            return;
+        }
         Emerald::TextureOptions texOpts_{};
         texOpts_.Filter = Emerald::TextureFilter::Nearest;
         m_IdleTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Idle, texOpts_);
@@ -117,6 +127,16 @@ protected:
             EM_ERROR("Failed to load protagonist textures");
             Quit();
             return;
+        }
+        for (const Rn::UnitSpriteDef& unit_ : m_UnitSpriteDef.m_Units) {
+            Emerald::AssetHandle<Emerald::Texture> tex_ =
+                GetAssets().Load<Emerald::Texture>(unit_.m_Idle, texOpts_);
+            if (!tex_) {
+                EM_ERROR("Failed to load unit texture {}", unit_.m_Idle);
+                Quit();
+                return;
+            }
+            m_UnitTex[unit_.m_Id] = tex_;
         }
         if (!m_Campaign.Start(m_Catalog, error_)) {
             EM_ERROR("Failed to start campaign: {}", error_);
@@ -137,6 +157,8 @@ protected:
         m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
         m_Sprite.Start(m_SpriteDef);
         m_Sprite.Observe(m_Campaign.GetSim().GetState(), m_Aim);
+        m_UnitSprites.Start(m_UnitSpriteDef);
+        m_UnitSprites.Observe(m_Campaign.GetSim().GetState());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Stage = g_Stage;
@@ -210,10 +232,12 @@ protected:
             m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
         m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
             m_Sprite.Start(m_SpriteDef);
+            m_UnitSprites.Start(m_UnitSpriteDef);
         }
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),
                          m_Stage != CaptureStage::None ? frame_.m_Aim : aim_);
         m_Sprite.Tick();
+        m_UnitSprites.Observe(m_Campaign.GetSim().GetState());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Effects.Tick();
@@ -352,6 +376,32 @@ private:
                     m_StageShotAt = m_StageTick + 1;
                 }
             }
+        } else if (m_Stage == CaptureStage::Infantry) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({640.0f, 400.0f});
+                sim_.DebugSpawn("undead_infantry", {600.0f, 430.0f});
+                sim_.DebugSpawn("undead_infantry", {640.0f, 448.0f});
+                sim_.DebugSpawn("undead_infantry", {680.0f, 430.0f});
+                sim_.DebugSpawn("undead_infantry", {612.0f, 392.0f});
+                sim_.DebugSpawn("undead_infantry", {668.0f, 392.0f});
+                sim_.DebugSpawn("undead_infantry", {640.0f, 368.0f});
+                sim_.DebugSpawn("crown_infantry", {640.0f, 250.0f});
+                sim_.DebugSpawn("crown_infantry", {500.0f, 400.0f});
+                sim_.DebugSpawn("crown_infantry", {780.0f, 400.0f});
+                sim_.DebugSpawn("crown_infantry", {640.0f, 540.0f});
+                sim_.DebugSpawn("crown_infantry", {520.0f, 280.0f});
+                sim_.DebugSpawn("crown_infantry", {760.0f, 280.0f});
+                sim_.DebugSpawn("crown_archer", {900.0f, 220.0f});
+                sim_.DebugSpawn("crown_shieldbearer", {900.0f, 500.0f});
+                sim_.DebugSpawn("undead_archer", {380.0f, 500.0f});
+                sim_.DebugSpawn("undead_shieldbearer", {380.0f, 260.0f});
+                frame_.m_Assault = true;
+                frame_.m_Aim = {640.0f, 360.0f};
+                m_StageShotAt = 72;
+            }
+            frame_.m_Aim = {700.0f, 300.0f};
+            if ((m_StageTick % 12) == 0)
+                frame_.m_Fire = true;
         }
         ++m_StageTick;
         return frame_;
@@ -452,18 +502,23 @@ private:
             }
         }
 
-        const Rn::Unit* playerUnit_ = nullptr;
+        std::vector<Rn::SpriteDrawItem> order_;
+        order_.reserve(state_.m_Units.size());
         for (const Rn::Unit& unit_ : state_.m_Units) {
             if (!unit_.m_Alive)
                 continue;
-            if (unit_.m_Faction == Rn::Faction::Player) {
-                playerUnit_ = &unit_;
-                continue;
-            }
-            DrawUnit(renderer, unit_);
+            Rn::SpriteDrawItem item_;
+            item_.m_Id = unit_.m_Id;
+            item_.m_FootY = unit_.m_Position.y;
+            item_.m_Player = unit_.m_Faction == Rn::Faction::Player;
+            order_.push_back(item_);
         }
-        if (playerUnit_ != nullptr)
-            DrawUnit(renderer, *playerUnit_);
+        Rn::SortUnitsByFeet(order_);
+        for (const Rn::SpriteDrawItem& item_ : order_) {
+            const Rn::Unit* unit_ = sim_.FindUnit(item_.m_Id);
+            if (unit_ != nullptr && unit_->m_Alive)
+                DrawUnit(renderer, *unit_);
+        }
 
         DrawAirEffects(renderer);
 
@@ -675,8 +730,11 @@ private:
         if (rise_ > 0.0f) {
             renderer.DrawCircle(p_, r_ + 8.0f, ToColor(m_Effects.Def().m_Raise.m_FlashColor, rise_), 18);
         }
+        const Rn::UnitSpriteDef* spriteDef_ = m_UnitSpriteDef.Find(unit.m_DefId);
         if (unit.m_Faction == Rn::Faction::Player) {
             DrawPlayerSprite(renderer, unit, hit_);
+        } else if (spriteDef_ != nullptr) {
+            DrawInfantrySprite(renderer, unit, *spriteDef_, hit_);
         } else {
             if (unit.m_Faction == Rn::Faction::Ally)
                 renderer.DrawCircle(p_, r_ + 6.0f, {0.45f, 0.95f, 0.72f, 0.55f}, 18);
@@ -714,12 +772,63 @@ private:
         const f32 hp_ = unit.m_MaxHealth > 0
                             ? static_cast<f32>(unit.m_Health) / static_cast<f32>(unit.m_MaxHealth)
                             : 0.0f;
-        const f32 meterY_ =
-            unit.m_Faction == Rn::Faction::Player
-                ? p_.y - static_cast<f32>((m_SpriteDef.m_CharacterHeight + m_SpriteDef.m_HealthBarPad) *
-                                          m_SpriteDef.m_Scale)
-                : p_.y - r_ - 14.0f;
+        f32 meterY_ = p_.y - r_ - 14.0f;
+        if (unit.m_Faction == Rn::Faction::Player) {
+            meterY_ = Rn::HealthBarY(p_.y, m_SpriteDef.m_CharacterHeight, m_SpriteDef.m_HealthBarPad,
+                                     m_SpriteDef.m_Scale);
+        } else if (spriteDef_ != nullptr) {
+            meterY_ = Rn::HealthBarY(p_.y, spriteDef_->m_CharacterHeight, m_UnitSpriteDef.m_HealthBarPad,
+                                     m_UnitSpriteDef.m_Scale);
+        }
         renderer.DrawMeter(Emerald::Vec2{p_.x - 16.0f, meterY_}, {32.0f, 5.0f}, hp_, fill_);
+    }
+
+    void DrawInfantrySprite(Emerald::Renderer2D& renderer, const Rn::Unit& unit,
+                            const Rn::UnitSpriteDef& spriteDef, f32 hit)
+    {
+        const auto texIt_ = m_UnitTex.find(spriteDef.m_Id);
+        const Emerald::Texture* texture_ =
+            texIt_ != m_UnitTex.end() && texIt_->second ? &*texIt_->second : nullptr;
+        if (texture_ == nullptr)
+            return;
+        const Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
+        const Rn::SpriteCell cell_ = m_UnitSpriteDef.Cell();
+        const f32 cellW_ = static_cast<f32>(cell_.m_Width);
+        const f32 cellH_ = static_cast<f32>(cell_.m_Height);
+        Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*texture_).Crop(
+            {static_cast<f32>(pose_.m_Column) * cellW_, static_cast<f32>(pose_.m_Row) * cellH_},
+            {cellW_, cellH_});
+        Emerald::SpriteOptions options_{};
+        const f32 scale_ = static_cast<f32>(cell_.m_Scale);
+        options_.Scale = {scale_, scale_};
+        const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(cell_);
+        options_.Origin = {origin_.x, origin_.y};
+        options_.FlipX = pose_.m_FlipX;
+        options_.PixelSnap = true;
+        const Rn::RisePresentation rise_ =
+            m_UnitSprites.Rise(unit, m_Catalog.m_Combat.m_Raise.m_RiseTicks);
+        options_.Tint = {1.0f, 1.0f, 1.0f, rise_.m_Alpha};
+        const Emerald::Vec2 foot_ = ToEmerald(unit.m_Position) + Emerald::Vec2{0.0f, rise_.m_OffsetY};
+        if (unit.m_Faction == Rn::Faction::Ally)
+            renderer.DrawCircle(ToEmerald(unit.m_Position), unit.m_Radius * 1.55f + 6.0f,
+                                {0.45f, 0.95f, 0.72f, 0.55f}, 18);
+        renderer.DrawSprite(sprite_, foot_, options_);
+        if (hit > 0.0f) {
+            const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
+            Emerald::SpriteOptions flashOpts_ = options_;
+            flashOpts_.Tint = {flash_.m_R, flash_.m_G, flash_.m_B, hit * rise_.m_Alpha};
+            renderer.SetBlendMode(Emerald::BlendMode::Additive);
+            renderer.DrawSprite(sprite_, foot_, flashOpts_);
+            renderer.SetBlendMode(Emerald::BlendMode::Alpha);
+        }
+        if (unit.m_State == Rn::UnitState::Windup) {
+            const f32 t_ = unit.m_WindupDuration > 0
+                               ? 1.0f - static_cast<f32>(unit.m_WindupTicks) /
+                                            static_cast<f32>(unit.m_WindupDuration)
+                               : 1.0f;
+            renderer.DrawCircle(ToEmerald(unit.m_Position), unit.m_Radius * 1.55f + 4.0f + t_ * 8.0f,
+                                {0.95f, 0.90f, 0.40f, 0.9f}, 16);
+        }
     }
 
     void DrawPlayerSprite(Emerald::Renderer2D& renderer, const Rn::Unit& unit, f32 hit)
@@ -742,8 +851,8 @@ private:
         Emerald::SpriteOptions options_{};
         const f32 scale_ = static_cast<f32>(m_SpriteDef.m_Scale);
         options_.Scale = {scale_, scale_};
-        options_.Origin = {static_cast<f32>(m_SpriteDef.m_AnchorX) / cellW_,
-                           static_cast<f32>(m_SpriteDef.m_AnchorY) / cellH_};
+        const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(m_SpriteDef.Cell());
+        options_.Origin = {origin_.x, origin_.y};
         options_.FlipX = pose_.m_FlipX;
         options_.PixelSnap = true;
         if (m_SpriteDef.m_Marker.m_Enabled) {
@@ -793,6 +902,8 @@ private:
         for (const Rn::Unit& unit_ : state_.m_Units) {
             if (!unit_.m_Alive)
                 continue;
+            renderer.DrawCircle(ToEmerald(unit_.m_Position), unit_.m_Radius,
+                                {0.95f, 0.85f, 0.35f, 0.55f}, 16);
             renderer.DrawCircle(ToEmerald(unit_.m_Position), unit_.m_AggroRange,
                                 {0.55f, 0.55f, 0.70f, 0.25f}, 20);
             if (unit_.m_TargetId == 0)
@@ -979,9 +1090,12 @@ private:
     Rn::Effects m_Effects;
     Rn::PlayerSpriteDef m_SpriteDef;
     Rn::PlayerSprite m_Sprite;
+    Rn::UnitSpriteAtlasDef m_UnitSpriteDef;
+    Rn::UnitSprites m_UnitSprites;
     Emerald::AssetHandle<Emerald::Texture> m_IdleTex;
     Emerald::AssetHandle<Emerald::Texture> m_WalkTex;
     Emerald::AssetHandle<Emerald::Texture> m_CastTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitTex;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;
@@ -1019,6 +1133,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::Release;
             else if (std::strcmp(name_, "player") == 0)
                 g_Stage = CaptureStage::Player;
+            else if (std::strcmp(name_, "infantry") == 0)
+                g_Stage = CaptureStage::Infantry;
         } else if (std::strcmp(argv[i_], "--pose") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "cast") == 0)

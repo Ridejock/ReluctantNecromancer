@@ -404,7 +404,7 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
     if (!ReadPalm(palm_, "west", "playerSprite.palm", def.m_PalmWest, def.m_CellWidth,
                   def.m_CellHeight, error))
         return false;
-    if (def.m_PalmWest.m_X != (def.m_CellWidth - 1) - def.m_PalmEast.m_X)
+    if (def.m_PalmWest.m_X != MirrorLocalX(def.m_PalmEast.m_X, def.m_CellWidth))
         return Fail(error, "playerSprite.palm.west.x", "must equal cellWidth-1 minus east.x");
     if (def.m_PalmWest.m_Y != def.m_PalmEast.m_Y)
         return Fail(error, "playerSprite.palm.west.y", "must match east.y");

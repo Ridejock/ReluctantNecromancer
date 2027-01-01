@@ -1,0 +1,20 @@
+{
+  "cellWidth": 48,
+  "cellHeight": 48,
+  "anchorX": 24,
+  "anchorY": 47,
+  "scale": 1,
+  "healthBarPad": 3,
+  "riseStartAlpha": 0.35,
+  "riseLiftPx": 10,
+  "units": {
+    "crown_infantry": {
+      "idle": "assets/sprites/crown_infantry_idle.png",
+      "characterHeight": 38
+    },
+    "undead_infantry": {
+      "idle": "assets/sprites/undead_infantry_idle.png",
+      "characterHeight": 36
+    }
+  }
+}

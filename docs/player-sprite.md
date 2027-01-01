@@ -23,7 +23,7 @@ The player is drawn after every other unit so a packed army cannot hide him. A w
 ## Animation
 
 - Foot anchor `(24, 47)` stays fixed. The sim position is the foot point.
-- Facing: any nonzero horizontal displacement uses East/West; otherwise North/South. Diagonals therefore face East or West. Facing is kept when stopped.
+- Facing: any nonzero horizontal displacement uses East/West; otherwise North/South. Diagonals therefore face East or West. Facing is kept when stopped. The same rule lives in the shared `SpriteAtlas` helpers used by infantry.
 - Walk advances one of `walkFrames` frames every `walkPixelsPerFrame` (7.5) of **actual** displacement. Blocked or zero movement does not advance. Phase is kept across turns. Idle is shown when stationary.
 - Cast plays once at `castFps` (12, about 83 ms/frame) and does not loop. The soul bolt still resolves on input, so the release frame (column 2) is shown immediately, then recovery. The starting tick does not advance the cast timer, so release and recovery each last about 83 ms. Anticipation is skipped. A shot is detected from the soul-bolt cooldown restarting, so a point-blank bolt that dies in the same step still plays the cast. Casting faces the bolt velocity, or the aim from the pre-move position, then resumes the movement facing.
 - Raise (RMB) reuses the same release/recovery presentation and does not add time, lock movement, or change cooldowns.
