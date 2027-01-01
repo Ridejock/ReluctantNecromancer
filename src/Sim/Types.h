@@ -13,7 +13,9 @@ using u16 = std::uint16_t;
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 using i32 = std::int32_t;
+using i64 = std::int64_t;
 using f32 = float;
+using f64 = double;
 using usize = std::size_t;
 
 inline constexpr i32 kSimHz = 60;
@@ -24,7 +26,11 @@ struct Vec2 {
     f32 y = 0.0f;
 
     constexpr Vec2() = default;
-    constexpr Vec2(f32 x_, f32 y_) : x(x_), y(y_) {}
+    constexpr Vec2(f32 x, f32 y)
+    {
+        this->x = x;
+        this->y = y;
+    }
 
     constexpr Vec2& operator+=(const Vec2& o)
     {
@@ -114,14 +120,30 @@ struct RaiseDef {
 };
 
 struct PlayerCombatDef {
-    i32 m_HitInvulnTicks = 24;
+    i32 m_HitInvulnTicks = 12;
+};
+
+struct OrderDef {
+    f32 m_RecallFollow = 36.0f;
+    f32 m_RecallLeash = 140.0f;
+    f32 m_AssaultHold = 48.0f;
+    f32 m_AssaultEngage = 180.0f;
 };
 
 struct CombatDef {
     SoulBoltDef m_SoulBolt;
     RaiseDef m_Raise;
     PlayerCombatDef m_Player;
-    i32 m_StartingSlots = 3;
+    OrderDef m_Orders;
+};
+
+enum class RaiseBlock : u8 {
+    None,
+    NoCorpse,
+    OutOfRange,
+    Cooldown,
+    SlotsFull,
+    NoPlayer
 };
 
 struct SpawnDef {

@@ -50,6 +50,7 @@ The Windows executable uses the static C/C++ runtime.
 | Esc | Pause |
 | R | Retry the encounter |
 | F3 | Debug overlay |
+| Tab | Toggle controls strip |
 | F4 | Quit |
 
 ## Continuous integration

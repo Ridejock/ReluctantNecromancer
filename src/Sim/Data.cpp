@@ -1,9 +1,13 @@
 #include "Data.h"
 
+#include <cmath>
 #include <fstream>
 #include <initializer_list>
+#include <limits>
 #include <sstream>
 #include <string_view>
+#include <unordered_set>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -11,6 +15,8 @@ namespace Rn {
 namespace {
 
 using Json = nlohmann::json;
+
+constexpr f32 kMaxAbsFloat = 100000.0f;
 
 bool Fail(std::string& error, const std::string& path, const std::string& message)
 {
@@ -29,11 +35,64 @@ bool ReadFile(const std::filesystem::path& path, std::string& text, std::string&
     return true;
 }
 
+class DuplicateKeySax final : public nlohmann::json_sax<Json> {
+public:
+    explicit DuplicateKeySax(std::string& error) : m_Error(error) {}
+
+    bool null() override { return true; }
+    bool boolean(bool) override { return true; }
+    bool number_integer(number_integer_t) override { return true; }
+    bool number_unsigned(number_unsigned_t) override { return true; }
+    bool number_float(number_float_t, const string_t&) override { return true; }
+    bool string(string_t&) override { return true; }
+    bool binary(binary_t&) override { return true; }
+    bool start_object(std::size_t) override
+    {
+        m_Keys.emplace_back();
+        return true;
+    }
+    bool key(string_t& val) override
+    {
+        if (m_Keys.empty())
+            return true;
+        if (!m_Keys.back().insert(val).second) {
+            m_Error = "duplicate key '" + val + "'";
+            return false;
+        }
+        return true;
+    }
+    bool end_object() override
+    {
+        if (!m_Keys.empty())
+            m_Keys.pop_back();
+        return true;
+    }
+    bool start_array(std::size_t) override { return true; }
+    bool end_array() override { return true; }
+    bool parse_error(std::size_t, const std::string&, const nlohmann::detail::exception& ex) override
+    {
+        m_Error = ex.what();
+        return false;
+    }
+
+private:
+    std::string& m_Error;
+    std::vector<std::unordered_set<std::string>> m_Keys;
+};
+
 bool ParseFile(const std::filesystem::path& path, Json& out, std::string& error)
 {
     std::string text_;
     if (!ReadFile(path, text_, error))
         return false;
+    std::string saxError_;
+    DuplicateKeySax sax_(saxError_);
+    if (!Json::sax_parse(text_, &sax_)) {
+        if (saxError_.find("duplicate key") != std::string::npos)
+            return Fail(error, path.string(), saxError_);
+        return Fail(error, path.string(),
+                    saxError_.empty() ? "JSON parse error" : "JSON parse error: " + saxError_);
+    }
     try {
         out = Json::parse(text_);
     } catch (const Json::parse_error& ex_) {
@@ -99,7 +158,14 @@ bool ReadNumber(const Json& object, const char* key, const std::string& path, f3
     }
     if (!object.at(key).is_number())
         return Fail(error, path + "." + key, std::string("'") + key + "' must be a number");
-    out = object.at(key).get<f32>();
+    const f64 value_ = object.at(key).get<f64>();
+    if (!std::isfinite(value_))
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be finite");
+    if (value_ > static_cast<f64>(kMaxAbsFloat) || value_ < -static_cast<f64>(kMaxAbsFloat))
+        return Fail(error, path + "." + key, std::string("'") + key + "' is too large");
+    out = static_cast<f32>(value_);
+    if (!std::isfinite(out))
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be finite");
     return true;
 }
 
@@ -113,7 +179,11 @@ bool ReadInt(const Json& object, const char* key, const std::string& path, i32& 
     }
     if (!object.at(key).is_number_integer())
         return Fail(error, path + "." + key, std::string("'") + key + "' must be an integer");
-    out = object.at(key).get<i32>();
+    const i64 value_ = object.at(key).get<i64>();
+    if (value_ < static_cast<i64>(std::numeric_limits<i32>::min()) ||
+        value_ > static_cast<i64>(std::numeric_limits<i32>::max()))
+        return Fail(error, path + "." + key, std::string("'") + key + "' is out of 32-bit range");
+    out = static_cast<i32>(value_);
     return true;
 }
 
@@ -128,6 +198,36 @@ bool ReadBool(const Json& object, const char* key, const std::string& path, bool
     if (!object.at(key).is_boolean())
         return Fail(error, path + "." + key, std::string("'") + key + "' must be a boolean");
     out = object.at(key).get<bool>();
+    return true;
+}
+
+bool ConvertInterval(f32 seconds, i32& ticks, bool allowZero, const std::string& path,
+                     std::string& error)
+{
+    if (!std::isfinite(seconds))
+        return Fail(error, path, "interval must be finite");
+    if (seconds < 0.0f)
+        return Fail(error, path, "interval must not be negative");
+    if (seconds == 0.0f) {
+        if (!allowZero)
+            return Fail(error, path, "interval must be positive");
+        ticks = 0;
+        return true;
+    }
+    const f64 raw_ = static_cast<f64>(seconds) * static_cast<f64>(kSimHz);
+    if (raw_ > static_cast<f64>(std::numeric_limits<i32>::max() - 1))
+        return Fail(error, path, "interval overflows tick count");
+    const i32 rounded_ = static_cast<i32>(raw_ + 0.5);
+    if (rounded_ <= 0)
+        return Fail(error, path, "interval rounds to 0 ticks");
+    ticks = rounded_;
+    return true;
+}
+
+bool RequirePositive(f32 value, const std::string& path, std::string& error)
+{
+    if (!(value > 0.0f) || !std::isfinite(value))
+        return Fail(error, path, "must be positive");
     return true;
 }
 
@@ -214,15 +314,32 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
             return false;
         if (!ReadNumber(item_, "attackInterval", itemPath_, interval_, error))
             return false;
-        def_.m_AttackIntervalTicks = SecondsToTicks(interval_);
+        const bool allowZeroInterval_ = def_.m_Faction == Faction::Player;
+        if (!ConvertInterval(interval_, def_.m_AttackIntervalTicks, allowZeroInterval_,
+                             itemPath_ + ".attackInterval", error))
+            return false;
         if (!ReadNumber(item_, "aggroRange", itemPath_, def_.m_AggroRange, error))
             return false;
-        if (!ReadString(item_, "raisesTo", itemPath_, def_.m_RaisesTo, error, false))
-            return false;
+        if (item_.contains("raisesTo")) {
+            if (!ReadString(item_, "raisesTo", itemPath_, def_.m_RaisesTo, error, false))
+                return false;
+            if (def_.m_RaisesTo.empty())
+                return Fail(error, itemPath_ + ".raisesTo", "raisesTo must not be empty");
+        }
         if (!ReadInt(item_, "slotCost", itemPath_, def_.m_SlotCost, error, false))
             return false;
         if (def_.m_Health <= 0)
             return Fail(error, itemPath_ + ".health", "health must be positive");
+        if (!RequirePositive(def_.m_Speed, itemPath_ + ".speed", error))
+            return false;
+        if (!RequirePositive(def_.m_Radius, itemPath_ + ".radius", error))
+            return false;
+        if (def_.m_AttackDamage < 0)
+            return Fail(error, itemPath_ + ".attackDamage", "attackDamage must not be negative");
+        if (def_.m_AttackRange < 0.0f)
+            return Fail(error, itemPath_ + ".attackRange", "attackRange must not be negative");
+        if (def_.m_AggroRange < 0.0f)
+            return Fail(error, itemPath_ + ".aggroRange", "aggroRange must not be negative");
         if (def_.m_SlotCost < 1)
             return Fail(error, itemPath_ + ".slotCost", "slotCost must be at least 1");
         if (catalog.FindUnit(def_.m_Id) != nullptr)
@@ -240,10 +357,11 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     const std::string path_ = "combat";
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "binding"}, path_, error))
+    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "orders"}, path_, error))
         return false;
 
-    if (!RequireField(root, "soulBolt", path_, error) || !RequireObject(root.at("soulBolt"), path_ + ".soulBolt", error))
+    if (!RequireField(root, "soulBolt", path_, error) ||
+        !RequireObject(root.at("soulBolt"), path_ + ".soulBolt", error))
         return false;
     const Json& bolt_ = root.at("soulBolt");
     if (!RejectUnknown(bolt_, {"damage", "interval", "speed", "radius", "range"}, path_ + ".soulBolt",
@@ -254,7 +372,9 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
         return false;
     if (!ReadNumber(bolt_, "interval", path_ + ".soulBolt", interval_, error))
         return false;
-    catalog.m_Combat.m_SoulBolt.m_IntervalTicks = SecondsToTicks(interval_);
+    if (!ConvertInterval(interval_, catalog.m_Combat.m_SoulBolt.m_IntervalTicks, false,
+                         path_ + ".soulBolt.interval", error))
+        return false;
     if (!ReadNumber(bolt_, "speed", path_ + ".soulBolt", catalog.m_Combat.m_SoulBolt.m_Speed, error))
         return false;
     if (!ReadNumber(bolt_, "radius", path_ + ".soulBolt", catalog.m_Combat.m_SoulBolt.m_Radius, error))
@@ -262,7 +382,8 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     if (!ReadNumber(bolt_, "range", path_ + ".soulBolt", catalog.m_Combat.m_SoulBolt.m_Range, error))
         return false;
 
-    if (!RequireField(root, "raise", path_, error) || !RequireObject(root.at("raise"), path_ + ".raise", error))
+    if (!RequireField(root, "raise", path_, error) ||
+        !RequireObject(root.at("raise"), path_ + ".raise", error))
         return false;
     const Json& raise_ = root.at("raise");
     if (!RejectUnknown(raise_, {"castRange", "radius", "maxPerCast", "cooldown", "riseTime"},
@@ -280,10 +401,15 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
         return false;
     if (!ReadNumber(raise_, "riseTime", path_ + ".raise", rise_, error))
         return false;
-    catalog.m_Combat.m_Raise.m_CooldownTicks = SecondsToTicks(cooldown_);
-    catalog.m_Combat.m_Raise.m_RiseTicks = SecondsToTicks(rise_);
+    if (!ConvertInterval(cooldown_, catalog.m_Combat.m_Raise.m_CooldownTicks, false,
+                         path_ + ".raise.cooldown", error))
+        return false;
+    if (!ConvertInterval(rise_, catalog.m_Combat.m_Raise.m_RiseTicks, false, path_ + ".raise.riseTime",
+                         error))
+        return false;
 
-    if (!RequireField(root, "player", path_, error) || !RequireObject(root.at("player"), path_ + ".player", error))
+    if (!RequireField(root, "player", path_, error) ||
+        !RequireObject(root.at("player"), path_ + ".player", error))
         return false;
     const Json& player_ = root.at("player");
     if (!RejectUnknown(player_, {"hitInvuln"}, path_ + ".player", error))
@@ -291,24 +417,61 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     f32 invuln_ = 0.0f;
     if (!ReadNumber(player_, "hitInvuln", path_ + ".player", invuln_, error))
         return false;
-    catalog.m_Combat.m_Player.m_HitInvulnTicks = SecondsToTicks(invuln_);
+    if (!ConvertInterval(invuln_, catalog.m_Combat.m_Player.m_HitInvulnTicks, true,
+                         path_ + ".player.hitInvuln", error))
+        return false;
 
-    if (!RequireField(root, "binding", path_, error) ||
-        !RequireObject(root.at("binding"), path_ + ".binding", error))
+    if (!RequireField(root, "orders", path_, error) ||
+        !RequireObject(root.at("orders"), path_ + ".orders", error))
         return false;
-    const Json& binding_ = root.at("binding");
-    if (!RejectUnknown(binding_, {"startingSlots"}, path_ + ".binding", error))
+    const Json& orders_ = root.at("orders");
+    if (!RejectUnknown(orders_, {"recallFollow", "recallLeash", "assaultHold", "assaultEngage"},
+                       path_ + ".orders", error))
         return false;
-    if (!ReadInt(binding_, "startingSlots", path_ + ".binding", catalog.m_Combat.m_StartingSlots,
-                 error))
+    if (!ReadNumber(orders_, "recallFollow", path_ + ".orders", catalog.m_Combat.m_Orders.m_RecallFollow,
+                    error))
         return false;
+    if (!ReadNumber(orders_, "recallLeash", path_ + ".orders", catalog.m_Combat.m_Orders.m_RecallLeash,
+                    error))
+        return false;
+    if (!ReadNumber(orders_, "assaultHold", path_ + ".orders", catalog.m_Combat.m_Orders.m_AssaultHold,
+                    error))
+        return false;
+    if (!ReadNumber(orders_, "assaultEngage", path_ + ".orders",
+                    catalog.m_Combat.m_Orders.m_AssaultEngage, error))
+        return false;
+
     if (catalog.m_Combat.m_SoulBolt.m_Damage <= 0)
         return Fail(error, path_ + ".soulBolt.damage", "damage must be positive");
+    if (!RequirePositive(catalog.m_Combat.m_SoulBolt.m_Speed, path_ + ".soulBolt.speed", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_SoulBolt.m_Radius, path_ + ".soulBolt.radius", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_SoulBolt.m_Range, path_ + ".soulBolt.range", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Raise.m_CastRange, path_ + ".raise.castRange", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Raise.m_Radius, path_ + ".raise.radius", error))
+        return false;
     if (catalog.m_Combat.m_Raise.m_MaxPerCast < 1)
         return Fail(error, path_ + ".raise.maxPerCast", "maxPerCast must be at least 1");
-    if (catalog.m_Combat.m_StartingSlots < 1)
-        return Fail(error, path_ + ".binding.startingSlots", "startingSlots must be at least 1");
+    if (!RequirePositive(catalog.m_Combat.m_Orders.m_RecallFollow, path_ + ".orders.recallFollow",
+                         error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Orders.m_RecallLeash, path_ + ".orders.recallLeash", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Orders.m_AssaultHold, path_ + ".orders.assaultHold", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Orders.m_AssaultEngage, path_ + ".orders.assaultEngage",
+                         error))
+        return false;
     return true;
+}
+
+bool InsideArena(const EncounterDef& encounter, const Vec2& position)
+{
+    return position.x >= 0.0f && position.y >= 0.0f && position.x <= encounter.m_ArenaWidth &&
+           position.y <= encounter.m_ArenaHeight;
 }
 
 bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
@@ -323,13 +486,18 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
     if (!ReadString(root, "id", path_, encounter_.m_Id, error))
         return false;
 
-    if (!RequireField(root, "arena", path_, error) || !RequireObject(root.at("arena"), path_ + ".arena", error))
+    if (!RequireField(root, "arena", path_, error) ||
+        !RequireObject(root.at("arena"), path_ + ".arena", error))
         return false;
     if (!RejectUnknown(root.at("arena"), {"width", "height"}, path_ + ".arena", error))
         return false;
     if (!ReadNumber(root.at("arena"), "width", path_ + ".arena", encounter_.m_ArenaWidth, error))
         return false;
     if (!ReadNumber(root.at("arena"), "height", path_ + ".arena", encounter_.m_ArenaHeight, error))
+        return false;
+    if (!RequirePositive(encounter_.m_ArenaWidth, path_ + ".arena.width", error))
+        return false;
+    if (!RequirePositive(encounter_.m_ArenaHeight, path_ + ".arena.height", error))
         return false;
 
     if (!RequireField(root, "player", path_, error) ||
@@ -343,8 +511,12 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
         return false;
     if (!ReadNumber(root.at("player"), "y", path_ + ".player", encounter_.m_PlayerPosition.y, error))
         return false;
+    if (!InsideArena(encounter_, encounter_.m_PlayerPosition))
+        return Fail(error, path_ + ".player", "player spawn is outside the arena");
     if (!ReadInt(root, "bindingSlots", path_, encounter_.m_BindingSlots, error))
         return false;
+    if (encounter_.m_BindingSlots < 1)
+        return Fail(error, path_ + ".bindingSlots", "bindingSlots must be at least 1");
 
     if (!RequireField(root, "waves", path_, error) || !root.at("waves").is_array())
         return Fail(error, path_ + ".waves", "expected array");
@@ -362,18 +534,21 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
         f32 timeout_ = 0.0f;
         if (!ReadNumber(waveJson_, "delay", wavePath_, delay_, error))
             return false;
-        wave_.m_DelayTicks = SecondsToTicks(delay_);
+        if (!ConvertInterval(delay_, wave_.m_DelayTicks, true, wavePath_ + ".delay", error))
+            return false;
         if (!ReadBool(waveJson_, "requireRaise", wavePath_, wave_.m_RequireRaise, error, false))
             return false;
         if (!ReadNumber(waveJson_, "raiseTimeout", wavePath_, timeout_, error, false))
             return false;
-        wave_.m_RaiseTimeoutTicks = timeout_ > 0.0f ? SecondsToTicks(timeout_) : 0;
+        if (waveJson_.contains("raiseTimeout") &&
+            !ConvertInterval(timeout_, wave_.m_RaiseTimeoutTicks, true, wavePath_ + ".raiseTimeout",
+                             error))
+            return false;
         if (!RequireField(waveJson_, "spawns", wavePath_, error) || !waveJson_.at("spawns").is_array())
             return Fail(error, wavePath_ + ".spawns", "expected array");
         i32 spawnIndex_ = 0;
         for (const Json& spawnJson_ : waveJson_.at("spawns")) {
-            const std::string spawnPath_ =
-                wavePath_ + ".spawns[" + std::to_string(spawnIndex_) + "]";
+            const std::string spawnPath_ = wavePath_ + ".spawns[" + std::to_string(spawnIndex_) + "]";
             if (!RequireObject(spawnJson_, spawnPath_, error))
                 return false;
             if (!RejectUnknown(spawnJson_, {"unit", "x", "y"}, spawnPath_, error))
@@ -385,6 +560,8 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error)
                 return false;
             if (!ReadNumber(spawnJson_, "y", spawnPath_, spawn_.m_Position.y, error))
                 return false;
+            if (!InsideArena(encounter_, spawn_.m_Position))
+                return Fail(error, spawnPath_, "spawn is outside the arena");
             wave_.m_Spawns.push_back(spawn_);
             ++spawnIndex_;
         }

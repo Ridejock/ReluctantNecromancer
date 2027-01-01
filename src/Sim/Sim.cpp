@@ -8,16 +8,28 @@
 namespace Rn {
 namespace {
 
-constexpr f32 kRecallFollow = 36.0f;
-constexpr f32 kRecallEngage = 160.0f;
-constexpr f32 kAssaultHold = 48.0f;
-constexpr f32 kAssaultEngage = 180.0f;
 constexpr i32 kFeedbackDuration = 90;
 
-bool CirclesOverlap(const Vec2& a, f32 ra, const Vec2& b, f32 rb)
+// Earliest t in [0, 1] where a moving circle hits a static circle. Negative if none.
+f32 SweepCircle(const Vec2& start, const Vec2& delta, f32 radius, const Vec2& center,
+                f32 otherRadius)
 {
-    const f32 r_ = ra + rb;
-    return LengthSquared(b - a) <= r_ * r_;
+    const f32 reach_ = radius + otherRadius;
+    const Vec2 offset_ = start - center;
+    const f32 c_ = LengthSquared(offset_) - reach_ * reach_;
+    if (c_ <= 0.0f)
+        return 0.0f;
+    const f32 a_ = LengthSquared(delta);
+    if (a_ <= 0.0000001f)
+        return -1.0f;
+    const f32 b_ = 2.0f * Dot(offset_, delta);
+    const f32 disc_ = b_ * b_ - 4.0f * a_ * c_;
+    if (disc_ < 0.0f)
+        return -1.0f;
+    const f32 t_ = (-b_ - std::sqrt(disc_)) / (2.0f * a_);
+    if (t_ < 0.0f || t_ > 1.0f)
+        return -1.0f;
+    return t_;
 }
 
 } // namespace
@@ -60,8 +72,14 @@ void Sim::Step(const InputFrame& input)
         m_State = m_Start;
         return;
     }
-    if (m_State.m_Phase != BattlePhase::Playing) {
+    if (m_State.m_Phase == BattlePhase::Victory) {
+        TickTimers();
+        TryRaise(input);
         TryRelease(input);
+        ++m_State.m_Tick;
+        return;
+    }
+    if (m_State.m_Phase != BattlePhase::Playing) {
         if (m_State.m_FeedbackTicks > 0)
             --m_State.m_FeedbackTicks;
         ++m_State.m_Tick;
@@ -73,6 +91,7 @@ void Sim::Step(const InputFrame& input)
     TryFire(input);
     TryRaise(input);
     TryOrders(input);
+    TryRelease(input);
     UpdateAi();
     MoveUnits();
     SeparateUnits();
@@ -126,7 +145,7 @@ i32 Sim::CountEligibleCorpses() const
 i32 Sim::CountRaiseableNear(const Vec2& cursor) const
 {
     const Unit* player_ = Player();
-    if (player_ == nullptr)
+    if (player_ == nullptr || !player_->m_Alive)
         return 0;
     if (Distance(player_->m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_CastRange)
         return 0;
@@ -137,6 +156,48 @@ i32 Sim::CountRaiseableNear(const Vec2& cursor) const
             ++count_;
     }
     return count_;
+}
+
+RaiseBlock Sim::QueryRaise(const Vec2& cursor) const
+{
+    const Unit* player_ = Player();
+    if (player_ == nullptr || !player_->m_Alive)
+        return RaiseBlock::NoPlayer;
+    if (m_State.m_Phase == BattlePhase::Defeat)
+        return RaiseBlock::NoPlayer;
+    if (m_State.m_RaiseCooldown > 0)
+        return RaiseBlock::Cooldown;
+    if (Distance(player_->m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_CastRange)
+        return RaiseBlock::OutOfRange;
+    if (m_State.m_BindingUsed >= m_State.m_BindingMax)
+        return RaiseBlock::SlotsFull;
+    for (const Corpse& corpse_ : m_State.m_Corpses) {
+        if (!corpse_.m_Consumed &&
+            Distance(corpse_.m_Position, cursor) <= m_Catalog.m_Combat.m_Raise.m_Radius)
+            return RaiseBlock::None;
+    }
+    return RaiseBlock::NoCorpse;
+}
+
+i32 Sim::WaveCount() const
+{
+    return static_cast<i32>(m_Catalog.m_Encounter.m_Waves.size());
+}
+
+i32 Sim::NextWaveTicks() const
+{
+    if (m_State.m_Phase != BattlePhase::Playing)
+        return 0;
+    if (m_State.m_WaveIndex >= WaveCount() || m_State.m_WaveSpawned)
+        return 0;
+    if (m_State.m_WaveWait > 0)
+        return m_State.m_WaveWait;
+    if (m_State.m_WaveIndex > 0 && !WaveCleared())
+        return 0;
+    const WaveDef& wave_ = m_Catalog.m_Encounter.m_Waves[static_cast<usize>(m_State.m_WaveIndex)];
+    if (wave_.m_RequireRaise && !m_State.m_HasRaised && wave_.m_RaiseTimeoutTicks > 0)
+        return MaxI(0, wave_.m_RaiseTimeoutTicks - m_State.m_RaiseWait);
+    return 0;
 }
 
 u32 Sim::DebugSpawn(const std::string& unitId, const Vec2& position)
@@ -169,6 +230,19 @@ void Sim::DebugDamage(u32 id, i32 amount)
         KillUnit(*unit_);
     RecountSlots();
     CheckEnd();
+}
+
+void Sim::DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange)
+{
+    Projectile bolt_;
+    bolt_.m_Id = m_State.m_NextId++;
+    bolt_.m_Position = position;
+    bolt_.m_Velocity = velocity;
+    bolt_.m_Radius = m_Catalog.m_Combat.m_SoulBolt.m_Radius;
+    bolt_.m_Damage = m_Catalog.m_Combat.m_SoulBolt.m_Damage;
+    bolt_.m_RemainingRange = remainingRange;
+    bolt_.m_Alive = true;
+    m_State.m_Projectiles.push_back(bolt_);
 }
 
 void Sim::SetFeedback(std::string text)
@@ -397,7 +471,7 @@ void Sim::UpdateAi()
         if (unit_.m_Faction == Faction::Ally && player_ != nullptr) {
             if (m_State.m_Order == OrderKind::Recall) {
                 const f32 dist_ = Distance(unit_.m_Position, player_->m_Position);
-                if (dist_ > kRecallFollow) {
+                if (dist_ > m_Catalog.m_Combat.m_Orders.m_RecallFollow) {
                     unit_.m_State = UnitState::Regroup;
                     unit_.m_Velocity =
                         Normalize(player_->m_Position - unit_.m_Position) * unit_.m_Speed;
@@ -407,7 +481,7 @@ void Sim::UpdateAi()
                 }
             } else if (m_State.m_HasAssaultPoint) {
                 const f32 dist_ = Distance(unit_.m_Position, m_State.m_AssaultPoint);
-                if (dist_ > kAssaultHold) {
+                if (dist_ > m_Catalog.m_Combat.m_Orders.m_AssaultHold) {
                     unit_.m_State = UnitState::Seek;
                     unit_.m_Velocity =
                         Normalize(m_State.m_AssaultPoint - unit_.m_Position) * unit_.m_Speed;
@@ -499,27 +573,36 @@ void Sim::UpdateProjectiles()
     for (Projectile& bolt_ : m_State.m_Projectiles) {
         if (!bolt_.m_Alive)
             continue;
-        const Vec2 step_ = bolt_.m_Velocity * kSimDt;
-        const f32 travel_ = Length(step_);
-        bolt_.m_Position += step_;
-        bolt_.m_RemainingRange -= travel_;
-        if (bolt_.m_RemainingRange <= 0.0f) {
-            bolt_.m_Alive = false;
-            continue;
+        Vec2 step_ = bolt_.m_Velocity * kSimDt;
+        f32 travel_ = Length(step_);
+        if (travel_ > bolt_.m_RemainingRange && travel_ > 0.0f) {
+            step_ = step_ * (bolt_.m_RemainingRange / travel_);
+            travel_ = bolt_.m_RemainingRange;
         }
         Unit* hit_ = nullptr;
+        f32 bestT_ = 2.0f;
         for (Unit& unit_ : m_State.m_Units) {
             if (!unit_.m_Alive || unit_.m_Faction != Faction::Enemy)
                 continue;
-            if (CirclesOverlap(bolt_.m_Position, bolt_.m_Radius, unit_.m_Position, unit_.m_Radius)) {
+            const f32 t_ =
+                SweepCircle(bolt_.m_Position, step_, bolt_.m_Radius, unit_.m_Position, unit_.m_Radius);
+            if (t_ < 0.0f)
+                continue;
+            if (hit_ == nullptr || t_ < bestT_ || (t_ == bestT_ && unit_.m_Id < hit_->m_Id)) {
                 hit_ = &unit_;
-                break;
+                bestT_ = t_;
             }
         }
         if (hit_ != nullptr) {
+            bolt_.m_Position += step_ * bestT_;
             hit_->m_Health -= bolt_.m_Damage;
             bolt_.m_Alive = false;
+            continue;
         }
+        bolt_.m_Position += step_;
+        bolt_.m_RemainingRange -= travel_;
+        if (bolt_.m_RemainingRange <= 0.0f)
+            bolt_.m_Alive = false;
     }
     m_State.m_Projectiles.erase(std::remove_if(m_State.m_Projectiles.begin(),
                                               m_State.m_Projectiles.end(),
@@ -715,14 +798,16 @@ u32 Sim::PickAllyTarget(const Unit& unit) const
         const f32 dist_ = Distance(unit.m_Position, other_.m_Position);
         bool eligible_ = false;
         if (m_State.m_Order == OrderKind::Recall) {
-            const f32 fromPlayer_ =
-                player_ != nullptr ? Distance(player_->m_Position, other_.m_Position) : dist_;
-            eligible_ = dist_ <= kRecallEngage || fromPlayer_ <= kRecallEngage;
+            // Recall leashes fights to the necromancer so distant allies disengage and return.
+            eligible_ = player_ != nullptr &&
+                        Distance(player_->m_Position, other_.m_Position) <=
+                            m_Catalog.m_Combat.m_Orders.m_RecallLeash;
         } else {
             const f32 fromPoint_ = m_State.m_HasAssaultPoint
                                        ? Distance(m_State.m_AssaultPoint, other_.m_Position)
                                        : dist_;
-            eligible_ = dist_ <= kAssaultEngage || fromPoint_ <= kAssaultEngage;
+            eligible_ = dist_ <= m_Catalog.m_Combat.m_Orders.m_AssaultEngage ||
+                        fromPoint_ <= m_Catalog.m_Combat.m_Orders.m_AssaultEngage;
         }
         if (!eligible_)
             continue;

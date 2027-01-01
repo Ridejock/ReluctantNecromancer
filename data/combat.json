@@ -14,9 +14,12 @@
     "riseTime": 0.4
   },
   "player": {
-    "hitInvuln": 0.4
+    "hitInvuln": 0.2
   },
-  "binding": {
-    "startingSlots": 3
+  "orders": {
+    "recallFollow": 36,
+    "recallLeash": 140,
+    "assaultHold": 48,
+    "assaultEngage": 180
   }
 }
