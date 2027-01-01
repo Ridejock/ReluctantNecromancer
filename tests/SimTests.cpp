@@ -5,6 +5,7 @@
 #include "Sim/Sim.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -99,6 +100,15 @@ void WriteFile(const std::filesystem::path& path, const std::string& text)
     out_ << text;
 }
 
+int ReadArenaAxis(const std::string& encounter, const char* key, int fallback)
+{
+    const std::string needle_ = std::string("\"") + key + "\":";
+    const auto pos_ = encounter.find(needle_);
+    if (pos_ == std::string::npos)
+        return fallback;
+    return std::atoi(encounter.c_str() + pos_ + needle_.size());
+}
+
 bool LoadTemp(const std::string& units, const std::string& combat, const std::string& encounter,
               std::string& error)
 {
@@ -106,7 +116,18 @@ bool LoadTemp(const std::string& units, const std::string& combat, const std::st
     std::filesystem::create_directories(dir_);
     WriteFile(dir_ / "units.json", units);
     WriteFile(dir_ / "combat.json", combat);
-    WriteFile(dir_ / "encounter.json", encounter);
+    std::string encounterText_ = encounter;
+    if (encounterText_.find("\"terrain\"") == std::string::npos) {
+        const auto brace_ = encounterText_.find('{');
+        if (brace_ != std::string::npos)
+            encounterText_.insert(brace_ + 1, "\n  \"terrain\": \"stub.tmj\",");
+    }
+    const int width_ = ReadArenaAxis(encounterText_, "width", 100);
+    const int height_ = ReadArenaAxis(encounterText_, "height", 100);
+    WriteFile(dir_ / "stub.tmj", "{\n  \"width\": " + std::to_string(width_) +
+                                     ",\n  \"height\": " + std::to_string(height_) +
+                                     ",\n  \"tilewidth\": 1,\n  \"tileheight\": 1\n}\n");
+    WriteFile(dir_ / "encounter.json", encounterText_);
     Rn::Catalog catalog_;
     return Rn::LoadCatalogFromFiles(dir_ / "units.json", dir_ / "combat.json", dir_ / "encounter.json",
                                     catalog_, error);
@@ -2058,8 +2079,23 @@ bool LoadTempCampaign(const std::string& units, const std::string& combat, const
     WriteFile(dir_ / "units.json", units);
     WriteFile(dir_ / "combat.json", combat);
     WriteFile(dir_ / "campaign.json", campaign);
-    WriteFile(dir_ / "encounters" / "a.json", encounterA);
-    WriteFile(dir_ / "encounters" / "b.json", encounterB);
+    auto withTerrain_ = [](std::string text) {
+        if (text.find("\"terrain\"") == std::string::npos) {
+            const auto brace_ = text.find('{');
+            if (brace_ != std::string::npos)
+                text.insert(brace_ + 1, "\n  \"terrain\": \"stub.tmj\",");
+        }
+        return text;
+    };
+    const std::string encounterAText_ = withTerrain_(encounterA);
+    const std::string encounterBText_ = withTerrain_(encounterB);
+    const int width_ = ReadArenaAxis(encounterAText_, "width", 200);
+    const int height_ = ReadArenaAxis(encounterAText_, "height", 200);
+    WriteFile(dir_ / "stub.tmj", "{\n  \"width\": " + std::to_string(width_) +
+                                     ",\n  \"height\": " + std::to_string(height_) +
+                                     ",\n  \"tilewidth\": 1,\n  \"tileheight\": 1\n}\n");
+    WriteFile(dir_ / "encounters" / "a.json", encounterAText_);
+    WriteFile(dir_ / "encounters" / "b.json", encounterBText_);
     Rn::Catalog catalog_;
     return Rn::LoadCatalog(dir_, catalog_, error);
 }

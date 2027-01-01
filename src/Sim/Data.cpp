@@ -761,13 +761,60 @@ bool InsideArena(const EncounterDef& encounter, const Vec2& position)
            position.y <= encounter.m_ArenaHeight;
 }
 
+bool SafeRelativePath(const std::string& relative, const std::string& path, std::string& error)
+{
+    const std::filesystem::path parsed_(relative);
+    if (parsed_.empty() || parsed_.is_absolute())
+        return Fail(error, path, "terrain path must be relative");
+    for (const std::filesystem::path& part_ : parsed_) {
+        if (part_ == "..")
+            return Fail(error, path, "terrain path must stay inside the content root");
+    }
+    return true;
+}
+
+bool ValidateEncounterTerrain(const EncounterDef& encounter, const std::filesystem::path& contentRoot,
+                              const std::string& path, std::string& error)
+{
+    if (!SafeRelativePath(encounter.m_Terrain, path + ".terrain", error))
+        return false;
+    std::filesystem::path mapPath_ = contentRoot / encounter.m_Terrain;
+    if (!std::filesystem::exists(mapPath_))
+        mapPath_ = contentRoot.parent_path() / encounter.m_Terrain;
+    Json map_;
+    if (!ParseFile(mapPath_, map_, error))
+        return false;
+    if (!map_.is_object())
+        return Fail(error, mapPath_.string(), "expected object");
+    i32 width_ = 0;
+    i32 height_ = 0;
+    i32 tileW_ = 0;
+    i32 tileH_ = 0;
+    if (!ReadInt(map_, "width", mapPath_.string(), width_, error))
+        return false;
+    if (!ReadInt(map_, "height", mapPath_.string(), height_, error))
+        return false;
+    if (!ReadInt(map_, "tilewidth", mapPath_.string(), tileW_, error))
+        return false;
+    if (!ReadInt(map_, "tileheight", mapPath_.string(), tileH_, error))
+        return false;
+    if (width_ <= 0 || height_ <= 0 || tileW_ <= 0 || tileH_ <= 0)
+        return Fail(error, path + ".terrain", "terrain map size must be positive");
+    const f32 pixelW_ = static_cast<f32>(width_) * static_cast<f32>(tileW_);
+    const f32 pixelH_ = static_cast<f32>(height_) * static_cast<f32>(tileH_);
+    if (pixelW_ != encounter.m_ArenaWidth || pixelH_ != encounter.m_ArenaHeight)
+        return Fail(error, path + ".terrain", "terrain pixel size must match the arena");
+    return true;
+}
+
 bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error,
-                   const std::string& path = "encounter")
+                   const std::filesystem::path& contentRoot, const std::string& path = "encounter")
 {
     const std::string path_ = path;
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"id", "arena", "player", "bindingSlots", "waves"}, path_, error))
+    if (!RejectUnknown(root, {"id", "arena", "player", "bindingSlots", "terrain", "waves"}, path_,
+                       error))
         return false;
 
     EncounterDef& encounter_ = catalog.m_Encounter;
@@ -805,6 +852,10 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error,
         return false;
     if (encounter_.m_BindingSlots < 1)
         return Fail(error, path_ + ".bindingSlots", "bindingSlots must be at least 1");
+    if (!ReadString(root, "terrain", path_, encounter_.m_Terrain, error))
+        return false;
+    if (!ValidateEncounterTerrain(encounter_, contentRoot, path_, error))
+        return false;
 
     if (!RequireField(root, "waves", path_, error) || !root.at("waves").is_array())
         return Fail(error, path_ + ".waves", "expected array");
@@ -943,7 +994,7 @@ bool LoadCatalogFromFiles(const std::filesystem::path& unitsPath,
         return false;
     if (!LoadCombat(combat_, catalog, error))
         return false;
-    if (!LoadEncounter(encounter_, catalog, error))
+    if (!LoadEncounter(encounter_, catalog, error, encounterPath.parent_path()))
         return false;
     catalog.m_Encounters = {catalog.m_Encounter};
     return ResolveReferences(catalog, error);
@@ -955,7 +1006,7 @@ bool LoadEncounterFile(const std::filesystem::path& encounterPath, Catalog& cata
     Json encounter_;
     if (!ParseFile(encounterPath, encounter_, error))
         return false;
-    if (!LoadEncounter(encounter_, catalog, error))
+    if (!LoadEncounter(encounter_, catalog, error, encounterPath.parent_path()))
         return false;
     return ResolveEncounter(catalog, catalog.m_Encounter, "encounter", error);
 }
@@ -1015,7 +1066,7 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
         if (!ParseFile(dataDir / item_.get<std::string>(), encounterJson_, error))
             return false;
         Catalog scratch_ = catalog;
-        if (!LoadEncounter(encounterJson_, scratch_, error, itemPath_))
+        if (!LoadEncounter(encounterJson_, scratch_, error, dataDir, itemPath_))
             return false;
         catalog.m_Encounters.push_back(scratch_.m_Encounter);
         ++index_;

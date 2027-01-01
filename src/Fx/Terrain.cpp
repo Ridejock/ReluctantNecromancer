@@ -28,9 +28,12 @@ bool TerrainAtlas::OverlayContains(const TerrainRect& cell) const
 {
     for (const TerrainAtlasRegion& overlay_ : m_Overlays) {
         const TerrainRect& rect_ = overlay_.m_Rect;
-        if (cell.m_X >= rect_.m_X && cell.m_Y >= rect_.m_Y &&
-            cell.m_X + cell.m_W <= rect_.m_X + rect_.m_W &&
-            cell.m_Y + cell.m_H <= rect_.m_Y + rect_.m_H)
+        const i64 cellRight_ = static_cast<i64>(cell.m_X) + static_cast<i64>(cell.m_W);
+        const i64 cellBottom_ = static_cast<i64>(cell.m_Y) + static_cast<i64>(cell.m_H);
+        const i64 rectRight_ = static_cast<i64>(rect_.m_X) + static_cast<i64>(rect_.m_W);
+        const i64 rectBottom_ = static_cast<i64>(rect_.m_Y) + static_cast<i64>(rect_.m_H);
+        if (cell.m_X >= rect_.m_X && cell.m_Y >= rect_.m_Y && cellRight_ <= rectRight_ &&
+            cellBottom_ <= rectBottom_)
             return true;
     }
     return false;

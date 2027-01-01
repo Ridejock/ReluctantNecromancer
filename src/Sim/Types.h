@@ -282,6 +282,7 @@ struct EncounterDef {
     std::string m_PlayerUnit;
     Vec2 m_PlayerPosition;
     i32 m_BindingSlots = 3;
+    std::string m_Terrain;
     std::vector<WaveDef> m_Waves;
 };
 

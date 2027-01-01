@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -97,9 +98,61 @@ Rn::Vec2 FromEmerald(const Emerald::Vec2& v)
     return {v.x, v.y};
 }
 
+bool g_PaintGray = false;
+
+Emerald::Vec4 Paint(Emerald::Vec4 color)
+{
+    if (!g_PaintGray)
+        return color;
+    const f32 y_ = 0.2126f * color.x + 0.7152f * color.y + 0.0722f * color.z;
+    return {y_, y_, y_, color.w};
+}
+
 Emerald::Vec4 ToColor(const Rn::FxColor& color, f32 alphaScale = 1.0f)
 {
-    return {color.m_R, color.m_G, color.m_B, color.m_A * alphaScale};
+    return Paint({color.m_R, color.m_G, color.m_B, color.m_A * alphaScale});
+}
+
+void GrayImage(Emerald::Image& image)
+{
+    for (usize i_ = 0; i_ + 3 < image.Pixels.size(); i_ += 4) {
+        const f32 y_ = 0.2126f * static_cast<f32>(image.Pixels[i_]) +
+                       0.7152f * static_cast<f32>(image.Pixels[i_ + 1]) +
+                       0.0722f * static_cast<f32>(image.Pixels[i_ + 2]);
+        const u8 g_ = static_cast<u8>(y_ + 0.5f);
+        image.Pixels[i_] = g_;
+        image.Pixels[i_ + 1] = g_;
+        image.Pixels[i_ + 2] = g_;
+    }
+}
+
+void BlitTile(const Emerald::Image& atlas, Emerald::Image& dest, const Rn::TerrainTile& tile, i32 dstX,
+              i32 dstY)
+{
+    if (tile.m_Gid == 0)
+        return;
+    for (i32 y_ = 0; y_ < tile.m_Atlas.m_H; ++y_) {
+        for (i32 x_ = 0; x_ < tile.m_Atlas.m_W; ++x_) {
+            const i32 srcX_ = tile.m_FlipX ? tile.m_Atlas.m_W - 1 - x_ : x_;
+            const i32 srcY_ = tile.m_FlipY ? tile.m_Atlas.m_H - 1 - y_ : y_;
+            const i32 ax_ = tile.m_Atlas.m_X + srcX_;
+            const i32 ay_ = tile.m_Atlas.m_Y + srcY_;
+            if (ax_ < 0 || ay_ < 0 || ax_ >= atlas.Width || ay_ >= atlas.Height)
+                continue;
+            const usize src_ = static_cast<usize>((ay_ * atlas.Width + ax_) * 4);
+            if (atlas.Pixels[src_ + 3] == 0)
+                continue;
+            const i32 dx_ = dstX + x_;
+            const i32 dy_ = dstY + y_;
+            if (dx_ < 0 || dy_ < 0 || dx_ >= dest.Width || dy_ >= dest.Height)
+                continue;
+            const usize dst_ = static_cast<usize>((dy_ * dest.Width + dx_) * 4);
+            dest.Pixels[dst_] = atlas.Pixels[src_];
+            dest.Pixels[dst_ + 1] = atlas.Pixels[src_ + 1];
+            dest.Pixels[dst_ + 2] = atlas.Pixels[src_ + 2];
+            dest.Pixels[dst_ + 3] = atlas.Pixels[src_ + 3];
+        }
+    }
 }
 
 f32 MarkFade(const Rn::TimedMark& mark)
@@ -351,29 +404,13 @@ protected:
                     unit_.m_AggroRange = 0.0f;
             }
         }
-        const auto terrainDir_ = assetRoot_ / "assets" / "terrain";
-        if (!Rn::LoadTerrainAtlas(terrainDir_ / "burial_grounds_prop_regions.json", assetRoot_,
-                                  m_TerrainAtlas, error_)) {
-            EM_ERROR("Failed to load terrain atlas: {}", error_);
-            Quit();
-            return;
-        }
-        if (!Rn::LoadTerrainMap(terrainDir_ / "burial_grounds_art_test.tmj", m_TerrainAtlas, assetRoot_,
-                                m_TerrainMap, error_)) {
-            EM_ERROR("Failed to load terrain map: {}", error_);
-            Quit();
-            return;
-        }
-        m_TerrainTex = GetAssets().Load<Emerald::Texture>(
-            (std::filesystem::path("assets") / "terrain" / m_TerrainAtlas.m_Image).generic_string(),
-            texOpts_);
-        if (!m_TerrainTex) {
-            EM_ERROR("Failed to load terrain atlas texture");
-            Quit();
-            return;
-        }
         if (!m_Campaign.Start(m_Catalog, error_)) {
             EM_ERROR("Failed to start campaign: {}", error_);
+            Quit();
+            return;
+        }
+        if (!LoadEncounterTerrain(error_)) {
+            EM_ERROR("Failed to load encounter terrain: {}", error_);
             Quit();
             return;
         }
@@ -410,8 +447,8 @@ protected:
         m_ShotPath = g_ShotPath;
         m_ReduceFx = g_ReduceFx;
         m_Grayscale = g_Grayscale;
+        g_PaintGray = m_Grayscale;
         m_Effects.SetReduce(m_ReduceFx);
-        (void)m_Grayscale;
         if (m_Stage != CaptureStage::None || g_HideHud)
             m_ShowControls = false;
         if (m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort ||
@@ -491,6 +528,12 @@ protected:
         m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
             m_Sprite.Start(m_SpriteDef);
             m_UnitSprites.Start(m_UnitSpriteDef);
+            std::string terrainError_;
+            if (!LoadEncounterTerrain(terrainError_)) {
+                EM_ERROR("Failed to load encounter terrain: {}", terrainError_);
+                Quit();
+                return;
+            }
         }
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),
                          m_Stage != CaptureStage::None ? frame_.m_Aim : aim_);
@@ -530,6 +573,83 @@ protected:
     }
 
 private:
+    bool MakeGrayTexture(const std::filesystem::path& path, std::optional<Emerald::Texture>& out)
+    {
+        auto image_ = Emerald::Image::LoadFromFile(path);
+        if (!image_)
+            return false;
+        GrayImage(*image_);
+        Emerald::TextureOptions options_{};
+        options_.Filter = Emerald::TextureFilter::Nearest;
+        out = Emerald::Texture::Create(GetRenderer().GetDevice(), *image_, options_);
+        return out.has_value();
+    }
+
+    bool LoadEncounterTerrain(std::string& error)
+    {
+        const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
+        const auto assetRoot_ = Emerald::Paths::GetBasePath();
+        const auto mapPath_ = assetRoot_ / encounter_.m_Terrain;
+        const auto atlasPath_ = mapPath_.parent_path() / "burial_grounds_prop_regions.json";
+        if (!Rn::LoadTerrainAtlas(atlasPath_, m_TerrainAtlas, error))
+            return false;
+        if (!Rn::LoadTerrainMap(mapPath_, m_TerrainAtlas, m_TerrainMap, error))
+            return false;
+        if (m_TerrainMap.PixelWidth() != encounter_.m_ArenaWidth ||
+            m_TerrainMap.PixelHeight() != encounter_.m_ArenaHeight) {
+            error = "terrain pixel size must match the arena";
+            return false;
+        }
+        Emerald::TextureOptions texOpts_{};
+        texOpts_.Filter = Emerald::TextureFilter::Nearest;
+        const std::filesystem::path atlasRel_ =
+            std::filesystem::path(encounter_.m_Terrain).parent_path() / m_TerrainAtlas.m_Image;
+        m_TerrainTex = GetAssets().Load<Emerald::Texture>(atlasRel_.generic_string(), texOpts_);
+        if (!m_TerrainTex) {
+            error = "failed to load terrain atlas texture";
+            return false;
+        }
+        auto atlasImage_ = Emerald::Image::LoadFromFile(mapPath_.parent_path() / m_TerrainAtlas.m_Image);
+        if (!atlasImage_) {
+            error = "failed to read terrain atlas image";
+            return false;
+        }
+        Emerald::Image baked_{};
+        baked_.Width = static_cast<i32>(m_TerrainMap.PixelWidth());
+        baked_.Height = static_cast<i32>(m_TerrainMap.PixelHeight());
+        baked_.Pixels.assign(static_cast<usize>(baked_.Width * baked_.Height * 4), 0);
+        for (i32 row_ = 0; row_ < m_TerrainMap.m_Height; ++row_) {
+            for (i32 col_ = 0; col_ < m_TerrainMap.m_Width; ++col_) {
+                const usize index_ = static_cast<usize>(row_ * m_TerrainMap.m_Width + col_);
+                BlitTile(*atlasImage_, baked_, m_TerrainMap.m_Floor[index_],
+                         col_ * m_TerrainMap.m_TileWidth, row_ * m_TerrainMap.m_TileHeight);
+            }
+        }
+        for (i32 row_ = 0; row_ < m_TerrainMap.m_Height; ++row_) {
+            for (i32 col_ = 0; col_ < m_TerrainMap.m_Width; ++col_) {
+                const usize index_ = static_cast<usize>(row_ * m_TerrainMap.m_Width + col_);
+                BlitTile(*atlasImage_, baked_, m_TerrainMap.m_Overlays[index_],
+                         col_ * m_TerrainMap.m_TileWidth, row_ * m_TerrainMap.m_TileHeight);
+            }
+        }
+        m_FloorTex = Emerald::Texture::Create(GetRenderer().GetDevice(), baked_, texOpts_);
+        if (!m_FloorTex) {
+            error = "failed to bake terrain floor";
+            return false;
+        }
+        Emerald::Image grayFloor_ = baked_;
+        GrayImage(grayFloor_);
+        m_FloorGrayTex = Emerald::Texture::Create(GetRenderer().GetDevice(), grayFloor_, texOpts_);
+        if (!MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Idle, m_IdleGrayTex) ||
+            !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Walk, m_WalkGrayTex) ||
+            !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Cast, m_CastGrayTex) ||
+            !MakeGrayTexture(mapPath_.parent_path() / m_TerrainAtlas.m_Image, m_TerrainGrayTex)) {
+            error = "failed to build grayscale textures";
+            return false;
+        }
+        return true;
+    }
+
     void RequestShot(const std::string& path)
     {
         GetRenderer().RequestScreenshot(path);
@@ -1555,11 +1675,8 @@ private:
         const Rn::Sim& sim_ = m_Campaign.GetSim();
         const Rn::Catalog& catalog_ = sim_.GetCatalog();
         const Rn::SimState& state_ = sim_.GetState();
-        const f32 w_ = catalog_.m_Encounter.m_ArenaWidth;
-        const f32 h_ = catalog_.m_Encounter.m_ArenaHeight;
-
         DrawTerrainLayers(renderer);
-        DrawAmbient(renderer, w_, h_);
+        DrawAmbient(renderer);
 
         const Rn::Unit* player_ = sim_.Player();
         const bool hideMarks_ = m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort;
@@ -1595,51 +1712,38 @@ private:
 
         if (m_Debug)
             DrawDebugWorld(renderer);
-        (void)w_;
-        (void)h_;
+    }
+
+    const Emerald::Texture* TerrainAtlasTexture() const
+    {
+        if (m_Grayscale && m_TerrainGrayTex)
+            return &*m_TerrainGrayTex;
+        return m_TerrainTex ? &*m_TerrainTex : nullptr;
     }
 
     void DrawTerrainLayers(Emerald::Renderer2D& renderer)
     {
-        if (!m_TerrainTex)
+        const Emerald::Texture* floor_ = nullptr;
+        if (m_Grayscale && m_FloorGrayTex)
+            floor_ = &*m_FloorGrayTex;
+        else if (m_FloorTex)
+            floor_ = &*m_FloorTex;
+        if (floor_ == nullptr)
             return;
-        const Emerald::Texture& atlas_ = *m_TerrainTex;
-        const i32 tileW_ = m_TerrainMap.m_TileWidth;
-        const i32 tileH_ = m_TerrainMap.m_TileHeight;
-        auto drawLayer_ = [&](const std::vector<Rn::TerrainTile>& tiles) {
-            for (Rn::i32 row_ = 0; row_ < m_TerrainMap.m_Height; ++row_) {
-                for (Rn::i32 col_ = 0; col_ < m_TerrainMap.m_Width; ++col_) {
-                    const Rn::usize index_ = static_cast<Rn::usize>(row_ * m_TerrainMap.m_Width + col_);
-                    if (index_ >= tiles.size())
-                        continue;
-                    const Rn::TerrainTile& tile_ = tiles[index_];
-                    if (tile_.m_Gid == 0)
-                        continue;
-                    Emerald::Sprite sprite_ =
-                        Emerald::Sprite::FromTexture(atlas_).Crop(
-                            {static_cast<f32>(tile_.m_Atlas.m_X), static_cast<f32>(tile_.m_Atlas.m_Y)},
-                            {static_cast<f32>(tile_.m_Atlas.m_W), static_cast<f32>(tile_.m_Atlas.m_H)});
-                    Emerald::SpriteOptions options_{};
-                    options_.Origin = {0.0f, 0.0f};
-                    options_.FlipX = tile_.m_FlipX;
-                    options_.FlipY = tile_.m_FlipY;
-                    options_.PixelSnap = true;
-                    renderer.DrawSprite(sprite_,
-                                        {static_cast<f32>(col_ * tileW_), static_cast<f32>(row_ * tileH_)},
-                                        options_);
-                }
-            }
-        };
-        drawLayer_(m_TerrainMap.m_Floor);
-        drawLayer_(m_TerrainMap.m_Overlays);
+        Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*floor_);
+        Emerald::SpriteOptions options_{};
+        options_.Origin = {0.0f, 0.0f};
+        options_.PixelSnap = true;
+        renderer.DrawSprite(sprite_, {0.0f, 0.0f}, options_);
     }
 
     void DrawTerrainProp(Emerald::Renderer2D& renderer, const Rn::TerrainProp& prop)
     {
-        if (!m_TerrainTex)
+        const Emerald::Texture* atlas_ = TerrainAtlasTexture();
+        if (atlas_ == nullptr)
             return;
         Emerald::Sprite sprite_ =
-            Emerald::Sprite::FromTexture(*m_TerrainTex)
+            Emerald::Sprite::FromTexture(*atlas_)
                 .Crop({static_cast<f32>(prop.m_Atlas.m_X), static_cast<f32>(prop.m_Atlas.m_Y)},
                       {static_cast<f32>(prop.m_Atlas.m_W), static_cast<f32>(prop.m_Atlas.m_H)});
         Emerald::SpriteOptions options_{};
@@ -1654,28 +1758,28 @@ private:
     void DrawYSortedWorld(Emerald::Renderer2D& renderer, const Rn::Sim& sim, const Rn::Catalog& catalog,
                           const Rn::SimState& state)
     {
-        std::vector<Rn::DrawItem> items_;
+        m_DrawItems.clear();
         i32 order_ = 0;
         for (Rn::usize i_ = 0; i_ < m_TerrainMap.m_Props.size(); ++i_) {
-            items_.push_back({m_TerrainMap.m_Props[i_].m_BaseLine, Rn::DrawKind::Prop,
-                              static_cast<Rn::i32>(i_), order_++});
+            m_DrawItems.push_back({m_TerrainMap.m_Props[i_].m_BaseLine, Rn::DrawKind::Prop,
+                                   static_cast<Rn::i32>(i_), order_++});
         }
         for (Rn::usize i_ = 0; i_ < state.m_Corpses.size(); ++i_) {
             if (state.m_Corpses[i_].m_Consumed)
                 continue;
-            items_.push_back({state.m_Corpses[i_].m_Position.y + 8.0f, Rn::DrawKind::Corpse,
-                              static_cast<Rn::i32>(i_), order_++});
+            m_DrawItems.push_back({state.m_Corpses[i_].m_Position.y + 8.0f, Rn::DrawKind::Corpse,
+                                   static_cast<Rn::i32>(i_), order_++});
         }
         for (Rn::usize i_ = 0; i_ < state.m_Units.size(); ++i_) {
             const Rn::Unit& unit_ = state.m_Units[i_];
             if (!unit_.m_Alive)
                 continue;
             if (unit_.m_Faction == Rn::Faction::Player) {
-                items_.push_back({unit_.m_Position.y, Rn::DrawKind::Player, static_cast<Rn::i32>(i_),
-                                  order_++});
+                m_DrawItems.push_back({unit_.m_Position.y, Rn::DrawKind::Player,
+                                       static_cast<Rn::i32>(i_), order_++});
             } else {
-                items_.push_back({unit_.m_Position.y + unit_.m_Radius, Rn::DrawKind::Unit,
-                                  static_cast<Rn::i32>(i_), order_++});
+                m_DrawItems.push_back({unit_.m_Position.y + unit_.m_Radius, Rn::DrawKind::Unit,
+                                       static_cast<Rn::i32>(i_), order_++});
             }
         }
         if (m_Effects.Enabled()) {
@@ -1683,12 +1787,20 @@ private:
             for (Rn::usize i_ = 0; i_ < particles_.size(); ++i_) {
                 if (!particles_[i_].m_Alive)
                     continue;
-                items_.push_back({particles_[i_].m_Position.y, Rn::DrawKind::Fx,
-                                  static_cast<Rn::i32>(i_), order_++});
+                m_DrawItems.push_back({particles_[i_].m_Position.y, Rn::DrawKind::Fx,
+                                       static_cast<Rn::i32>(i_), order_++});
             }
         }
-        Rn::SortDrawItems(items_);
-        for (const Rn::DrawItem& item_ : items_) {
+        Rn::SortDrawItems(m_DrawItems);
+        Emerald::BlendMode blend_ = Emerald::BlendMode::Alpha;
+        for (const Rn::DrawItem& item_ : m_DrawItems) {
+            const Emerald::BlendMode want_ =
+                item_.m_Kind == Rn::DrawKind::Fx ? Emerald::BlendMode::Additive
+                                                 : Emerald::BlendMode::Alpha;
+            if (want_ != blend_) {
+                renderer.SetBlendMode(want_);
+                blend_ = want_;
+            }
             if (item_.m_Kind == Rn::DrawKind::Prop) {
                 DrawTerrainProp(renderer, m_TerrainMap.m_Props[static_cast<Rn::usize>(item_.m_Index)]);
             } else if (item_.m_Kind == Rn::DrawKind::Corpse) {
@@ -1704,13 +1816,14 @@ private:
                 DrawUnit(renderer, state.m_Units[static_cast<Rn::usize>(item_.m_Index)]);
             }
         }
+        if (blend_ != Emerald::BlendMode::Alpha)
+            renderer.SetBlendMode(Emerald::BlendMode::Alpha);
     }
 
     void DrawSortedParticle(Emerald::Renderer2D& renderer, const Rn::Particle& particle)
     {
         if (!particle.m_Alive)
             return;
-        renderer.SetBlendMode(Emerald::BlendMode::Additive);
         const f32 fade_ =
             particle.m_MaxLife > 0.0f ? Rn::Clamp(particle.m_Life / particle.m_MaxLife, 0.0f, 1.0f)
                                       : 0.0f;
@@ -1719,7 +1832,6 @@ private:
         renderer.FillRect(p_ + Emerald::Vec2{-size_ * 0.5f, -size_ * 0.5f}, {size_, size_},
                           ToColor(particle.m_Color, fade_));
         renderer.DrawCircle(p_, size_ * 0.85f, ToColor(particle.m_Color, fade_ * 0.8f), 8);
-        renderer.SetBlendMode(Emerald::BlendMode::Alpha);
     }
 
     void DrawProjectiles(Emerald::Renderer2D& renderer, const Rn::SimState& state)
@@ -1742,7 +1854,7 @@ private:
         }
     }
 
-    void DrawAmbient(Emerald::Renderer2D& renderer, f32 w, f32 h)
+    void DrawAmbient(Emerald::Renderer2D& renderer)
     {
         if (!m_Effects.Enabled() || !m_Effects.AmbientEnabled())
             return;
@@ -1753,8 +1865,6 @@ private:
             renderer.DrawCircle(ToEmerald(puff_.m_Position), puff_.m_Radius * 0.62f,
                                 ToColor(ambient_.m_FogColor, ambient_.m_FogAlpha * 0.7f), 16);
         }
-        (void)w;
-        (void)h;
     }
 
     // Sanctified Ground: ivory/gold floor marker at the locked point. The warning shows during
@@ -2240,17 +2350,17 @@ private:
     {
         const f32 scale_ = 1.55f;
         const f32 r_ = unit.m_Radius * scale_;
-        Emerald::Vec4 fill_{0.8f, 0.8f, 0.8f, 1.0f};
-        Emerald::Vec4 edge_{0.1f, 0.1f, 0.1f, 1.0f};
+        Emerald::Vec4 fill_ = Paint({0.8f, 0.8f, 0.8f, 1.0f});
+        Emerald::Vec4 edge_ = Paint({0.1f, 0.1f, 0.1f, 1.0f});
         if (unit.m_Faction == Rn::Faction::Player) {
-            fill_ = {0.86f, 0.62f, 0.38f, 1.0f};
-            edge_ = {0.35f, 0.20f, 0.10f, 1.0f};
+            fill_ = Paint({0.86f, 0.62f, 0.38f, 1.0f});
+            edge_ = Paint({0.35f, 0.20f, 0.10f, 1.0f});
         } else if (unit.m_Faction == Rn::Faction::Enemy) {
-            fill_ = {0.78f, 0.28f, 0.22f, 1.0f};
-            edge_ = {0.85f, 0.70f, 0.28f, 1.0f};
+            fill_ = Paint({0.78f, 0.28f, 0.22f, 1.0f});
+            edge_ = Paint({0.85f, 0.70f, 0.28f, 1.0f});
         } else {
-            fill_ = {0.32f, 0.78f, 0.58f, 1.0f};
-            edge_ = {0.55f, 0.95f, 0.78f, 1.0f};
+            fill_ = Paint({0.32f, 0.78f, 0.58f, 1.0f});
+            edge_ = Paint({0.55f, 0.95f, 0.78f, 1.0f});
         }
         if (unit.m_State == Rn::UnitState::Rising)
             fill_.w = 0.55f;
@@ -2454,11 +2564,14 @@ private:
         const Rn::SpritePose pose_ = m_Sprite.Pose();
         const Emerald::Texture* texture_ = nullptr;
         if (pose_.m_Sheet == Rn::SpriteSheet::Walk)
-            texture_ = m_WalkTex ? &*m_WalkTex : nullptr;
+            texture_ = (m_Grayscale && m_WalkGrayTex) ? &*m_WalkGrayTex
+                                                     : (m_WalkTex ? &*m_WalkTex : nullptr);
         else if (pose_.m_Sheet == Rn::SpriteSheet::Cast)
-            texture_ = m_CastTex ? &*m_CastTex : nullptr;
+            texture_ = (m_Grayscale && m_CastGrayTex) ? &*m_CastGrayTex
+                                                     : (m_CastTex ? &*m_CastTex : nullptr);
         else
-            texture_ = m_IdleTex ? &*m_IdleTex : nullptr;
+            texture_ = (m_Grayscale && m_IdleGrayTex) ? &*m_IdleGrayTex
+                                                     : (m_IdleTex ? &*m_IdleTex : nullptr);
         if (texture_ == nullptr)
             return;
         const f32 cellW_ = static_cast<f32>(m_SpriteDef.m_CellWidth);
@@ -2732,8 +2845,15 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitRaiseTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_BossDefeatTex;
     Emerald::AssetHandle<Emerald::Texture> m_TerrainTex;
+    std::optional<Emerald::Texture> m_FloorTex;
+    std::optional<Emerald::Texture> m_FloorGrayTex;
+    std::optional<Emerald::Texture> m_IdleGrayTex;
+    std::optional<Emerald::Texture> m_WalkGrayTex;
+    std::optional<Emerald::Texture> m_CastGrayTex;
+    std::optional<Emerald::Texture> m_TerrainGrayTex;
     Rn::TerrainAtlas m_TerrainAtlas;
     Rn::TerrainMap m_TerrainMap;
+    std::vector<Rn::DrawItem> m_DrawItems;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;

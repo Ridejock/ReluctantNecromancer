@@ -94,6 +94,11 @@ target_compile_definitions(ReluctantNecromancerTests PRIVATE
 emerald_set_warnings(ReluctantNecromancerTests)
 add_test(NAME ReluctantNecromancerTests COMMAND ReluctantNecromancerTests)
 
+add_test(NAME SimHasNoTerrainIncludes
+    COMMAND ${CMAKE_COMMAND}
+            -DSIM_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/Sim
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckSimNoTerrain.cmake)
+
 include(cmake/Packaging.cmake)
 
 # Package and check the archive whenever CTest runs (including CI).

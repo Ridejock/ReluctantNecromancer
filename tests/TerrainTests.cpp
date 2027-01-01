@@ -54,8 +54,8 @@ Rn::TerrainAtlas LoadAtlasOrDie()
 {
     Rn::TerrainAtlas atlas_;
     std::string error_;
-    const bool ok_ = Rn::LoadTerrainAtlas(TerrainDir() / "burial_grounds_prop_regions.json",
-                                          RN_ROOT_DIR, atlas_, error_);
+    const bool ok_ = Rn::LoadTerrainAtlas(TerrainDir() / "burial_grounds_prop_regions.json", atlas_,
+                                          error_);
     CHECK(ok_);
     if (!ok_)
         std::printf("    atlas load error: %s\n", error_.c_str());
@@ -66,8 +66,8 @@ Rn::TerrainMap LoadMapOrDie(const Rn::TerrainAtlas& atlas)
 {
     Rn::TerrainMap map_;
     std::string error_;
-    const bool ok_ = Rn::LoadTerrainMap(TerrainDir() / "burial_grounds_art_test.tmj", atlas,
-                                        RN_ROOT_DIR, map_, error_);
+    const bool ok_ = Rn::LoadTerrainMap(TerrainDir() / "burial_grounds_art_test.tmj", atlas, map_,
+                                        error_);
     CHECK(ok_);
     if (!ok_)
         std::printf("    map load error: %s\n", error_.c_str());
@@ -113,7 +113,6 @@ TEST(TerrainMapLoads)
     CHECK_EQ(map_.m_Overlays.size(), static_cast<Rn::usize>(80 * 45));
     CHECK_EQ(map_.m_Props.size(), static_cast<Rn::usize>(79));
     CHECK_EQ(map_.m_CollisionCandidates.size(), static_cast<Rn::usize>(79));
-    CHECK(!map_.CollisionAffectsSim());
     CHECK_EQ(map_.PixelWidth(), 1280.0f);
     CHECK_EQ(map_.PixelHeight(), 720.0f);
 }
@@ -155,8 +154,8 @@ TEST(TerrainBadTileIdFails)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(!ok_);
     CHECK(error_.find("unresolved tile reference") != std::string::npos);
 }
@@ -173,8 +172,8 @@ TEST(TerrainUnknownPropFails)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(!ok_);
     CHECK(error_.find("unresolved prop reference") != std::string::npos);
 }
@@ -191,8 +190,8 @@ TEST(TerrainRotationFlagFails)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(!ok_);
     CHECK(error_.find("rotation") != std::string::npos);
 }
@@ -209,8 +208,8 @@ TEST(TerrainUnknownFieldFails)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(!ok_);
     CHECK(error_.find("unknown field") != std::string::npos);
 }
@@ -227,8 +226,8 @@ TEST(TerrainUnknownLayerFails)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(!ok_);
     CHECK(error_.find("unknown layer") != std::string::npos);
 }
@@ -259,7 +258,6 @@ TEST(TerrainCollisionExcludedFromRuntime)
     const Rn::TerrainAtlas atlas_ = LoadAtlasOrDie();
     const Rn::TerrainMap map_ = LoadMapOrDie(atlas_);
     CHECK(!map_.m_CollisionCandidates.empty());
-    CHECK(!map_.CollisionAffectsSim());
     bool foundMausoleum_ = false;
     for (const Rn::TerrainCollision& collision_ : map_.m_CollisionCandidates) {
         if (collision_.m_Name == "mausoleum_footprint") {
@@ -276,7 +274,6 @@ TEST(TerrainPropsDoNotAffectSim)
     const Rn::Catalog catalog_ = LoadCatalogOrDie();
     const Rn::TerrainAtlas atlas_ = LoadAtlasOrDie();
     const Rn::TerrainMap map_ = LoadMapOrDie(atlas_);
-    CHECK(!map_.CollisionAffectsSim());
 
     Rn::Sim withMap_;
     Rn::Sim withoutMap_;
@@ -334,8 +331,8 @@ TEST(TerrainFlipFlagsSupported)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(ok_);
     if (!ok_)
         std::printf("    flip load error: %s\n", error_.c_str());
@@ -362,8 +359,239 @@ TEST(TerrainDiagonalFlipRejected)
     Rn::TerrainAtlas atlas_;
     Rn::TerrainMap map_;
     std::string error_;
-    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", dir_, atlas_, error_));
-    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, dir_, map_, error_);
+    CHECK(Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    const bool ok_ = Rn::LoadTerrainMap(dir_ / "burial_grounds_art_test.tmj", atlas_, map_, error_);
     CHECK(!ok_);
     CHECK(error_.find("rotation") != std::string::npos);
+}
+
+bool LoadMutatedMap(const std::filesystem::path& dir, const std::string& text, std::string& error)
+{
+    WriteFile(dir / "burial_grounds_art_test.tmj", text);
+    Rn::TerrainAtlas atlas_;
+    Rn::TerrainMap map_;
+    if (!Rn::LoadTerrainAtlas(dir / "burial_grounds_prop_regions.json", atlas_, error))
+        return false;
+    return Rn::LoadTerrainMap(dir / "burial_grounds_art_test.tmj", atlas_, map_, error);
+}
+
+TEST(TerrainUnknownMapPropertyFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-map-prop";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"purpose\"");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"name\": \"purpose\"").size(), "\"name\": \"extra\"");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("unknown field") != std::string::npos);
+}
+
+TEST(TerrainHiddenFloorFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-hidden-floor";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"Floor\"");
+    CHECK(pos_ != std::string::npos);
+    const auto vis_ = text_.find("\"visible\": true", pos_);
+    CHECK(vis_ != std::string::npos);
+    text_.replace(vis_, std::string("\"visible\": true").size(), "\"visible\": false");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("visible") != std::string::npos);
+}
+
+TEST(TerrainHiddenCollisionLayerAllowed)
+{
+    const Rn::TerrainAtlas atlas_ = LoadAtlasOrDie();
+    const Rn::TerrainMap map_ = LoadMapOrDie(atlas_);
+    CHECK_EQ(map_.m_CollisionCandidates.size(), static_cast<Rn::usize>(79));
+}
+
+TEST(TerrainOpacityNotOneFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-opacity";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"Floor\"");
+    CHECK(pos_ != std::string::npos);
+    const auto op_ = text_.find("\"opacity\": 1", pos_);
+    CHECK(op_ != std::string::npos);
+    text_.replace(op_, std::string("\"opacity\": 1").size(), "\"opacity\": 0.5");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("opacity") != std::string::npos);
+}
+
+TEST(TerrainNonzeroOffsetFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-offset";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"Floor\"");
+    CHECK(pos_ != std::string::npos);
+    text_.insert(pos_, "\"offsetx\": 4,\n      ");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("offset") != std::string::npos);
+}
+
+TEST(TerrainDuplicatePropTileIdFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-dup-tile";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"id\": 1,");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"id\": 1,").size(), "\"id\": 0,");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("duplicate prop tile id") != std::string::npos);
+}
+
+TEST(TerrainDuplicateTilesetPropertyFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-dup-prop";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"anchorX\"");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"name\": \"anchorX\"").size(), "\"name\": \"asset\"");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("duplicate tileset property") != std::string::npos);
+}
+
+TEST(TerrainCollisionMissingValueFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-missing-value";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"propObjectId\"");
+    CHECK(pos_ != std::string::npos);
+    const auto type_ = text_.find("\"type\": \"object\",", pos_);
+    CHECK(type_ != std::string::npos);
+    const auto value_ = text_.find("\"value\": 1", type_);
+    CHECK(value_ != std::string::npos);
+    text_.replace(type_, value_ + std::string("\"value\": 1").size() - type_, "\"type\": \"object\"");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("missing 'value'") != std::string::npos);
+}
+
+TEST(TerrainUnsignedAboveIntMaxFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-uint";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_prop_regions.json");
+    const auto pos_ = text_.find("\"grid\": 16");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"grid\": 16").size(), "\"grid\": 3000000000");
+    WriteFile(dir_ / "burial_grounds_prop_regions.json", text_);
+    Rn::TerrainAtlas atlas_;
+    std::string error_;
+    CHECK(!Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    CHECK(error_.find("32-bit") != std::string::npos);
+}
+
+TEST(TerrainVerticalPropFlipFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-vflip";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"gid\": 72");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"gid\": 72").size(), "\"gid\": 1073741896");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("vertical flip") != std::string::npos);
+}
+
+TEST(TerrainCollisionFootprintMismatchFails)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-footprint";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"name\": \"mausoleum_footprint\"");
+    CHECK(pos_ != std::string::npos);
+    const auto width_ = text_.find("\"width\": 40", pos_);
+    CHECK(width_ != std::string::npos);
+    text_.replace(width_, std::string("\"width\": 40").size(), "\"width\": 39");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("footprint") != std::string::npos);
+}
+
+TEST(TerrainAtlasPathMustMatchResolvedFile)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-atlas-path";
+    CopyTerrainPack(dir_);
+    std::filesystem::create_directories(dir_ / "other");
+    std::filesystem::copy_file(dir_ / "burial_grounds_atlas.png",
+                               dir_ / "other" / "burial_grounds_atlas.png",
+                               std::filesystem::copy_options::overwrite_existing);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_art_test.tmj");
+    const auto pos_ = text_.find("\"image\": \"burial_grounds_atlas.png\"");
+    CHECK(pos_ != std::string::npos);
+    text_.replace(pos_, std::string("\"image\": \"burial_grounds_atlas.png\"").size(),
+                  "\"image\": \"other/burial_grounds_atlas.png\"");
+    std::string error_;
+    CHECK(!LoadMutatedMap(dir_, text_, error_));
+    CHECK(error_.find("atlas image must match") != std::string::npos);
+}
+
+TEST(EncounterTerrainRequiredAndSized)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    CHECK_EQ(catalog_.m_Encounter.m_Terrain, std::string("assets/terrain/burial_grounds_art_test.tmj"));
+    CHECK_EQ(catalog_.m_Encounter.m_ArenaWidth, 1280.0f);
+    CHECK_EQ(catalog_.m_Encounter.m_ArenaHeight, 720.0f);
+
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-encounter-terrain";
+    std::filesystem::create_directories(dir_);
+    WriteFile(dir_ / "units.json", ReadAll(std::filesystem::path(RN_DATA_DIR) / "units.json"));
+    WriteFile(dir_ / "combat.json", ReadAll(std::filesystem::path(RN_DATA_DIR) / "combat.json"));
+    std::string encounter_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "encounters" /
+                                     "m1_first_playable.json");
+    const auto terrainPos_ =
+        encounter_.find("\"terrain\": \"assets/terrain/burial_grounds_art_test.tmj\",");
+    CHECK(terrainPos_ != std::string::npos);
+    std::string missing_ = encounter_;
+    missing_.replace(terrainPos_,
+                     std::string("\"terrain\": \"assets/terrain/burial_grounds_art_test.tmj\",").size(),
+                     "");
+    WriteFile(dir_ / "encounter.json", missing_);
+    Rn::Catalog bad_;
+    std::string error_;
+    CHECK(!Rn::LoadCatalogFromFiles(dir_ / "units.json", dir_ / "combat.json", dir_ / "encounter.json",
+                                    bad_, error_));
+    CHECK(error_.find("terrain") != std::string::npos);
+
+    WriteFile(dir_ / "stub.tmj",
+              "{\n  \"width\": 10,\n  \"height\": 10,\n  \"tilewidth\": 16,\n  \"tileheight\": 16\n}\n");
+    std::string mismatch_ = encounter_;
+    mismatch_.replace(terrainPos_,
+                      std::string("\"terrain\": \"assets/terrain/burial_grounds_art_test.tmj\",").size(),
+                      "\"terrain\": \"stub.tmj\",");
+    WriteFile(dir_ / "encounter.json", mismatch_);
+    error_.clear();
+    CHECK(!Rn::LoadCatalogFromFiles(dir_ / "units.json", dir_ / "combat.json", dir_ / "encounter.json",
+                                    bad_, error_));
+    CHECK(error_.find("terrain pixel size must match the arena") != std::string::npos);
+}
+
+TEST(SimSourcesDoNotIncludeTerrain)
+{
+    const auto simDir_ = std::filesystem::path(RN_ROOT_DIR) / "src" / "Sim";
+    CHECK(std::filesystem::exists(simDir_));
+    for (const auto& entry_ : std::filesystem::directory_iterator(simDir_)) {
+        if (!entry_.is_regular_file())
+            continue;
+        const std::string text_ = ReadAll(entry_.path());
+        CHECK(text_.find("Terrain.h") == std::string::npos);
+        CHECK(text_.find("TerrainData.h") == std::string::npos);
+        CHECK(text_.find("Fx/Terrain") == std::string::npos);
+    }
 }

@@ -6,6 +6,7 @@
 #include <limits>
 #include <sstream>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -177,6 +178,13 @@ bool ReadInt(const Json& object, const char* key, const std::string& path, i32& 
             return Fail(error, path + "." + key, std::string("missing '") + key + "'");
         return true;
     }
+    if (object.at(key).is_number_unsigned()) {
+        const u64 value_ = object.at(key).get<u64>();
+        if (value_ > static_cast<u64>(std::numeric_limits<i32>::max()))
+            return Fail(error, path + "." + key, std::string("'") + key + "' is out of 32-bit range");
+        out = static_cast<i32>(value_);
+        return true;
+    }
     if (!object.at(key).is_number_integer())
         return Fail(error, path + "." + key, std::string("'") + key + "' must be an integer");
     const i64 value_ = object.at(key).get<i64>();
@@ -212,6 +220,13 @@ bool ReadIntArray4(const Json& object, const char* key, const std::string& path,
         return Fail(error, arrayPath_, "expected [x, y, w, h]");
     i32 values_[4]{};
     for (usize i_ = 0; i_ < 4; ++i_) {
+        if (array_.at(i_).is_number_unsigned()) {
+            const u64 value_ = array_.at(i_).get<u64>();
+            if (value_ > static_cast<u64>(std::numeric_limits<i32>::max()))
+                return Fail(error, arrayPath_ + "[" + std::to_string(i_) + "]", "out of 32-bit range");
+            values_[i_] = static_cast<i32>(value_);
+            continue;
+        }
         if (!array_.at(i_).is_number_integer())
             return Fail(error, arrayPath_ + "[" + std::to_string(i_) + "]", "must be an integer");
         const i64 value_ = array_.at(i_).get<i64>();
@@ -288,8 +303,92 @@ bool SafeAssetPath(const std::string& relative, const std::string& path, std::st
 
 bool RectInside(const TerrainRect& inner, i32 width, i32 height)
 {
+    const i64 right_ = static_cast<i64>(inner.m_X) + static_cast<i64>(inner.m_W);
+    const i64 bottom_ = static_cast<i64>(inner.m_Y) + static_cast<i64>(inner.m_H);
     return inner.m_W > 0 && inner.m_H > 0 && inner.m_X >= 0 && inner.m_Y >= 0 &&
-           inner.m_X + inner.m_W <= width && inner.m_Y + inner.m_H <= height;
+           right_ <= static_cast<i64>(width) && bottom_ <= static_cast<i64>(height);
+}
+
+bool FootprintInsideCell(const TerrainRect& footprint, i32 width, i32 height)
+{
+    const i64 right_ = static_cast<i64>(footprint.m_X) + static_cast<i64>(footprint.m_W);
+    const i64 bottom_ = static_cast<i64>(footprint.m_Y) + static_cast<i64>(footprint.m_H);
+    return footprint.m_W > 0 && footprint.m_H > 0 && footprint.m_X >= 0 && footprint.m_Y >= 0 &&
+           right_ <= static_cast<i64>(width) && bottom_ <= static_cast<i64>(height);
+}
+
+std::filesystem::path ResolvePath(const std::filesystem::path& path)
+{
+    std::error_code ec_;
+    const std::filesystem::path resolved_ = std::filesystem::weakly_canonical(path, ec_);
+    if (ec_)
+        return path.lexically_normal();
+    return resolved_;
+}
+
+bool ReadNumberField(const Json& object, const char* key, const std::string& path, f32& out,
+                     std::string& error, bool required, f32 fallback)
+{
+    if (!object.contains(key)) {
+        if (required)
+            return Fail(error, path + "." + key, std::string("missing '") + key + "'");
+        out = fallback;
+        return true;
+    }
+    return ReadNumber(object, key, path, out, error, true);
+}
+
+bool ValidateLayerChrome(const Json& layer, const std::string& path, bool allowHidden,
+                         std::string& error)
+{
+    bool visible_ = true;
+    if (!ReadBool(layer, "visible", path, visible_, error, false))
+        return false;
+    if (!visible_ && !allowHidden)
+        return Fail(error, path + ".visible", "layer must be visible");
+    f32 opacity_ = 1.0f;
+    if (!ReadNumberField(layer, "opacity", path, opacity_, error, false, 1.0f))
+        return false;
+    if (opacity_ != 1.0f)
+        return Fail(error, path + ".opacity", "opacity must be 1");
+    f32 offsetX_ = 0.0f;
+    f32 offsetY_ = 0.0f;
+    if (!ReadNumberField(layer, "offsetx", path, offsetX_, error, false, 0.0f))
+        return false;
+    if (!ReadNumberField(layer, "offsety", path, offsetY_, error, false, 0.0f))
+        return false;
+    if (offsetX_ != 0.0f || offsetY_ != 0.0f)
+        return Fail(error, path, "offsetx and offsety must be 0");
+    if (layer.contains("properties")) {
+        if (!layer.at("properties").is_array())
+            return Fail(error, path + ".properties", "expected array");
+        if (!layer.at("properties").empty())
+            return Fail(error, path + ".properties", "unknown custom properties are not allowed");
+    }
+    return true;
+}
+
+bool ValidateMapProperties(const Json& root, std::string& error)
+{
+    if (!root.contains("properties"))
+        return true;
+    if (!root.at("properties").is_array())
+        return Fail(error, "map.properties", "expected array");
+    i32 index_ = 0;
+    for (const Json& prop_ : root.at("properties")) {
+        const std::string propPath_ = "map.properties[" + std::to_string(index_) + "]";
+        if (!RequireObject(prop_, propPath_, error))
+            return false;
+        if (!RejectUnknown(prop_, {"name", "type", "value", "propertytype"}, propPath_, error))
+            return false;
+        std::string name_;
+        if (!ReadString(prop_, "name", propPath_, name_, error))
+            return false;
+        if (name_ != "purpose")
+            return Fail(error, propPath_ + ".name", "unknown field '" + name_ + "'");
+        ++index_;
+    }
+    return true;
 }
 
 bool DecodeGid(u32 raw, u32& gid, bool& flipX, bool& flipY, const std::string& path,
@@ -463,11 +562,7 @@ bool LoadAtlasRegions(const Json& root, TerrainAtlas& atlas, std::string& error)
             return Fail(error, itemPath_ + ".baseLine", "baseLine must lie inside the cell");
         if (anchorX_ < 0 || anchorX_ >= w_ || anchorY_ != prop_.m_BaseLine)
             return Fail(error, itemPath_ + ".anchor", "anchor must sit on the base line");
-        if (prop_.m_Footprint.m_W <= 0 || prop_.m_Footprint.m_H <= 0)
-            return Fail(error, itemPath_ + ".footprintRect", "footprint size must be positive");
-        if (prop_.m_Footprint.m_X < 0 || prop_.m_Footprint.m_Y < 0 ||
-            prop_.m_Footprint.m_X + prop_.m_Footprint.m_W > w_ ||
-            prop_.m_Footprint.m_Y + prop_.m_Footprint.m_H > h_)
+        if (!FootprintInsideCell(prop_.m_Footprint, w_, h_))
             return Fail(error, itemPath_ + ".footprintRect", "footprint must lie inside the cell");
         prop_.m_AnchorX = anchorX_;
         atlas.m_Props.push_back(prop_);
@@ -579,6 +674,7 @@ bool LoadPropTileset(const Json& json, PropTileset& tileset, const std::string& 
     if (!RequireField(json, "tiles", path, error) || !json.at("tiles").is_array())
         return Fail(error, path + ".tiles", "expected array");
     tileset.m_Tiles.clear();
+    std::unordered_set<i32> tileIds_;
     i32 index_ = 0;
     for (const Json& tileJson_ : json.at("tiles")) {
         const std::string tilePath_ = path + ".tiles[" + std::to_string(index_) + "]";
@@ -592,6 +688,8 @@ bool LoadPropTileset(const Json& json, PropTileset& tileset, const std::string& 
         TilesetTile tile_;
         if (!ReadInt(tileJson_, "id", tilePath_, tile_.m_Id, error))
             return false;
+        if (!tileIds_.insert(tile_.m_Id).second)
+            return Fail(error, tilePath_ + ".id", "duplicate prop tile id");
         std::string image_;
         if (!ReadString(tileJson_, "image", tilePath_, image_, error))
             return false;
@@ -605,6 +703,7 @@ bool LoadPropTileset(const Json& json, PropTileset& tileset, const std::string& 
         bool sawAsset_ = false;
         bool sawAnchor_ = false;
         bool sawBase_ = false;
+        std::unordered_set<std::string> propNames_;
         i32 propIndex_ = 0;
         for (const Json& propJson_ : tileJson_.at("properties")) {
             const std::string propPath_ =
@@ -618,6 +717,8 @@ bool LoadPropTileset(const Json& json, PropTileset& tileset, const std::string& 
             std::string propType_;
             if (!ReadString(propJson_, "name", propPath_, propName_, error))
                 return false;
+            if (!propNames_.insert(propName_).second)
+                return Fail(error, propPath_ + ".name", "duplicate tileset property '" + propName_ + "'");
             if (!ReadString(propJson_, "type", propPath_, propType_, error))
                 return false;
             if (!RequireField(propJson_, "value", propPath_, error))
@@ -691,6 +792,8 @@ bool LoadTileLayer(const Json& layer, const AtlasTileset& tileset, const Terrain
     if (type_ != "tilelayer")
         return Fail(error, path + ".type", "expected tilelayer");
     if (!ReadString(layer, "name", path, name_, error))
+        return false;
+    if (!ValidateLayerChrome(layer, path, false, error))
         return false;
     i32 width_ = 0;
     i32 height_ = 0;
@@ -767,6 +870,8 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
         return false;
     if (type_ != "objectgroup")
         return Fail(error, path + ".type", "expected objectgroup");
+    if (!ValidateLayerChrome(layer, path, false, error))
+        return false;
     if (!RequireField(layer, "objects", path, error) || !layer.at("objects").is_array())
         return Fail(error, path + ".objects", "expected array");
     map.m_Props.clear();
@@ -791,6 +896,11 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
             return false;
         if (rotation_ != 0.0f)
             return Fail(error, objectPath_ + ".rotation", "rotation is not allowed");
+        bool visible_ = true;
+        if (!ReadBool(object_, "visible", objectPath_, visible_, error, false))
+            return false;
+        if (!visible_)
+            return Fail(error, objectPath_ + ".visible", "prop must be visible");
         if (!RequireField(object_, "gid", objectPath_, error))
             return Fail(error, objectPath_ + ".gid", "missing 'gid'");
         u32 raw_ = 0;
@@ -799,6 +909,8 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
         u32 gid_ = 0;
         if (!DecodeGid(raw_, gid_, prop_.m_FlipX, prop_.m_FlipY, objectPath_ + ".gid", error))
             return false;
+        if (prop_.m_FlipY)
+            return Fail(error, objectPath_ + ".gid", "vertical flip is not allowed on props");
         const TilesetTile* tile_ = FindPropTile(tileset, gid_);
         if (tile_ == nullptr)
             return Fail(error, objectPath_ + ".gid",
@@ -858,10 +970,11 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
                 if (customName_ != "sortY")
                     return Fail(error, customPath_ + ".name",
                                 "unknown field '" + customName_ + "'");
-                if (!RequireField(custom_, "value", customPath_, error) ||
-                    !custom_.at("value").is_number_integer())
-                    return Fail(error, customPath_ + ".value", "sortY must be an integer");
-                const i32 sortY_ = custom_.at("value").get<i32>();
+                if (!RequireField(custom_, "value", customPath_, error))
+                    return false;
+                i32 sortY_ = 0;
+                if (!ReadInt(custom_, "value", customPath_, sortY_, error))
+                    return false;
                 if (static_cast<f32>(sortY_) != prop_.m_BaseLine)
                     return Fail(error, customPath_ + ".value",
                                 "sortY must equal the prop base line");
@@ -889,15 +1002,14 @@ bool LoadCollisionLayer(const Json& layer, const TerrainMap& map, TerrainMap& ou
         return false;
     if (type_ != "objectgroup")
         return Fail(error, path + ".type", "expected objectgroup");
-    bool visible_ = true;
-    if (!ReadBool(layer, "visible", path, visible_, error, false))
+    if (!ValidateLayerChrome(layer, path, true, error))
         return false;
     if (!RequireField(layer, "objects", path, error) || !layer.at("objects").is_array())
         return Fail(error, path + ".objects", "expected array");
     out.m_CollisionCandidates.clear();
-    std::unordered_set<i32> propIds_;
+    std::unordered_map<i32, const TerrainProp*> propsById_;
     for (const TerrainProp& prop_ : map.m_Props)
-        propIds_.insert(prop_.m_ObjectId);
+        propsById_.emplace(prop_.m_ObjectId, &prop_);
     i32 index_ = 0;
     for (const Json& object_ : layer.at("objects")) {
         const std::string objectPath_ = path + ".objects[" + std::to_string(index_) + "]";
@@ -949,17 +1061,34 @@ bool LoadCollisionLayer(const Json& layer, const TerrainMap& map, TerrainMap& ou
                 return false;
             if (customName_ != "propObjectId")
                 return Fail(error, customPath_ + ".name", "unknown field '" + customName_ + "'");
+            if (!RequireField(custom_, "value", customPath_, error))
+                return false;
             if (customType_ != "object" || !custom_.at("value").is_number_integer())
                 return Fail(error, customPath_ + ".value", "propObjectId must be an object id");
-            collision_.m_PropObjectId = custom_.at("value").get<i32>();
+            if (!ReadInt(custom_, "value", customPath_, collision_.m_PropObjectId, error))
+                return false;
             sawProp_ = true;
             ++propIndex_;
         }
         if (!sawProp_)
             return Fail(error, objectPath_ + ".properties", "missing propObjectId");
-        if (!propIds_.contains(collision_.m_PropObjectId))
+        const auto propIt_ = propsById_.find(collision_.m_PropObjectId);
+        if (propIt_ == propsById_.end())
             return Fail(error, objectPath_,
                         "unresolved prop reference " + std::to_string(collision_.m_PropObjectId));
+        const TerrainProp& prop_ = *propIt_->second;
+        const i32 footX_ = prop_.m_FlipX ? (prop_.m_Footprint.m_W > 0
+                                                ? static_cast<i32>(prop_.m_Width) -
+                                                      prop_.m_Footprint.m_X - prop_.m_Footprint.m_W
+                                                : 0)
+                                         : prop_.m_Footprint.m_X;
+        const f32 expectX_ = prop_.m_Left + static_cast<f32>(footX_);
+        const f32 expectY_ = prop_.m_Top + static_cast<f32>(prop_.m_Footprint.m_Y);
+        const f32 expectW_ = static_cast<f32>(prop_.m_Footprint.m_W);
+        const f32 expectH_ = static_cast<f32>(prop_.m_Footprint.m_H);
+        if (collision_.m_X != expectX_ || collision_.m_Y != expectY_ || collision_.m_W != expectW_ ||
+            collision_.m_H != expectH_)
+            return Fail(error, objectPath_, "collision rectangle must match the prop footprint");
         out.m_CollisionCandidates.push_back(collision_);
         ++index_;
     }
@@ -967,7 +1096,7 @@ bool LoadCollisionLayer(const Json& layer, const TerrainMap& map, TerrainMap& ou
 }
 
 bool LoadMapJson(const Json& root, const TerrainAtlas& atlas, const std::filesystem::path& mapDir,
-                 const std::filesystem::path& assetRoot, TerrainMap& map, std::string& error)
+                 TerrainMap& map, std::string& error)
 {
     const std::string path_ = "map";
     if (!RequireObject(root, path_, error))
@@ -977,6 +1106,8 @@ bool LoadMapJson(const Json& root, const TerrainAtlas& atlas, const std::filesys
                         "properties", "renderorder", "tiledversion", "tileheight", "tilesets",
                         "tilewidth", "type", "version", "width", "class", "backgroundcolor"},
                        path_, error))
+        return false;
+    if (!ValidateMapProperties(root, error))
         return false;
     std::string orientation_;
     if (!ReadString(root, "orientation", path_, orientation_, error))
@@ -1016,20 +1147,18 @@ bool LoadMapJson(const Json& root, const TerrainAtlas& atlas, const std::filesys
         return Fail(error, path_ + ".tilesets[0]", "atlas tileset tile size must match the grid");
     if (atlasSet_.m_ImageWidth != atlas.m_Width || atlasSet_.m_ImageHeight != atlas.m_Height)
         return Fail(error, path_ + ".tilesets[0]", "atlas tileset image size must match regions");
-    const std::filesystem::path imageName_ = std::filesystem::path(atlasSet_.m_Image).filename();
-    if (imageName_ != std::filesystem::path(atlas.m_Image).filename())
+    const std::filesystem::path atlasPath_ = ResolvePath(mapDir / atlasSet_.m_Image);
+    if (atlas.m_ResolvedImage.empty() || atlasPath_ != std::filesystem::path(atlas.m_ResolvedImage))
         return Fail(error, path_ + ".tilesets[0].image",
                     "atlas image must match prop regions atlas");
     map.m_AtlasImage = atlas.m_Image;
 
-    const std::filesystem::path atlasPath_ = mapDir / atlasSet_.m_Image;
     i32 pngW_ = 0;
     i32 pngH_ = 0;
     if (!ReadPngSize(atlasPath_, pngW_, pngH_, error))
         return false;
     if (pngW_ != atlas.m_Width || pngH_ != atlas.m_Height)
         return Fail(error, atlasPath_.string(), "atlas PNG size must match prop regions");
-    (void)assetRoot;
 
     for (const TilesetTile& tile_ : propSet_.m_Tiles) {
         if (atlas.FindProp(tile_.m_Asset) == nullptr)
@@ -1106,36 +1235,43 @@ bool LoadMapJson(const Json& root, const TerrainAtlas& atlas, const std::filesys
 
 } // namespace
 
-bool LoadTerrainAtlas(const std::filesystem::path& path, const std::filesystem::path& assetRoot,
-                      TerrainAtlas& atlas, std::string& error)
+bool LoadTerrainAtlas(const std::filesystem::path& path, TerrainAtlas& atlas, std::string& error)
 {
     atlas = {};
-    Json root_;
-    if (!ParseFile(path, root_, error))
-        return false;
-    if (!LoadAtlasRegions(root_, atlas, error))
-        return false;
-    if (!SafeAssetPath(atlas.m_Image, path.string() + ".atlas", error))
-        return false;
-    const std::filesystem::path imagePath_ = path.parent_path() / atlas.m_Image;
-    i32 width_ = 0;
-    i32 height_ = 0;
-    if (!ReadPngSize(imagePath_, width_, height_, error))
-        return false;
-    if (width_ != atlas.m_Width || height_ != atlas.m_Height)
-        return Fail(error, imagePath_.string(), "atlas PNG size must match size");
-    (void)assetRoot;
-    return true;
+    try {
+        Json root_;
+        if (!ParseFile(path, root_, error))
+            return false;
+        if (!LoadAtlasRegions(root_, atlas, error))
+            return false;
+        if (!SafeAssetPath(atlas.m_Image, path.string() + ".atlas", error))
+            return false;
+        const std::filesystem::path imagePath_ = ResolvePath(path.parent_path() / atlas.m_Image);
+        i32 width_ = 0;
+        i32 height_ = 0;
+        if (!ReadPngSize(imagePath_, width_, height_, error))
+            return false;
+        if (width_ != atlas.m_Width || height_ != atlas.m_Height)
+            return Fail(error, imagePath_.string(), "atlas PNG size must match size");
+        atlas.m_ResolvedImage = imagePath_.generic_string();
+        return true;
+    } catch (const Json::exception& ex_) {
+        return Fail(error, path.string(), std::string("JSON error: ") + ex_.what());
+    }
 }
 
-bool LoadTerrainMap(const std::filesystem::path& path, const TerrainAtlas& atlas,
-                    const std::filesystem::path& assetRoot, TerrainMap& map, std::string& error)
+bool LoadTerrainMap(const std::filesystem::path& path, const TerrainAtlas& atlas, TerrainMap& map,
+                    std::string& error)
 {
     map = {};
-    Json root_;
-    if (!ParseFile(path, root_, error))
-        return false;
-    return LoadMapJson(root_, atlas, path.parent_path(), assetRoot, map, error);
+    try {
+        Json root_;
+        if (!ParseFile(path, root_, error))
+            return false;
+        return LoadMapJson(root_, atlas, path.parent_path(), map, error);
+    } catch (const Json::exception& ex_) {
+        return Fail(error, path.string(), std::string("JSON error: ") + ex_.what());
+    }
 }
 
 } // namespace Rn

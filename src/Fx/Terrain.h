@@ -76,6 +76,7 @@ struct DrawItem {
 
 struct TerrainAtlas {
     std::string m_Image;
+    std::string m_ResolvedImage;
     i32 m_Grid = 16;
     i32 m_Width = 0;
     i32 m_Height = 0;
@@ -101,8 +102,6 @@ struct TerrainMap {
     std::vector<TerrainProp> m_Props;
     std::vector<TerrainCollision> m_CollisionCandidates;
 
-    // Candidate collision is stored for debug drawing only. Runtime movement never reads it.
-    [[nodiscard]] bool CollisionAffectsSim() const { return false; }
     [[nodiscard]] f32 PixelWidth() const
     {
         return static_cast<f32>(m_Width) * static_cast<f32>(m_TileWidth);

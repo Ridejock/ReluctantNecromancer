@@ -15,7 +15,9 @@ JSON parsing stays in `TerrainData.cpp`. Public headers expose no third-party ty
 
 ## Load rules
 
-Unknown fields, unknown layers, unresolved tile or prop references, missing files and rotation all fail with a path in the error string. There is no silent fallback.
+Unknown fields, unknown layers, unknown custom properties, unresolved tile or prop references, missing files and rotation all fail with a path in the error string. There is no silent fallback. The map may keep its existing `purpose` property. Layers and props must be visible, opacity 1, and offset 0. The hidden `Collision_CANDIDATE_NOT_APPROVED` layer is the one allowed exception for visibility. Duplicate prop tile ids and duplicate tileset properties fail. Vertical flips on props fail; horizontal flips stay allowed. Each collision candidate rectangle must match its prop footprint. Atlas paths are compared as resolved full paths.
+
+Each encounter names a `terrain` map. The field must exist, and the map pixel size must match the arena.
 
 The map must contain exactly these layers:
 
@@ -24,23 +26,25 @@ The map must contain exactly these layers:
 3. `Props_Y_Sort` — tile objects with bottom-center alignment. Tiled `y` is the bottom edge, so the base line is `y - 1` when the authored base line is the last cell row.
 4. `Collision_CANDIDATE_NOT_APPROVED` — hidden candidate rectangles. The loader parses and validates them, then keeps them in data only.
 
-Flip flags on tiles and props are kept. The diagonal / rotate bit is rejected. Object `rotation` must be 0.
+Tile flip flags are kept. Horizontal prop flips are kept. Vertical prop flips, the diagonal / rotate bit, and object `rotation` are rejected.
 
 Props resolve by the Tiled tileset `asset` property into `burial_grounds_prop_regions.json`. The atlas cell, base line and footprint come from that JSON, not from opaque bounds and not from the editor PNGs.
 
 ## Draw order
 
-1. Floor
-2. Overlays
-3. Ground marks (raise ring, assault mark, runes)
-4. Y-sorted props, corpses, units, the player and particles, keyed by base line
-5. Trails, projectiles and air effects
-6. HUD
+1. Floor and Overlays, pre-baked into one texture at load
+2. Ground marks (raise ring, assault mark, runes)
+3. Y-sorted props, corpses, units, the player and particles, keyed by base line
+4. Air FX, projectiles and trails, drawn above props
+5. HUD
+
+Ground-level trails may stay in the trail pass for now.
 
 Sort rules:
 
 - Smaller base line draws first (farther up the screen).
 - On a tie, the prop draws first.
+- The player is y-sorted with the other units.
 - Player base line is the foot (`position.y`).
 - Other units use `position.y + radius`.
 - Corpses use `position.y + 8`.
@@ -53,7 +57,7 @@ The camera keeps the existing letterbox and uses integer nearest sampling at 1×
 
 ## Collision
 
-`Collision_CANDIDATE_NOT_APPROVED` never feeds movement, pathing or combat. `TerrainMap::CollisionAffectsSim()` is always false. F2 draws the candidate rectangles and prop base lines for inspection.
+`Collision_CANDIDATE_NOT_APPROVED` never feeds movement, pathing or combat. Nothing under `src/Sim` includes terrain headers. F2 draws the candidate rectangles and prop base lines for inspection.
 
 ## Capture
 
@@ -65,4 +69,4 @@ ReluctantNecromancer --stage battle --reduce-fx --shot battle-reduce.png
 ReluctantNecromancer --stage markers --shot markers.png
 ```
 
-`--reduce-fx` starts with F7 reduce-effects on. Grayscale captures are the same frames converted to luma so ally rings, corpse marks and prop outlines can be checked without hue.
+`--reduce-fx` starts with F7 reduce-effects on. `--grayscale` is a runtime presentation mode: colours and sprite textures are converted to luma while the frame is drawn.
