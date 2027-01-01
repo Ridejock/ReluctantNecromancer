@@ -109,6 +109,23 @@ bool LoadTemp(const std::string& units, const std::string& combat, const std::st
 
 } // namespace
 
+TEST(RaisedUndeadStatsAreFodder)
+{
+    const Rn::Catalog catalog_ = LoadOrDie();
+    const Rn::UnitDef* undead_ = catalog_.FindUnit("undead_infantry");
+    const Rn::UnitDef* infantry_ = catalog_.FindUnit("crown_infantry");
+    CHECK(undead_ != nullptr);
+    CHECK(infantry_ != nullptr);
+    CHECK_EQ(undead_->m_Health, 20);
+    CHECK_EQ(undead_->m_AttackDamage, 6);
+    CHECK_EQ(undead_->m_AttackIntervalTicks, Rn::SecondsToTicks(0.95f));
+    CHECK_EQ(undead_->m_Speed, 105.0f);
+    CHECK_EQ(infantry_->m_Health, 36);
+    CHECK_EQ(infantry_->m_AttackDamage, 10);
+    CHECK_EQ(infantry_->m_AttackIntervalTicks, Rn::SecondsToTicks(0.9f));
+    CHECK_EQ(infantry_->m_Speed, 105.0f);
+}
+
 TEST(SoulBoltDamageAndCooldown)
 {
     Rn::Sim sim_ = Started();
@@ -837,7 +854,7 @@ TEST(UnresolvedSpawnReferenceFails)
              "attackRange": 20, "attackInterval": 0.9, "aggroRange": 420,
              "raisesTo": "undead_infantry"},
             {"id": "undead_infantry", "role": "infantry", "faction": "ally",
-             "health": 30, "speed": 105, "radius": 12, "attackDamage": 7,
+             "health": 20, "speed": 105, "radius": 12, "attackDamage": 6,
              "attackRange": 20, "attackInterval": 0.95, "aggroRange": 220}
           ]
         })",
@@ -1213,7 +1230,7 @@ TEST(OutOfArenaSpawnRejected)
              "attackRange": 20, "attackInterval": 0.9, "aggroRange": 420,
              "raisesTo": "undead_infantry"},
             {"id": "undead_infantry", "role": "infantry", "faction": "ally",
-             "health": 30, "speed": 105, "radius": 12, "attackDamage": 7,
+             "health": 20, "speed": 105, "radius": 12, "attackDamage": 6,
              "attackRange": 20, "attackInterval": 0.95, "aggroRange": 220}
           ]
         })",
