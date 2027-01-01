@@ -2324,6 +2324,8 @@ TEST(RealCombatFacingHarness)
     CHECK_EQ(strikeMismatches_, 0);
     CHECK(mismatchRate_ < 0.03f);
     CHECK(longestEpisode_ <= 8);
+}
+
 TEST(ShieldbearerIdleAtlasLoadsAndAnchors)
 {
     const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
