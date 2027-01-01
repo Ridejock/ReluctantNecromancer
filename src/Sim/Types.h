@@ -83,10 +83,11 @@ struct Vec2 {
 }
 
 enum class Faction : u8 { Player, Enemy, Ally };
-enum class UnitRole : u8 { Player, Infantry };
+enum class UnitRole : u8 { Player, Infantry, Archer, Shieldbearer };
 enum class OrderKind : u8 { Recall, Assault };
 enum class BattlePhase : u8 { Playing, Victory, Defeat };
-enum class UnitState : u8 { Idle, Seek, Attack, Regroup, Hold, Rising, Dead };
+enum class UnitState : u8 { Idle, Seek, Attack, Windup, Reposition, Regroup, Hold, Rising, Dead };
+enum class ProjectileKind : u8 { SoulBolt, Arrow };
 
 struct UnitDef {
     std::string m_Id;
@@ -101,6 +102,13 @@ struct UnitDef {
     f32 m_AggroRange = 0.0f;
     std::string m_RaisesTo;
     i32 m_SlotCost = 1;
+    f32 m_ProjectileSpeed = 0.0f;
+    f32 m_ProjectileRadius = 0.0f;
+    i32 m_WindupTicks = 0;
+    f32 m_PreferredRange = 0.0f;
+    f32 m_MinRange = 0.0f;
+    f32 m_RepositionDistance = 0.0f;
+    f32 m_Hysteresis = 0.0f;
 };
 
 struct SoulBoltDef {
@@ -130,11 +138,36 @@ struct OrderDef {
     f32 m_AssaultEngage = 180.0f;
 };
 
+struct CrowdDef {
+    f32 m_PlayerPassPush = 1.35f;
+    f32 m_AllySoftPush = 18.0f;
+};
+
+struct ArrowDef {
+    f32 m_RangePadding = 40.0f;
+};
+
+struct CarryDef {
+    f32 m_OffsetX = 40.0f;
+    f32 m_OffsetY = -48.0f;
+    f32 m_Spacing = 28.0f;
+    i32 m_Columns = 6;
+};
+
 struct CombatDef {
     SoulBoltDef m_SoulBolt;
     RaiseDef m_Raise;
     PlayerCombatDef m_Player;
     OrderDef m_Orders;
+    CrowdDef m_Crowd;
+    ArrowDef m_Arrows;
+    CarryDef m_Carry;
+};
+
+struct RosterMember {
+    u32 m_Identity = 0;
+    std::string m_DefId;
+    UnitRole m_Role = UnitRole::Infantry;
 };
 
 enum class RaiseBlock : u8 {
@@ -172,6 +205,7 @@ struct Catalog {
     std::vector<UnitDef> m_Units;
     CombatDef m_Combat;
     EncounterDef m_Encounter;
+    std::vector<EncounterDef> m_Encounters;
 
     [[nodiscard]] const UnitDef* FindUnit(const std::string& id) const
     {
@@ -193,6 +227,7 @@ struct InputFrame {
     bool m_Recall = false;
     bool m_Release = false;
     bool m_Retry = false;
+    bool m_Continue = false;
 };
 
 } // namespace Rn

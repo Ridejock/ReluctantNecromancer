@@ -1,5 +1,5 @@
 {
   "units": "units.json",
   "combat": "combat.json",
-  "encounter": "encounters/m1_first_playable.json"
+  "campaign": "campaign.json"
 }

@@ -11,9 +11,9 @@ Developer: Ervin Ashley
 ## AI tools
 
 - Grok Bot: prepared the generic build, packaging and continuous integration setup.
-- Code for M0 and M1 was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
+- Code for M0, M1 and M2 was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
 
 ## Assets and other reused material
 
 - Placeholder unit, corpse, projectile and HUD shapes are generated at runtime. No paid or commercial art is included.
-- No CC0 asset packs are used in M1.
+- No CC0 asset packs are used in M1 or M2.

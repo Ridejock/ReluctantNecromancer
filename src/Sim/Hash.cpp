@@ -59,8 +59,10 @@ u64 HashState(const SimState& state)
 
     for (const Unit& unit_ : state.m_Units) {
         MixI(hash_, static_cast<i32>(unit_.m_Id));
+        MixI(hash_, static_cast<i32>(unit_.m_Identity));
         MixS(hash_, unit_.m_DefId);
         MixI(hash_, static_cast<i32>(unit_.m_Faction));
+        MixI(hash_, static_cast<i32>(unit_.m_Role));
         MixF(hash_, unit_.m_Position.x);
         MixF(hash_, unit_.m_Position.y);
         MixI(hash_, unit_.m_Health);
@@ -68,6 +70,8 @@ u64 HashState(const SimState& state)
         MixI(hash_, static_cast<i32>(unit_.m_State));
         MixI(hash_, static_cast<i32>(unit_.m_TargetId));
         MixI(hash_, unit_.m_RiseTicks);
+        MixI(hash_, unit_.m_WindupTicks);
+        MixI(hash_, unit_.m_Repositioning ? 1 : 0);
         MixI(hash_, unit_.m_Alive ? 1 : 0);
     }
     for (const Corpse& corpse_ : state.m_Corpses) {
@@ -84,6 +88,8 @@ u64 HashState(const SimState& state)
         MixF(hash_, bolt_.m_Velocity.x);
         MixF(hash_, bolt_.m_Velocity.y);
         MixF(hash_, bolt_.m_RemainingRange);
+        MixI(hash_, static_cast<i32>(bolt_.m_Faction));
+        MixI(hash_, static_cast<i32>(bolt_.m_Kind));
         MixI(hash_, bolt_.m_Alive ? 1 : 0);
     }
     return hash_;

@@ -1,0 +1,7 @@
+{
+  "encounters": [
+    "encounters/m1_first_playable.json",
+    "encounters/m2_archer_test.json",
+    "encounters/m2_shieldbearer_test.json"
+  ]
+}

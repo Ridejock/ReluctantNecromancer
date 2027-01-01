@@ -47,6 +47,7 @@ The Windows executable uses the static C/C++ runtime.
 | Q | Assault at the cursor |
 | E | Recall allies |
 | F | Release the ally nearest the cursor (after victory only) |
+| Enter | Continue to the next encounter after victory |
 | Esc | Pause |
 | R | Retry the encounter |
 | F2 | Debug overlay |
