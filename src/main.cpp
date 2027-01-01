@@ -1758,7 +1758,7 @@ private:
                 m_StageShotAt = m_StageTick + 10;
             }
         } else if (m_Stage == CaptureStage::Tutorial) {
-            if (m_StageTick == 2)
+            if (m_StageTick >= 2 && sim_.CountLiving(Rn::Faction::Enemy) > 0)
                 m_StageShotAt = m_StageTick;
         } else if (m_Stage == CaptureStage::Capacity) {
             for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {

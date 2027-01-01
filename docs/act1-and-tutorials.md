@@ -119,7 +119,7 @@ ReluctantNecromancer --stage tutorial --shot tutorial.png
 ReluctantNecromancer --stage capacity --shot capacity.png
 ```
 
-`--stage tutorial` saves a frame with the first contextual prompt. `--stage capacity` clears encounter 1, continues, and saves the capacity-increase feedback.
+`--stage tutorial` waits until the first Crown soldier is on the field, then saves a frame with the first contextual prompt. `--stage capacity` clears encounter 1, continues, and saves the capacity-increase feedback.
 
 ## Tests
 
