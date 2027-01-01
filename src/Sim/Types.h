@@ -238,6 +238,12 @@ struct CarryDef {
     i32 m_Columns = 6;
 };
 
+struct StuckDef {
+    i32 m_Ticks = 36;
+    f32 m_MinProgress = 1.5f;
+    f32 m_Sidestep = 32.0f;
+};
+
 struct CombatDef {
     SoulBoltDef m_SoulBolt;
     RaiseDef m_Raise;
@@ -246,6 +252,7 @@ struct CombatDef {
     CrowdDef m_Crowd;
     ArrowDef m_Arrows;
     CarryDef m_Carry;
+    StuckDef m_Stuck;
 };
 
 struct RosterMember {
@@ -272,11 +279,15 @@ struct WaveDef {
     i32 m_DelayTicks = 0;
     bool m_RequireRaise = false;
     i32 m_RaiseTimeoutTicks = 0;
+    std::string m_Side;
     std::vector<SpawnDef> m_Spawns;
 };
 
 struct EncounterDef {
     std::string m_Id;
+    std::string m_Title;
+    bool m_Placeholder = false;
+    std::string m_Objective = "eliminate";
     f32 m_ArenaWidth = 960.0f;
     f32 m_ArenaHeight = 540.0f;
     std::string m_PlayerUnit;

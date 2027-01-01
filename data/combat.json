@@ -34,5 +34,10 @@
     "offsetY": -48,
     "spacing": 28,
     "columns": 6
+  },
+  "stuck": {
+    "ticks": 36,
+    "minProgress": 1.5,
+    "sidestep": 32
   }
 }

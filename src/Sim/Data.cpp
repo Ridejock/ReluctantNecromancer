@@ -1,6 +1,8 @@
 #include "Data.h"
 
 #include <array>
+#include "Ui/TutorialData.h"
+
 #include <cmath>
 #include <tuple>
 #include <fstream>
@@ -592,7 +594,8 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
     const std::string path_ = "combat";
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"soulBolt", "raise", "player", "orders", "crowd", "arrows", "carry"},
+    if (!RejectUnknown(root,
+                       {"soulBolt", "raise", "player", "orders", "crowd", "arrows", "carry", "stuck"},
                        path_, error))
         return false;
 
@@ -752,6 +755,26 @@ bool LoadCombat(const Json& root, Catalog& catalog, std::string& error)
         return false;
     if (catalog.m_Combat.m_Carry.m_Columns < 1)
         return Fail(error, path_ + ".carry.columns", "columns must be at least 1");
+
+    if (!RequireField(root, "stuck", path_, error) ||
+        !RequireObject(root.at("stuck"), path_ + ".stuck", error))
+        return false;
+    const Json& stuck_ = root.at("stuck");
+    if (!RejectUnknown(stuck_, {"ticks", "minProgress", "sidestep"}, path_ + ".stuck", error))
+        return false;
+    if (!ReadInt(stuck_, "ticks", path_ + ".stuck", catalog.m_Combat.m_Stuck.m_Ticks, error))
+        return false;
+    if (!ReadNumber(stuck_, "minProgress", path_ + ".stuck", catalog.m_Combat.m_Stuck.m_MinProgress,
+                    error))
+        return false;
+    if (!ReadNumber(stuck_, "sidestep", path_ + ".stuck", catalog.m_Combat.m_Stuck.m_Sidestep, error))
+        return false;
+    if (catalog.m_Combat.m_Stuck.m_Ticks < 1)
+        return Fail(error, path_ + ".stuck.ticks", "ticks must be at least 1");
+    if (!RequirePositive(catalog.m_Combat.m_Stuck.m_MinProgress, path_ + ".stuck.minProgress", error))
+        return false;
+    if (!RequirePositive(catalog.m_Combat.m_Stuck.m_Sidestep, path_ + ".stuck.sidestep", error))
+        return false;
     return true;
 }
 
@@ -813,13 +836,26 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error,
     const std::string path_ = path;
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"id", "arena", "player", "bindingSlots", "terrain", "waves"}, path_,
-                       error))
+    if (!RejectUnknown(root,
+                       {"id", "title", "placeholder", "objective", "arena", "player", "bindingSlots",
+                        "terrain", "waves"},
+                       path_, error))
         return false;
 
     EncounterDef& encounter_ = catalog.m_Encounter;
     if (!ReadString(root, "id", path_, encounter_.m_Id, error))
         return false;
+    if (!ReadString(root, "title", path_, encounter_.m_Title, error, false))
+        return false;
+    if (!ReadBool(root, "placeholder", path_, encounter_.m_Placeholder, error, false))
+        return false;
+    if (!ReadString(root, "objective", path_, encounter_.m_Objective, error, false))
+        return false;
+    if (encounter_.m_Objective.empty())
+        encounter_.m_Objective = "eliminate";
+    if (encounter_.m_Objective != "eliminate")
+        return Fail(error, path_ + ".objective",
+                    "unknown objective '" + encounter_.m_Objective + "'");
 
     if (!RequireField(root, "arena", path_, error) ||
         !RequireObject(root.at("arena"), path_ + ".arena", error))
@@ -865,8 +901,8 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error,
         const std::string wavePath_ = path_ + ".waves[" + std::to_string(waveIndex_) + "]";
         if (!RequireObject(waveJson_, wavePath_, error))
             return false;
-        if (!RejectUnknown(waveJson_, {"delay", "requireRaise", "raiseTimeout", "spawns"}, wavePath_,
-                           error))
+        if (!RejectUnknown(waveJson_, {"delay", "requireRaise", "raiseTimeout", "side", "spawns"},
+                           wavePath_, error))
             return false;
         WaveDef wave_;
         f32 delay_ = 0.0f;
@@ -879,6 +915,12 @@ bool LoadEncounter(const Json& root, Catalog& catalog, std::string& error,
             return false;
         if (!ReadNumber(waveJson_, "raiseTimeout", wavePath_, timeout_, error, false))
             return false;
+        if (!ReadString(waveJson_, "side", wavePath_, wave_.m_Side, error, false))
+            return false;
+        if (!wave_.m_Side.empty() && wave_.m_Side != "west" && wave_.m_Side != "east" &&
+            wave_.m_Side != "north" && wave_.m_Side != "south" && wave_.m_Side != "center" &&
+            wave_.m_Side != "mixed")
+            return Fail(error, wavePath_ + ".side", "unknown spawn side '" + wave_.m_Side + "'");
         if (waveJson_.contains("raiseTimeout") &&
             !ConvertInterval(timeout_, wave_.m_RaiseTimeoutTicks, true, wavePath_ + ".raiseTimeout",
                              error))
@@ -1052,16 +1094,19 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
         return false;
     if (!RequireObject(root_, "catalog", error))
         return false;
-    if (!RejectUnknown(root_, {"units", "combat", "campaign"}, "catalog", error))
+    if (!RejectUnknown(root_, {"units", "combat", "campaign", "tutorial"}, "catalog", error))
         return false;
     std::string units_;
     std::string combat_;
     std::string campaign_;
+    std::string tutorial_;
     if (!ReadString(root_, "units", "catalog", units_, error))
         return false;
     if (!ReadString(root_, "combat", "catalog", combat_, error))
         return false;
     if (!ReadString(root_, "campaign", "catalog", campaign_, error))
+        return false;
+    if (!ReadString(root_, "tutorial", "catalog", tutorial_, error))
         return false;
 
     catalog = {};
@@ -1105,7 +1150,10 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
         ++index_;
     }
     catalog.m_Encounter = catalog.m_Encounters.front();
-    return ResolveReferences(catalog, error);
+    if (!ResolveReferences(catalog, error))
+        return false;
+    TutorialDef tutorialDef_;
+    return LoadTutorial(dataDir / tutorial_, tutorialDef_, error);
 }
 
 } // namespace Rn

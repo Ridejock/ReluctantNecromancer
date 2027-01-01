@@ -30,7 +30,8 @@ constexpr const char* kCombatJson = R"({
   "orders": {"recallFollow": 36, "recallLeash": 140, "assaultHold": 48, "assaultEngage": 180},
   "crowd": {"playerPassPush": 1.35, "allySoftPush": 18},
   "arrows": {"rangePadding": 40},
-  "carry": {"offsetX": 40, "offsetY": -48, "spacing": 28, "columns": 6}
+  "carry": {"offsetX": 40, "offsetY": -48, "spacing": 28, "columns": 6},
+  "stuck": {"ticks": 36, "minProgress": 1.5, "sidestep": 32}
 })";
 
 Rn::Catalog LoadOrDie()
@@ -248,7 +249,7 @@ TEST(SlotCapEnforced)
     CHECK_EQ(sim_.GetState().m_BindingUsed, 3);
     CHECK_EQ(sim_.CountLiving(Rn::Faction::Ally), 3);
     CHECK_EQ(sim_.CountEligibleCorpses(), 1);
-    CHECK(sim_.GetState().m_Feedback.find("FULL") != std::string::npos);
+    CHECK(sim_.GetState().m_Feedback.find("CAPACITY") != std::string::npos);
 }
 
 TEST(RecallAndAssaultChangeAllyTargets)
@@ -2075,10 +2076,24 @@ bool LoadTempCampaign(const std::string& units, const std::string& combat, const
     const auto dir_ = std::filesystem::temp_directory_path() / "rn-campaign-validate";
     std::filesystem::create_directories(dir_ / "encounters");
     WriteFile(dir_ / "catalog.json",
-              R"({"units":"units.json","combat":"combat.json","campaign":"campaign.json"})");
+              R"({"units":"units.json","combat":"combat.json","campaign":"campaign.json","tutorial":"tutorial.json"})");
     WriteFile(dir_ / "units.json", units);
     WriteFile(dir_ / "combat.json", combat);
     WriteFile(dir_ / "campaign.json", campaign);
+    WriteFile(dir_ / "tutorial.json", R"({
+      "dismissHint": "PLACEHOLDER: X dismiss",
+      "pauseTitle": "PLACEHOLDER: TUTORIALS",
+      "pauseReplayHint": "PLACEHOLDER: 1-7 replay a prompt",
+      "pauseToggleHint": "PLACEHOLDER: T tutorials on/off",
+      "capacityIncrease": "PLACEHOLDER: BINDING CAPACITY {max}",
+      "prompts": [{
+        "id": "move_attack",
+        "text": "PLACEHOLDER: Move and attack.",
+        "trigger": "playing",
+        "complete": "moved_and_fired",
+        "pause": false
+      }]
+    })");
     auto withTerrain_ = [](std::string text) {
         if (text.find("\"terrain\"") == std::string::npos) {
             const auto brace_ = text.find('{');

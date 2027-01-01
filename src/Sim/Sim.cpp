@@ -52,6 +52,27 @@ bool Sim::StartWithRoster(const Catalog& catalog, const std::vector<RosterMember
                 m_Catalog.m_Encounter.m_PlayerUnit + "'";
         return false;
     }
+    i32 carriedSlots_ = 0;
+    for (const RosterMember& member_ : roster) {
+        const UnitDef* def_ = m_Catalog.FindUnit(member_.m_DefId);
+        if (def_ == nullptr) {
+            error = "roster: unresolved unit reference '" + member_.m_DefId + "'";
+            return false;
+        }
+        if (def_->m_Faction != Faction::Ally) {
+            error = "roster: '" + member_.m_DefId + "' is not an ally";
+            return false;
+        }
+        if (member_.m_Role != def_->m_Role) {
+            error = "roster: role mismatch for '" + member_.m_DefId + "'";
+            return false;
+        }
+        carriedSlots_ += def_->m_SlotCost;
+    }
+    if (carriedSlots_ > m_Catalog.m_Encounter.m_BindingSlots) {
+        error = "roster: carried slots exceed encounter binding capacity";
+        return false;
+    }
     Reset();
     SpawnCarriedArmy(roster);
     m_Start = m_State;
@@ -72,7 +93,6 @@ void Sim::Reset()
     }
     if (!m_Catalog.m_Encounter.m_Waves.empty())
         m_State.m_WaveWait = m_Catalog.m_Encounter.m_Waves.front().m_DelayTicks;
-    SetFeedback("WASD MOVE  LMB SOUL BOLT  RMB RAISE");
     m_Start = m_State;
 }
 
@@ -118,6 +138,7 @@ void Sim::Step(const InputFrame& input)
     UpdateAi();
     MoveUnits();
     SeparateUnits();
+    RecoverStuck();
     ResolveAttacks();
     UpdateProjectiles();
     ResolveDeaths();
@@ -439,7 +460,7 @@ void Sim::TryRaise(const InputFrame& input)
 
     const i32 freeSlots_ = m_State.m_BindingMax - m_State.m_BindingUsed;
     if (freeSlots_ <= 0) {
-        SetFeedback("BINDING SLOTS FULL");
+        SetFeedback("ARMY AT CAPACITY");
         return;
     }
 
@@ -487,7 +508,7 @@ void Sim::TryRaise(const InputFrame& input)
         ++raised_;
     }
     if (raised_ == 0) {
-        SetFeedback("BINDING SLOTS FULL");
+        SetFeedback("ARMY AT CAPACITY");
         return;
     }
     RecountSlots();
@@ -1147,6 +1168,55 @@ void Sim::SeparateUnits()
     if (presence_)
         LimitPresenceMovement();
     ResolveSolids();
+}
+
+void Sim::RecoverStuck()
+{
+    const Unit* player_ = Player();
+    const StuckDef& stuck_ = m_Catalog.m_Combat.m_Stuck;
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction != Faction::Ally) {
+            unit_.m_StuckTicks = 0;
+            unit_.m_StuckGoalDist = 0.0f;
+            continue;
+        }
+        const bool moving_ = unit_.m_State == UnitState::Seek || unit_.m_State == UnitState::Regroup ||
+                             unit_.m_State == UnitState::Reposition;
+        if (!moving_) {
+            unit_.m_StuckTicks = 0;
+            unit_.m_StuckGoalDist = 0.0f;
+            continue;
+        }
+        Vec2 goal_ = unit_.m_Position;
+        if (unit_.m_TargetId != 0) {
+            if (const Unit* target_ = FindUnit(unit_.m_TargetId))
+                goal_ = target_->m_Position;
+        } else if (unit_.m_State == UnitState::Regroup && player_ != nullptr) {
+            goal_ = player_->m_Position;
+        } else if (m_State.m_HasAssaultPoint) {
+            goal_ = m_State.m_AssaultPoint;
+        }
+        const f32 dist_ = Distance(unit_.m_Position, goal_);
+        if (unit_.m_StuckGoalDist <= 0.0f || dist_ + stuck_.m_MinProgress < unit_.m_StuckGoalDist) {
+            unit_.m_StuckGoalDist = dist_;
+            unit_.m_StuckTicks = 0;
+            continue;
+        }
+        ++unit_.m_StuckTicks;
+        if (unit_.m_StuckTicks < stuck_.m_Ticks)
+            continue;
+        Vec2 dir_ = goal_ - unit_.m_Position;
+        if (LengthSquared(dir_) < 0.0001f)
+            dir_ = {1.0f, 0.0f};
+        else
+            dir_ = Normalize(dir_);
+        const f32 sign_ = (unit_.m_Id & 1u) != 0 ? 1.0f : -1.0f;
+        const Vec2 side_{-dir_.y * sign_, dir_.x * sign_};
+        unit_.m_Position = ClampToArena(unit_.m_Position + side_ * stuck_.m_Sidestep, unit_.m_Radius);
+        unit_.m_StuckTicks = 0;
+        unit_.m_StuckGoalDist = Distance(unit_.m_Position, goal_);
+        unit_.m_TargetId = 0;
+    }
 }
 
 void Sim::SoftPushAlliesFromPlayer()

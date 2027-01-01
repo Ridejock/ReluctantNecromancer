@@ -31,6 +31,8 @@ struct Unit {
     u32 m_TargetId = 0;
     i32 m_RiseTicks = 0;
     i32 m_WindupTicks = 0;
+    i32 m_StuckTicks = 0;
+    f32 m_StuckGoalDist = 0.0f;
     bool m_Repositioning = false;
     f32 m_ProjectileSpeed = 0.0f;
     f32 m_ProjectileRadius = 0.0f;
@@ -175,6 +177,7 @@ private:
     void ApplyPresence();
     void LimitPresenceMovement();
     void SoftPushAlliesFromPlayer();
+    void RecoverStuck();
     void ResolveAttacks();
     void UpdateSweeps();
     void StrikeSweep(Unit& unit, const SweepDef& sweep);

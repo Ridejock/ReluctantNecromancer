@@ -13,6 +13,9 @@
 #include "Sim/Campaign.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
+#include "Ui/Tutorial.h"
+#include "Ui/TutorialData.h"
+#include "Ui/TutorialDraw.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +56,9 @@ enum class CaptureStage : Rn::u8 {
     Sort,
     Markers,
     Map,
-    RaiseNearProp
+    RaiseNearProp,
+    Tutorial,
+    Capacity
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -190,6 +195,15 @@ protected:
         input_.BindAction("Shake", {Emerald::Key::F6});
         input_.BindAction("ReduceFx", {Emerald::Key::F7});
         input_.BindAction("Ambient", {Emerald::Key::F8});
+        input_.BindAction("DismissPrompt", {Emerald::Key::X});
+        input_.BindAction("Tutorials", {Emerald::Key::T});
+        input_.BindAction("Replay1", {Emerald::Key::Num1});
+        input_.BindAction("Replay2", {Emerald::Key::Num2});
+        input_.BindAction("Replay3", {Emerald::Key::Num3});
+        input_.BindAction("Replay4", {Emerald::Key::Num4});
+        input_.BindAction("Replay5", {Emerald::Key::Num5});
+        input_.BindAction("Replay6", {Emerald::Key::Num6});
+        input_.BindAction("Replay7", {Emerald::Key::Num7});
 
         std::string error_;
         const auto dataDir_ = Emerald::Paths::GetBasePath() / "data";
@@ -198,6 +212,12 @@ protected:
             Quit();
             return;
         }
+        if (!Rn::LoadTutorial(dataDir_ / "tutorial.json", m_TutorialDef, error_)) {
+            EM_ERROR("Failed to load tutorial data: {}", error_);
+            Quit();
+            return;
+        }
+        m_Tutorial.Start(m_TutorialDef);
         if (!Rn::LoadEffects(dataDir_ / "effects.json", m_EffectsDef, error_)) {
             EM_ERROR("Failed to load effects data: {}", error_);
             Quit();
@@ -491,9 +511,27 @@ protected:
         if (input_.WasActionPressed("Pause") &&
             m_Campaign.GetSim().GetState().m_Phase == Rn::BattlePhase::Playing)
             m_Paused = !m_Paused;
-
-        if (m_Paused)
+        if (m_Paused) {
+            if (input_.WasActionPressed("Tutorials"))
+                m_Tutorial.ToggleEnabled();
+            if (input_.WasActionPressed("Replay1"))
+                (void)m_Tutorial.ReplayIndex(0);
+            if (input_.WasActionPressed("Replay2"))
+                (void)m_Tutorial.ReplayIndex(1);
+            if (input_.WasActionPressed("Replay3"))
+                (void)m_Tutorial.ReplayIndex(2);
+            if (input_.WasActionPressed("Replay4"))
+                (void)m_Tutorial.ReplayIndex(3);
+            if (input_.WasActionPressed("Replay5"))
+                (void)m_Tutorial.ReplayIndex(4);
+            if (input_.WasActionPressed("Replay6"))
+                (void)m_Tutorial.ReplayIndex(5);
+            if (input_.WasActionPressed("Replay7"))
+                (void)m_Tutorial.ReplayIndex(6);
             return;
+        }
+        if (m_CapacityTicks > 0)
+            --m_CapacityTicks;
 
         m_Camera.SetTargetSize(Emerald::Vec2(GetWindowSizeInPixels()));
         const Emerald::Vec2 mouse_ = input_.GetMouse().GetPosition();
@@ -516,7 +554,9 @@ protected:
         }
         const i32 encounterBefore_ = m_Campaign.EncounterIndex();
         const Rn::BattlePhase phaseBefore_ = m_Campaign.GetSim().GetState().m_Phase;
-        m_Campaign.Step(frame_);
+        const bool tutorialPause_ = m_Tutorial.View().m_PauseSim;
+        if (!tutorialPause_)
+            m_Campaign.Step(frame_);
         if (m_Stage == CaptureStage::Sort) {
             if (m_StageTick - 1 >= 360)
                 PlaceShieldbearerBehindHeadstone();
@@ -525,6 +565,15 @@ protected:
         }
         if (m_Stage == CaptureStage::RaiseNearProp)
             PlaceRaiseNearPropActors();
+        const bool dismissed_ = m_Stage == CaptureStage::None && input_.WasActionPressed("DismissPrompt");
+        m_Tutorial.Observe(m_Campaign, frame_, dismissed_);
+        if (m_Campaign.CapacityIncreased()) {
+            m_CapacityText_ = Rn::FormatCapacityIncrease(m_TutorialDef.m_CapacityIncrease,
+                                                         m_Campaign.GetSim().GetState().m_BindingMax);
+            const f32 duration_ = m_Effects.Def().m_Hud.m_ToastDuration;
+            m_CapacityDuration = duration_ > 0.0f ? Rn::SecondsToTicks(duration_) : 1;
+            m_CapacityTicks = m_CapacityDuration;
+        }
         if (m_Campaign.EncounterIndex() != encounterBefore_ ||
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
@@ -1707,6 +1756,19 @@ private:
                 m_StageRaised = true;
                 m_StageRiseAt = m_StageTick;
                 m_StageShotAt = m_StageTick + 10;
+            }
+        } else if (m_Stage == CaptureStage::Tutorial) {
+            if (m_StageTick == 2)
+                m_StageShotAt = m_StageTick;
+        } else if (m_Stage == CaptureStage::Capacity) {
+            for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                    sim_.DebugDamage(unit_.m_Id, 1000);
+            }
+            if (sim_.GetState().m_Phase == Rn::BattlePhase::Victory &&
+                m_Campaign.EncounterIndex() == 0) {
+                frame_.m_Continue = true;
+                m_StageShotAt = m_StageTick + 4;
             }
         }
         ++m_StageTick;
@@ -2912,6 +2974,9 @@ private:
             slotColor_ = {0.70f + 0.16f * pulse_, 0.90f + 0.10f * pulse_, 0.74f + 0.04f * pulse_, 1.0f};
         }
         Emerald::DrawDebugText(renderer, {28.0f, 70.0f}, slots_, slotColor_, 2);
+        const std::string undead_ =
+            "UNDEAD " + std::to_string(sim_.CountLiving(Rn::Faction::Ally));
+        Emerald::DrawDebugText(renderer, {200.0f, 70.0f}, undead_, {0.70f, 0.90f, 0.74f, 1.0f}, 2);
 
         i32 infantry_ = 0;
         i32 archers_ = 0;
@@ -2960,7 +3025,7 @@ private:
             if (block_ == Rn::RaiseBlock::None)
                 raiseText_ = "RMB RAISE";
             else if (block_ == Rn::RaiseBlock::SlotsFull) {
-                raiseText_ = "SLOTS FULL";
+                raiseText_ = "ARMY AT CAPACITY";
                 raiseColor_ = {0.95f, 0.55f, 0.40f, 1.0f};
             } else if (block_ == Rn::RaiseBlock::Cooldown) {
                 raiseText_ = "RAISE COOLDOWN";
@@ -3003,7 +3068,10 @@ private:
         if (m_Paused) {
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 40.0f, 40.0f},
                                    "PAUSED", {1.0f, 1.0f, 1.0f, 1.0f}, 3);
+            Rn::DrawTutorialPause(renderer, pixels, m_Tutorial);
         }
+        Rn::DrawTutorialPrompt(renderer, pixels, m_Tutorial.View());
+        Rn::DrawCapacityIncrease(renderer, pixels, m_CapacityText_, m_CapacityTicks, m_CapacityDuration);
         const f32 banner_ = m_Effects.Enabled() ? juice_.m_BannerFade : 1.0f;
         if (state_.m_Phase == Rn::BattlePhase::Victory) {
             const char* title_ = m_Campaign.CampaignComplete() ? "CAMPAIGN COMPLETE" : "VICTORY";
@@ -3039,6 +3107,11 @@ private:
 
     Rn::Catalog m_Catalog;
     Rn::Campaign m_Campaign;
+    Rn::TutorialDef m_TutorialDef;
+    Rn::TutorialDirector m_Tutorial;
+    std::string m_CapacityText_;
+    i32 m_CapacityTicks = 0;
+    i32 m_CapacityDuration = 1;
     Rn::EffectsDef m_EffectsDef;
     Rn::Effects m_Effects;
     Rn::PlayerSpriteDef m_SpriteDef;
@@ -3162,6 +3235,10 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::Map;
             else if (std::strcmp(name_, "raisenearprop") == 0)
                 g_Stage = CaptureStage::RaiseNearProp;
+            else if (std::strcmp(name_, "tutorial") == 0)
+                g_Stage = CaptureStage::Tutorial;
+            else if (std::strcmp(name_, "capacity") == 0)
+                g_Stage = CaptureStage::Capacity;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
