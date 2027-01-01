@@ -372,6 +372,61 @@ TEST(SoakRetryAndCapacityGuards)
     CHECK(campaign_.GetSim().GetState().m_BindingUsed <= campaign_.GetSim().GetState().m_BindingMax);
 }
 
+TEST(SoakRejectsTwoSlotRaiseNearCapacity)
+{
+    // Shipped undead stay at slotCost 1. This soak case uses in-memory test data
+    // with a 2-slot shieldbearer so a raise with one free slot must be refused.
+    // The per-cast limit min(maxPerCast, freeSlots) does not catch that overflow.
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    bool found_ = false;
+    for (Rn::UnitDef& unit_ : catalog_.m_Units) {
+        if (unit_.m_Id == "undead_shieldbearer") {
+            unit_.m_SlotCost = 2;
+            found_ = true;
+        }
+    }
+    CHECK(found_);
+
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    CHECK_EQ(campaign_.GetSim().GetState().m_BindingMax, 3);
+    campaign_.GetSim().DebugSetPlayerPosition({400.0f, 360.0f});
+
+    auto raiseOne_ = [&](const char* unitId) {
+        const u32 id_ = campaign_.GetSim().DebugSpawn(unitId, {430.0f, 360.0f});
+        campaign_.GetSim().DebugDamage(id_, 1000);
+        Rn::InputFrame raise_;
+        raise_.m_Raise = true;
+        raise_.m_Aim = campaign_.GetSim().GetState().m_Corpses.back().m_Position;
+        campaign_.Step(raise_);
+        for (int t_ = 0; t_ < catalog_.m_Combat.m_Raise.m_CooldownTicks + 2; ++t_)
+            campaign_.Step({});
+    };
+    raiseOne_("crown_infantry");
+    raiseOne_("crown_infantry");
+    CHECK_EQ(campaign_.GetSim().GetState().m_BindingUsed, 2);
+    CHECK_EQ(campaign_.GetSim().GetState().m_BindingMax - campaign_.GetSim().GetState().m_BindingUsed, 1);
+
+    const u32 shield_ = campaign_.GetSim().DebugSpawn("crown_shieldbearer", {430.0f, 360.0f});
+    campaign_.GetSim().DebugDamage(shield_, 1000);
+    const Rn::Vec2 corpse_ = campaign_.GetSim().GetState().m_Corpses.back().m_Position;
+    const i32 usedBefore_ = campaign_.GetSim().GetState().m_BindingUsed;
+    Rn::InputFrame blocked_;
+    blocked_.m_Raise = true;
+    blocked_.m_Aim = corpse_;
+    campaign_.Step(blocked_);
+    CHECK_EQ(campaign_.GetSim().GetState().m_BindingUsed, usedBefore_);
+    CHECK(campaign_.GetSim().GetState().m_BindingUsed <= campaign_.GetSim().GetState().m_BindingMax);
+    CHECK(campaign_.GetSim().GetState().m_Feedback.find("ARMY AT CAPACITY") != std::string::npos);
+    bool corpseOpen_ = false;
+    for (const Rn::Corpse& corpseState_ : campaign_.GetSim().GetState().m_Corpses) {
+        if (!corpseState_.m_Consumed && corpseState_.m_RaisesTo == "undead_shieldbearer")
+            corpseOpen_ = true;
+    }
+    CHECK(corpseOpen_);
+}
+
 TEST(RetrySnapshotEqualsEntryAfterFailedAttempt)
 {
     Rn::Catalog catalog_ = LoadCatalogOrDie();

@@ -124,3 +124,9 @@ ReluctantNecromancer --stage capacity --shot capacity.png
 ## Tests
 
 Headless tests cover tutorial load and validation, show-once completion, dismiss/replay/toggle, that observing tutorials does not change the sim hash, Act I placeholder metadata, retry snapshot equality, stuck-ally recovery, capacity feedback, and a seeded campaign soak of encounters 1–3 with retries.
+
+The soak also raises with one free slot while a test shieldbearer costs 2 slots. That raise must leave the army at 2/3 and keep the corpse. Removing the per-corpse slot-cost check lets that raise overflow capacity, and the soak fails.
+
+`M2BotTableMatchesBaseline` loads `m1_first_playable.json`, `m2_archer_test.json`, and `m2_shieldbearer_test.json`, then runs the kite, raise, raise+assault, and raise+recall bots. Those 28 rows match main.
+
+The accepted wall-stuck change is recorded separately. Encounter 3, raising+assault, finishes in 33.88 s on main and 33.75 s here (2025 ticks). The independent harness attributed that change to ally 105 recovering off the top wall at tick 2024 with its target kept. `M2AcceptedWallRecoveryRow` checks the 33.75 s result on the real `m2_shieldbearer_test.json` file and checks that a recovering ally keeps its target.

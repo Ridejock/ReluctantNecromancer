@@ -34,7 +34,10 @@ struct ExpectedRow {
     int m_Shd;
 };
 
-// Captured from main 583d5e0 on the M2 encounter files. Ordinary fights must match.
+// Real M2 encounter files, captured from main 583d5e0.
+// Accepted independent-harness change: m2_shieldbearer_test, full roster,
+// raise+assault, 33.88 s on main and 33.75 s here. Ally 105 recovered off the
+// top wall at tick 2024 and kept its target.
 constexpr ExpectedRow kBaseline[] = {
     {"m1_first_playable", "0", "kite", 1, 40, 2191, 0, 0, 0, 0},
     {"m1_first_playable", "0", "raise", 1, 100, 1005, 2, 2, 0, 0},
@@ -147,7 +150,11 @@ TEST(M2BotTableMatchesBaseline)
         Rn::Catalog fight_ = catalog_;
         const std::string path_ =
             std::string(RN_DATA_DIR) + "/encounters/" + expected_.m_Encounter + ".json";
+        CHECK(path_.find("/encounters/m1_first_playable.json") != std::string::npos ||
+              path_.find("/encounters/m2_archer_test.json") != std::string::npos ||
+              path_.find("/encounters/m2_shieldbearer_test.json") != std::string::npos);
         CHECK(Rn::LoadEncounterFile(path_, fight_, error_));
+        CHECK(fight_.m_Encounter.m_Id == expected_.m_Encounter);
         const int count_ = std::string(expected_.m_Allies) == "full"
                                ? fight_.m_Encounter.m_BindingSlots
                                : std::atoi(expected_.m_Allies);
@@ -221,4 +228,86 @@ TEST(M2BotTableMatchesBaseline)
         CHECK(match_);
     }
     std::printf("    M2 bot table diffs=%d\n", diffs_);
+}
+
+TEST(M2AcceptedWallRecoveryRow)
+{
+    // Independent harness: encounter 3, raising+assault, 33.88 s on main 583d5e0
+    // and 33.75 s after the wall-stuck recovery. Recorded here as 2025 ticks.
+    Rn::Catalog catalog_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, error_));
+    const std::string path_ = std::string(RN_DATA_DIR) + "/encounters/m2_shieldbearer_test.json";
+    CHECK(Rn::LoadEncounterFile(path_, catalog_, error_));
+    CHECK(catalog_.m_Encounter.m_Id == "m2_shieldbearer_test");
+
+    std::vector<Rn::RosterMember> roster_;
+    for (int i_ = 0; i_ < 5; ++i_) {
+        Rn::RosterMember member_;
+        member_.m_Identity = static_cast<u32>(10 + i_);
+        member_.m_DefId = "undead_infantry";
+        member_.m_Role = Rn::UnitRole::Infantry;
+        roster_.push_back(member_);
+    }
+    Rn::Sim sim_;
+    CHECK(sim_.StartWithRoster(catalog_, roster_, error_));
+
+    int ticks_ = 0;
+    bool recovered_ = false;
+    u32 keptTarget_ = 0;
+    for (int i_ = 0; i_ < 8000 && sim_.GetState().m_Phase == Rn::BattlePhase::Playing; ++i_) {
+        Rn::InputFrame input_;
+        const Rn::Unit* player_ = sim_.Player();
+        const u32 enemyId_ = NearestEnemy(sim_);
+        if (player_ != nullptr && enemyId_ != 0) {
+            const Rn::Vec2 enemy_ = sim_.FindUnit(enemyId_)->m_Position;
+            input_.m_Aim = enemy_;
+            input_.m_Fire = true;
+            if (Rn::Distance(player_->m_Position, enemy_) > 120.0f) {
+                input_.m_MoveX = enemy_.x - player_->m_Position.x;
+                input_.m_MoveY = enemy_.y - player_->m_Position.y;
+            }
+        }
+        if (sim_.CountEligibleCorpses() > 0) {
+            input_.m_Raise = true;
+            for (const Rn::Corpse& corpse_ : sim_.GetState().m_Corpses) {
+                if (!corpse_.m_Consumed) {
+                    input_.m_Aim = corpse_.m_Position;
+                    break;
+                }
+            }
+        }
+        if (enemyId_ != 0 && (i_ % 45) == 0) {
+            input_.m_Assault = true;
+            input_.m_Aim = sim_.FindUnit(enemyId_)->m_Position;
+        }
+        if ((i_ % 90) == 15)
+            input_.m_Recall = true;
+
+        std::vector<u32> targets_;
+        std::vector<i32> recover_;
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            targets_.push_back(unit_.m_TargetId);
+            recover_.push_back(unit_.m_RecoverTicks);
+        }
+        sim_.Step(input_);
+        ticks_ = i_ + 1;
+        usize index_ = 0;
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            if (index_ < recover_.size() && recover_[index_] == 0 && unit_.m_RecoverTicks > 0) {
+                recovered_ = true;
+                keptTarget_ = unit_.m_TargetId;
+                CHECK_EQ(unit_.m_TargetId, targets_[index_]);
+            }
+            ++index_;
+        }
+    }
+
+    CHECK(recovered_);
+    CHECK(keptTarget_ != 0);
+    CHECK_EQ(static_cast<int>(sim_.GetState().m_Phase), 1);
+    CHECK_EQ(sim_.Player() != nullptr ? sim_.Player()->m_Health : 0, 92);
+    CHECK_EQ(ticks_, 2025);
+    std::printf("    accepted M2 row enc3 raising+assault ticks=%d time=%.2fs\n", ticks_,
+                static_cast<double>(ticks_) / 60.0);
 }
