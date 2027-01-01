@@ -1,0 +1,853 @@
+#include "Sim.h"
+
+#include "Hash.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Rn {
+namespace {
+
+constexpr i32 kFeedbackDuration = 90;
+
+// Earliest t in [0, 1] where a moving circle hits a static circle. Negative if none.
+f32 SweepCircle(const Vec2& start, const Vec2& delta, f32 radius, const Vec2& center,
+                f32 otherRadius)
+{
+    const f32 reach_ = radius + otherRadius;
+    const Vec2 offset_ = start - center;
+    const f32 c_ = LengthSquared(offset_) - reach_ * reach_;
+    if (c_ <= 0.0f)
+        return 0.0f;
+    const f32 a_ = LengthSquared(delta);
+    if (a_ <= 0.0000001f)
+        return -1.0f;
+    const f32 b_ = 2.0f * Dot(offset_, delta);
+    const f32 disc_ = b_ * b_ - 4.0f * a_ * c_;
+    if (disc_ < 0.0f)
+        return -1.0f;
+    const f32 t_ = (-b_ - std::sqrt(disc_)) / (2.0f * a_);
+    if (t_ < 0.0f || t_ > 1.0f)
+        return -1.0f;
+    return t_;
+}
+
+} // namespace
+
+bool Sim::Start(const Catalog& catalog, std::string& error)
+{
+    m_Catalog = catalog;
+    const UnitDef* playerDef_ = m_Catalog.FindUnit(m_Catalog.m_Encounter.m_PlayerUnit);
+    if (playerDef_ == nullptr) {
+        error = "encounter.player.unit: unresolved unit reference '" +
+                m_Catalog.m_Encounter.m_PlayerUnit + "'";
+        return false;
+    }
+    Reset();
+    m_Started = true;
+    return true;
+}
+
+void Sim::Reset()
+{
+    m_State = {};
+    m_State.m_BindingMax = m_Catalog.m_Encounter.m_BindingSlots;
+    m_State.m_Order = OrderKind::Recall;
+    const UnitDef* playerDef_ = m_Catalog.FindUnit(m_Catalog.m_Encounter.m_PlayerUnit);
+    if (playerDef_ != nullptr) {
+        m_State.m_PlayerId =
+            SpawnUnit(*playerDef_, m_Catalog.m_Encounter.m_PlayerPosition, Faction::Player);
+    }
+    if (!m_Catalog.m_Encounter.m_Waves.empty())
+        m_State.m_WaveWait = m_Catalog.m_Encounter.m_Waves.front().m_DelayTicks;
+    SetFeedback("WASD MOVE  LMB SOUL BOLT  RMB RAISE");
+    m_Start = m_State;
+}
+
+void Sim::Step(const InputFrame& input)
+{
+    if (!m_Started)
+        return;
+    if (input.m_Retry) {
+        m_State = m_Start;
+        return;
+    }
+    if (m_State.m_Phase == BattlePhase::Victory) {
+        TickTimers();
+        TryRaise(input);
+        TryRelease(input);
+        ++m_State.m_Tick;
+        return;
+    }
+    if (m_State.m_Phase != BattlePhase::Playing) {
+        if (m_State.m_FeedbackTicks > 0)
+            --m_State.m_FeedbackTicks;
+        ++m_State.m_Tick;
+        return;
+    }
+
+    TickTimers();
+    ApplyPlayerInput(input);
+    TryFire(input);
+    TryRaise(input);
+    TryOrders(input);
+    TryRelease(input);
+    UpdateAi();
+    MoveUnits();
+    SeparateUnits();
+    ResolveAttacks();
+    UpdateProjectiles();
+    ResolveDeaths();
+    UpdateWaves();
+    CheckEnd();
+    ++m_State.m_Tick;
+}
+
+u64 Sim::Hash() const
+{
+    return HashState(m_State);
+}
+
+const Unit* Sim::FindUnit(u32 id) const
+{
+    for (const Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Id == id)
+            return &unit_;
+    }
+    return nullptr;
+}
+
+const Unit* Sim::Player() const
+{
+    return FindUnit(m_State.m_PlayerId);
+}
+
+i32 Sim::CountLiving(Faction faction) const
+{
+    i32 count_ = 0;
+    for (const Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Alive && unit_.m_Faction == faction)
+            ++count_;
+    }
+    return count_;
+}
+
+i32 Sim::CountEligibleCorpses() const
+{
+    i32 count_ = 0;
+    for (const Corpse& corpse_ : m_State.m_Corpses) {
+        if (!corpse_.m_Consumed)
+            ++count_;
+    }
+    return count_;
+}
+
+i32 Sim::CountRaiseableNear(const Vec2& cursor) const
+{
+    const Unit* player_ = Player();
+    if (player_ == nullptr || !player_->m_Alive)
+        return 0;
+    if (Distance(player_->m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_CastRange)
+        return 0;
+    i32 count_ = 0;
+    for (const Corpse& corpse_ : m_State.m_Corpses) {
+        if (!corpse_.m_Consumed &&
+            Distance(corpse_.m_Position, cursor) <= m_Catalog.m_Combat.m_Raise.m_Radius)
+            ++count_;
+    }
+    return count_;
+}
+
+RaiseBlock Sim::QueryRaise(const Vec2& cursor) const
+{
+    const Unit* player_ = Player();
+    if (player_ == nullptr || !player_->m_Alive)
+        return RaiseBlock::NoPlayer;
+    if (m_State.m_Phase == BattlePhase::Defeat)
+        return RaiseBlock::NoPlayer;
+    if (m_State.m_RaiseCooldown > 0)
+        return RaiseBlock::Cooldown;
+    if (Distance(player_->m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_CastRange)
+        return RaiseBlock::OutOfRange;
+    const i32 freeSlots_ = m_State.m_BindingMax - m_State.m_BindingUsed;
+    bool sawCorpse_ = false;
+    bool sawAffordable_ = false;
+    for (const Corpse& corpse_ : m_State.m_Corpses) {
+        if (corpse_.m_Consumed ||
+            Distance(corpse_.m_Position, cursor) > m_Catalog.m_Combat.m_Raise.m_Radius)
+            continue;
+        sawCorpse_ = true;
+        const UnitDef* raised_ = m_Catalog.FindUnit(corpse_.m_RaisesTo);
+        if (raised_ != nullptr && raised_->m_SlotCost <= freeSlots_)
+            sawAffordable_ = true;
+    }
+    if (!sawCorpse_)
+        return RaiseBlock::NoCorpse;
+    if (!sawAffordable_ || freeSlots_ <= 0)
+        return RaiseBlock::SlotsFull;
+    return RaiseBlock::None;
+}
+
+i32 Sim::WaveCount() const
+{
+    return static_cast<i32>(m_Catalog.m_Encounter.m_Waves.size());
+}
+
+i32 Sim::NextWaveTicks() const
+{
+    if (m_State.m_Phase != BattlePhase::Playing)
+        return 0;
+    if (m_State.m_WaveIndex >= WaveCount() || m_State.m_WaveSpawned)
+        return 0;
+    if (m_State.m_WaveIndex > 0 && !WaveCleared())
+        return 0;
+    const WaveDef& wave_ = m_Catalog.m_Encounter.m_Waves[static_cast<usize>(m_State.m_WaveIndex)];
+    i32 ticks_ = MaxI(0, m_State.m_WaveWait);
+    if (wave_.m_RequireRaise && !m_State.m_HasRaised && wave_.m_RaiseTimeoutTicks > 0)
+        ticks_ += MaxI(0, wave_.m_RaiseTimeoutTicks - m_State.m_RaiseWait);
+    return ticks_;
+}
+
+i32 Sim::UpcomingWaveNumber() const
+{
+    if (m_State.m_WaveIndex >= WaveCount())
+        return WaveCount();
+    return m_State.m_WaveIndex + 1;
+}
+
+bool Sim::CurrentWaveSpawned() const
+{
+    return m_State.m_WaveSpawned;
+}
+
+u32 Sim::DebugSpawn(const std::string& unitId, const Vec2& position)
+{
+    const UnitDef* def_ = m_Catalog.FindUnit(unitId);
+    if (def_ == nullptr)
+        return 0;
+    return SpawnUnit(*def_, position, def_->m_Faction);
+}
+
+void Sim::DebugSetPlayerPosition(const Vec2& position)
+{
+    if (Unit* player_ = FindPlayerMut())
+        player_->m_Position = ClampToArena(position, player_->m_Radius);
+}
+
+void Sim::DebugSetUnitPosition(u32 id, const Vec2& position)
+{
+    if (Unit* unit_ = FindUnitMut(id))
+        unit_->m_Position = ClampToArena(position, unit_->m_Radius);
+}
+
+void Sim::DebugDamage(u32 id, i32 amount)
+{
+    Unit* unit_ = FindUnitMut(id);
+    if (unit_ == nullptr || !unit_->m_Alive)
+        return;
+    unit_->m_Health -= amount;
+    if (unit_->m_Health <= 0)
+        KillUnit(*unit_);
+    RecountSlots();
+    CheckEnd();
+}
+
+void Sim::DebugForceTarget(u32 unitId, u32 targetId)
+{
+    if (Unit* unit_ = FindUnitMut(unitId)) {
+        unit_->m_TargetId = targetId;
+        unit_->m_DebugLockTarget = true;
+    }
+}
+
+void Sim::DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange)
+{
+    Projectile bolt_;
+    bolt_.m_Id = m_State.m_NextId++;
+    bolt_.m_Position = position;
+    bolt_.m_Velocity = velocity;
+    bolt_.m_Radius = m_Catalog.m_Combat.m_SoulBolt.m_Radius;
+    bolt_.m_Damage = m_Catalog.m_Combat.m_SoulBolt.m_Damage;
+    bolt_.m_RemainingRange = remainingRange;
+    bolt_.m_Alive = true;
+    m_State.m_Projectiles.push_back(bolt_);
+}
+
+void Sim::SetFeedback(std::string text)
+{
+    m_State.m_Feedback = std::move(text);
+    m_State.m_FeedbackTicks = kFeedbackDuration;
+}
+
+void Sim::TickTimers()
+{
+    if (m_State.m_SoulBoltCooldown > 0)
+        --m_State.m_SoulBoltCooldown;
+    if (m_State.m_RaiseCooldown > 0)
+        --m_State.m_RaiseCooldown;
+    if (m_State.m_PlayerInvuln > 0)
+        --m_State.m_PlayerInvuln;
+    if (m_State.m_FeedbackTicks > 0)
+        --m_State.m_FeedbackTicks;
+    for (Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_AttackCooldown > 0)
+            --unit_.m_AttackCooldown;
+        if (unit_.m_Alive && unit_.m_State == UnitState::Rising) {
+            if (unit_.m_RiseTicks > 0)
+                --unit_.m_RiseTicks;
+            if (unit_.m_RiseTicks <= 0)
+                unit_.m_State = UnitState::Idle;
+        }
+    }
+}
+
+void Sim::ApplyPlayerInput(const InputFrame& input)
+{
+    Unit* player_ = FindPlayerMut();
+    if (player_ == nullptr || !player_->m_Alive)
+        return;
+    Vec2 move_{input.m_MoveX, input.m_MoveY};
+    if (LengthSquared(move_) > 1.0f)
+        move_ = Normalize(move_);
+    player_->m_Velocity = move_ * player_->m_Speed;
+}
+
+void Sim::TryFire(const InputFrame& input)
+{
+    if (!input.m_Fire || m_State.m_SoulBoltCooldown > 0)
+        return;
+    Unit* player_ = FindPlayerMut();
+    if (player_ == nullptr || !player_->m_Alive)
+        return;
+    Vec2 dir_ = input.m_Aim - player_->m_Position;
+    if (LengthSquared(dir_) < 0.0001f)
+        dir_ = {1.0f, 0.0f};
+    else
+        dir_ = Normalize(dir_);
+
+    Projectile bolt_;
+    bolt_.m_Id = m_State.m_NextId++;
+    bolt_.m_Position = player_->m_Position + dir_ * (player_->m_Radius + 2.0f);
+    bolt_.m_Velocity = dir_ * m_Catalog.m_Combat.m_SoulBolt.m_Speed;
+    bolt_.m_Radius = m_Catalog.m_Combat.m_SoulBolt.m_Radius;
+    bolt_.m_Damage = m_Catalog.m_Combat.m_SoulBolt.m_Damage;
+    bolt_.m_RemainingRange = m_Catalog.m_Combat.m_SoulBolt.m_Range;
+    bolt_.m_Alive = true;
+    m_State.m_Projectiles.push_back(bolt_);
+    m_State.m_SoulBoltCooldown = m_Catalog.m_Combat.m_SoulBolt.m_IntervalTicks;
+}
+
+void Sim::TryRaise(const InputFrame& input)
+{
+    if (!input.m_Raise)
+        return;
+    Unit* player_ = FindPlayerMut();
+    if (player_ == nullptr || !player_->m_Alive)
+        return;
+    if (m_State.m_RaiseCooldown > 0) {
+        SetFeedback("RAISE IS RECOVERING");
+        return;
+    }
+    if (Distance(player_->m_Position, input.m_Aim) > m_Catalog.m_Combat.m_Raise.m_CastRange) {
+        SetFeedback("RAISE OUT OF RANGE");
+        return;
+    }
+
+    const i32 freeSlots_ = m_State.m_BindingMax - m_State.m_BindingUsed;
+    if (freeSlots_ <= 0) {
+        SetFeedback("BINDING SLOTS FULL");
+        return;
+    }
+
+    struct Candidate {
+        usize m_Index = 0;
+        f32 m_Dist = 0.0f;
+        u32 m_Id = 0;
+    };
+    std::vector<Candidate> candidates_;
+    for (usize i_ = 0; i_ < m_State.m_Corpses.size(); ++i_) {
+        const Corpse& corpse_ = m_State.m_Corpses[i_];
+        if (corpse_.m_Consumed)
+            continue;
+        const f32 dist_ = Distance(corpse_.m_Position, input.m_Aim);
+        if (dist_ <= m_Catalog.m_Combat.m_Raise.m_Radius)
+            candidates_.push_back({i_, dist_, corpse_.m_Id});
+    }
+    std::sort(candidates_.begin(), candidates_.end(), [](const Candidate& a, const Candidate& b) {
+        if (a.m_Dist != b.m_Dist)
+            return a.m_Dist < b.m_Dist;
+        return a.m_Id < b.m_Id;
+    });
+    if (candidates_.empty()) {
+        SetFeedback("NO CORPSE IN THE RAISE AREA");
+        return;
+    }
+
+    const i32 limit_ = MinI(m_Catalog.m_Combat.m_Raise.m_MaxPerCast, freeSlots_);
+    i32 raised_ = 0;
+    for (const Candidate& candidate_ : candidates_) {
+        if (raised_ >= limit_)
+            break;
+        Corpse& corpse_ = m_State.m_Corpses[candidate_.m_Index];
+        const UnitDef* raisedDef_ = m_Catalog.FindUnit(corpse_.m_RaisesTo);
+        if (raisedDef_ == nullptr)
+            continue;
+        if (m_State.m_BindingUsed + raisedDef_->m_SlotCost > m_State.m_BindingMax)
+            continue;
+        corpse_.m_Consumed = true;
+        const u32 allyId_ = SpawnUnit(*raisedDef_, corpse_.m_Position, Faction::Ally);
+        if (Unit* ally_ = FindUnitMut(allyId_)) {
+            ally_->m_State = UnitState::Rising;
+            ally_->m_RiseTicks = m_Catalog.m_Combat.m_Raise.m_RiseTicks;
+        }
+        ++raised_;
+    }
+    if (raised_ == 0) {
+        SetFeedback("BINDING SLOTS FULL");
+        return;
+    }
+    RecountSlots();
+    m_State.m_HasRaised = true;
+    m_State.m_RaiseCooldown = m_Catalog.m_Combat.m_Raise.m_CooldownTicks;
+    SetFeedback(raised_ == 1 ? "RAISED 1 ALLY" : "RAISED ALLIES");
+}
+
+void Sim::TryOrders(const InputFrame& input)
+{
+    if (input.m_Recall) {
+        m_State.m_Order = OrderKind::Recall;
+        m_State.m_HasAssaultPoint = false;
+        SetFeedback("ORDER: RECALL");
+    }
+    if (input.m_Assault) {
+        const f32 w_ = m_Catalog.m_Encounter.m_ArenaWidth;
+        const f32 h_ = m_Catalog.m_Encounter.m_ArenaHeight;
+        if (input.m_Aim.x < 0.0f || input.m_Aim.y < 0.0f || input.m_Aim.x > w_ ||
+            input.m_Aim.y > h_) {
+            SetFeedback("ASSAULT POINT INVALID");
+            return;
+        }
+        m_State.m_Order = OrderKind::Assault;
+        m_State.m_AssaultPoint = input.m_Aim;
+        m_State.m_HasAssaultPoint = true;
+        SetFeedback("ORDER: ASSAULT");
+    }
+}
+
+void Sim::TryRelease(const InputFrame& input)
+{
+    if (!input.m_Release)
+        return;
+    if (m_State.m_Phase != BattlePhase::Victory) {
+        SetFeedback("RELEASE ONLY AFTER BATTLE");
+        return;
+    }
+    Unit* best_ = nullptr;
+    f32 bestDist_ = 0.0f;
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction != Faction::Ally)
+            continue;
+        const f32 dist_ = Distance(unit_.m_Position, input.m_Aim);
+        if (best_ == nullptr || dist_ < bestDist_ ||
+            (dist_ == bestDist_ && unit_.m_Id < best_->m_Id)) {
+            best_ = &unit_;
+            bestDist_ = dist_;
+        }
+    }
+    if (best_ == nullptr) {
+        SetFeedback("NO ALLY TO RELEASE");
+        return;
+    }
+    best_->m_Alive = false;
+    best_->m_State = UnitState::Dead;
+    best_->m_Health = 0;
+    RecountSlots();
+    SetFeedback("ALLY RELEASED");
+}
+
+void Sim::UpdateAi()
+{
+    const Unit* player_ = Player();
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction == Faction::Player)
+            continue;
+        if (unit_.m_State == UnitState::Rising) {
+            unit_.m_Velocity = {};
+            unit_.m_TargetId = 0;
+            continue;
+        }
+
+        if (unit_.m_DebugLockTarget) {
+            // Test hook: keep a forced target so friendly-fire guards can be asserted.
+        } else if (unit_.m_Faction == Faction::Enemy) {
+            unit_.m_TargetId = PickEnemyTarget(unit_);
+        } else {
+            unit_.m_TargetId = PickAllyTarget(unit_);
+        }
+
+        const Unit* target_ = unit_.m_TargetId != 0 ? FindUnit(unit_.m_TargetId) : nullptr;
+        if (target_ != nullptr && target_->m_Alive) {
+            const f32 dist_ = Distance(unit_.m_Position, target_->m_Position);
+            if (dist_ <= unit_.m_AttackRange + target_->m_Radius) {
+                unit_.m_State = UnitState::Attack;
+                unit_.m_Velocity = {};
+            } else {
+                unit_.m_State = UnitState::Seek;
+                unit_.m_Velocity = Normalize(target_->m_Position - unit_.m_Position) * unit_.m_Speed;
+            }
+            continue;
+        }
+
+        if (unit_.m_Faction == Faction::Ally && player_ != nullptr) {
+            if (m_State.m_Order == OrderKind::Recall) {
+                const f32 dist_ = Distance(unit_.m_Position, player_->m_Position);
+                if (dist_ > m_Catalog.m_Combat.m_Orders.m_RecallFollow) {
+                    unit_.m_State = UnitState::Regroup;
+                    unit_.m_Velocity =
+                        Normalize(player_->m_Position - unit_.m_Position) * unit_.m_Speed;
+                } else {
+                    unit_.m_State = UnitState::Idle;
+                    unit_.m_Velocity = {};
+                }
+            } else if (m_State.m_HasAssaultPoint) {
+                const f32 dist_ = Distance(unit_.m_Position, m_State.m_AssaultPoint);
+                if (dist_ > m_Catalog.m_Combat.m_Orders.m_AssaultHold) {
+                    unit_.m_State = UnitState::Seek;
+                    unit_.m_Velocity =
+                        Normalize(m_State.m_AssaultPoint - unit_.m_Position) * unit_.m_Speed;
+                } else {
+                    unit_.m_State = UnitState::Hold;
+                    unit_.m_Velocity = {};
+                }
+            }
+        } else {
+            unit_.m_State = UnitState::Idle;
+            unit_.m_Velocity = {};
+        }
+    }
+}
+
+void Sim::MoveUnits()
+{
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive)
+            continue;
+        unit_.m_Position += unit_.m_Velocity * kSimDt;
+        unit_.m_Position = ClampToArena(unit_.m_Position, unit_.m_Radius);
+    }
+}
+
+void Sim::SeparateUnits()
+{
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        Unit& a_ = m_State.m_Units[i_];
+        if (!a_.m_Alive)
+            continue;
+        for (usize j_ = i_ + 1; j_ < m_State.m_Units.size(); ++j_) {
+            Unit& b_ = m_State.m_Units[j_];
+            if (!b_.m_Alive)
+                continue;
+            Vec2 delta_ = b_.m_Position - a_.m_Position;
+            f32 dist_ = Length(delta_);
+            const f32 minDist_ = a_.m_Radius + b_.m_Radius;
+            if (dist_ >= minDist_)
+                continue;
+            if (dist_ < 0.001f) {
+                delta_ = {1.0f, 0.0f};
+                dist_ = 1.0f;
+            }
+            const Vec2 push_ = delta_ * ((minDist_ - dist_) * 0.5f / dist_);
+            // Allies yield to the player so they never trap the necromancer.
+            if (a_.m_Faction == Faction::Player) {
+                b_.m_Position += push_ * 2.0f;
+            } else if (b_.m_Faction == Faction::Player) {
+                a_.m_Position -= push_ * 2.0f;
+            } else {
+                a_.m_Position -= push_;
+                b_.m_Position += push_;
+            }
+            a_.m_Position = ClampToArena(a_.m_Position, a_.m_Radius);
+            b_.m_Position = ClampToArena(b_.m_Position, b_.m_Radius);
+        }
+    }
+}
+
+void Sim::ResolveAttacks()
+{
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction == Faction::Player)
+            continue;
+        if (unit_.m_State != UnitState::Attack || unit_.m_AttackCooldown > 0)
+            continue;
+        Unit* target_ = FindUnitMut(unit_.m_TargetId);
+        if (target_ == nullptr || !target_->m_Alive)
+            continue;
+        if (unit_.m_Faction == Faction::Ally && target_->m_Faction != Faction::Enemy)
+            continue;
+        if (unit_.m_Faction == Faction::Enemy && target_->m_Faction == Faction::Enemy)
+            continue;
+        const f32 dist_ = Distance(unit_.m_Position, target_->m_Position);
+        if (dist_ > unit_.m_AttackRange + target_->m_Radius)
+            continue;
+        if (target_->m_Faction == Faction::Player && m_State.m_PlayerInvuln > 0)
+            continue;
+        target_->m_Health -= unit_.m_AttackDamage;
+        unit_.m_AttackCooldown = unit_.m_AttackIntervalTicks;
+        if (target_->m_Faction == Faction::Player)
+            m_State.m_PlayerInvuln = m_Catalog.m_Combat.m_Player.m_HitInvulnTicks;
+    }
+}
+
+void Sim::UpdateProjectiles()
+{
+    for (Projectile& bolt_ : m_State.m_Projectiles) {
+        if (!bolt_.m_Alive)
+            continue;
+        Vec2 step_ = bolt_.m_Velocity * kSimDt;
+        f32 travel_ = Length(step_);
+        if (travel_ > bolt_.m_RemainingRange && travel_ > 0.0f) {
+            step_ = step_ * (bolt_.m_RemainingRange / travel_);
+            travel_ = bolt_.m_RemainingRange;
+        }
+        Unit* hit_ = nullptr;
+        f32 bestT_ = 2.0f;
+        for (Unit& unit_ : m_State.m_Units) {
+            if (!unit_.m_Alive || unit_.m_Faction != Faction::Enemy)
+                continue;
+            const f32 t_ =
+                SweepCircle(bolt_.m_Position, step_, bolt_.m_Radius, unit_.m_Position, unit_.m_Radius);
+            if (t_ < 0.0f)
+                continue;
+            if (hit_ == nullptr || t_ < bestT_ || (t_ == bestT_ && unit_.m_Id < hit_->m_Id)) {
+                hit_ = &unit_;
+                bestT_ = t_;
+            }
+        }
+        if (hit_ != nullptr) {
+            bolt_.m_Position += step_ * bestT_;
+            hit_->m_Health -= bolt_.m_Damage;
+            bolt_.m_Alive = false;
+            continue;
+        }
+        bolt_.m_Position += step_;
+        bolt_.m_RemainingRange -= travel_;
+        if (bolt_.m_RemainingRange <= 0.0f)
+            bolt_.m_Alive = false;
+    }
+    m_State.m_Projectiles.erase(std::remove_if(m_State.m_Projectiles.begin(),
+                                              m_State.m_Projectiles.end(),
+                                              [](const Projectile& bolt) { return !bolt.m_Alive; }),
+                               m_State.m_Projectiles.end());
+}
+
+void Sim::ResolveDeaths()
+{
+    for (Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Alive && unit_.m_Health <= 0)
+            KillUnit(unit_);
+    }
+    RecountSlots();
+}
+
+void Sim::UpdateWaves()
+{
+    if (m_State.m_WaveIndex >= static_cast<i32>(m_Catalog.m_Encounter.m_Waves.size()))
+        return;
+    const WaveDef& wave_ = m_Catalog.m_Encounter.m_Waves[static_cast<usize>(m_State.m_WaveIndex)];
+    if (!m_State.m_WaveSpawned) {
+        if (m_State.m_WaveIndex > 0 && !WaveCleared())
+            return;
+        if (m_State.m_WaveWait > 0) {
+            --m_State.m_WaveWait;
+            return;
+        }
+        if (wave_.m_RequireRaise && !m_State.m_HasRaised) {
+            if (wave_.m_RaiseTimeoutTicks <= 0)
+                return;
+            if (m_State.m_RaiseWait < wave_.m_RaiseTimeoutTicks) {
+                ++m_State.m_RaiseWait;
+                return;
+            }
+        }
+        SpawnWave(wave_);
+        m_State.m_WaveSpawned = true;
+        return;
+    }
+    if (WaveCleared()) {
+        ++m_State.m_WaveIndex;
+        m_State.m_WaveSpawned = false;
+        if (m_State.m_WaveIndex < static_cast<i32>(m_Catalog.m_Encounter.m_Waves.size())) {
+            m_State.m_WaveWait =
+                m_Catalog.m_Encounter.m_Waves[static_cast<usize>(m_State.m_WaveIndex)].m_DelayTicks;
+            m_State.m_RaiseWait = 0;
+        }
+    }
+}
+
+void Sim::CheckEnd()
+{
+    const Unit* player_ = Player();
+    if (player_ == nullptr || !player_->m_Alive || player_->m_Health <= 0) {
+        m_State.m_Phase = BattlePhase::Defeat;
+        SetFeedback("YOU FELL  -  R TO RETRY");
+        return;
+    }
+    if (m_State.m_Phase != BattlePhase::Playing)
+        return;
+    const bool wavesDone_ =
+        m_State.m_WaveIndex >= static_cast<i32>(m_Catalog.m_Encounter.m_Waves.size());
+    if (wavesDone_ && CountLiving(Faction::Enemy) == 0) {
+        m_State.m_Phase = BattlePhase::Victory;
+        SetFeedback("VICTORY  -  F RELEASE  R RETRY");
+    }
+}
+
+void Sim::SpawnWave(const WaveDef& wave)
+{
+    for (const SpawnDef& spawn_ : wave.m_Spawns) {
+        const UnitDef* def_ = m_Catalog.FindUnit(spawn_.m_Unit);
+        if (def_ != nullptr)
+            SpawnUnit(*def_, spawn_.m_Position, Faction::Enemy);
+    }
+}
+
+u32 Sim::SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction)
+{
+    Unit unit_;
+    unit_.m_Id = m_State.m_NextId++;
+    unit_.m_DefId = def.m_Id;
+    unit_.m_Faction = faction;
+    unit_.m_Role = def.m_Role;
+    unit_.m_Position = ClampToArena(position, def.m_Radius);
+    unit_.m_Health = def.m_Health;
+    unit_.m_MaxHealth = def.m_Health;
+    unit_.m_Radius = def.m_Radius;
+    unit_.m_Speed = def.m_Speed;
+    unit_.m_AttackDamage = def.m_AttackDamage;
+    unit_.m_AttackRange = def.m_AttackRange;
+    unit_.m_AttackIntervalTicks = def.m_AttackIntervalTicks;
+    unit_.m_AggroRange = def.m_AggroRange;
+    unit_.m_SlotCost = def.m_SlotCost;
+    unit_.m_Alive = true;
+    unit_.m_State = UnitState::Idle;
+    m_State.m_Units.push_back(unit_);
+    RecountSlots();
+    return unit_.m_Id;
+}
+
+void Sim::KillUnit(Unit& unit)
+{
+    if (!unit.m_Alive)
+        return;
+    unit.m_Alive = false;
+    unit.m_Health = 0;
+    unit.m_State = UnitState::Dead;
+    unit.m_Velocity = {};
+    if (unit.m_Faction == Faction::Enemy) {
+        const UnitDef* def_ = m_Catalog.FindUnit(unit.m_DefId);
+        Corpse corpse_;
+        corpse_.m_Id = m_State.m_NextId++;
+        corpse_.m_SourceUnit = unit.m_DefId;
+        corpse_.m_RaisesTo = def_ != nullptr ? def_->m_RaisesTo : std::string{};
+        corpse_.m_Position = unit.m_Position;
+        corpse_.m_Consumed = false;
+        if (!corpse_.m_RaisesTo.empty())
+            m_State.m_Corpses.push_back(corpse_);
+    }
+}
+
+void Sim::RecountSlots()
+{
+    i32 used_ = 0;
+    for (const Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Alive && unit_.m_Faction == Faction::Ally)
+            used_ += unit_.m_SlotCost;
+    }
+    m_State.m_BindingUsed = used_;
+}
+
+Unit* Sim::FindUnitMut(u32 id)
+{
+    for (Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Id == id)
+            return &unit_;
+    }
+    return nullptr;
+}
+
+Unit* Sim::FindPlayerMut()
+{
+    return FindUnitMut(m_State.m_PlayerId);
+}
+
+bool Sim::WaveCleared() const
+{
+    return CountLiving(Faction::Enemy) == 0;
+}
+
+Vec2 Sim::ClampToArena(const Vec2& position, f32 radius) const
+{
+    return {Clamp(position.x, radius, m_Catalog.m_Encounter.m_ArenaWidth - radius),
+            Clamp(position.y, radius, m_Catalog.m_Encounter.m_ArenaHeight - radius)};
+}
+
+u32 Sim::PickEnemyTarget(const Unit& unit) const
+{
+    const Unit* best_ = nullptr;
+    f32 bestScore_ = 0.0f;
+    for (const Unit& other_ : m_State.m_Units) {
+        if (!other_.m_Alive)
+            continue;
+        if (other_.m_Faction != Faction::Player && other_.m_Faction != Faction::Ally)
+            continue;
+        const f32 dist_ = Distance(unit.m_Position, other_.m_Position);
+        if (dist_ > unit.m_AggroRange)
+            continue;
+        // Prefer a nearby ally over the player so the army draws pressure.
+        const f32 score_ = other_.m_Faction == Faction::Ally ? dist_ * 0.75f : dist_;
+        if (best_ == nullptr || score_ < bestScore_ ||
+            (score_ == bestScore_ && other_.m_Id < best_->m_Id)) {
+            best_ = &other_;
+            bestScore_ = score_;
+        }
+    }
+    if (best_ != nullptr)
+        return best_->m_Id;
+    const Unit* player_ = Player();
+    return player_ != nullptr && player_->m_Alive ? player_->m_Id : 0;
+}
+
+u32 Sim::PickAllyTarget(const Unit& unit) const
+{
+    const Unit* player_ = Player();
+    const Unit* best_ = nullptr;
+    f32 bestDist_ = 0.0f;
+    for (const Unit& other_ : m_State.m_Units) {
+        if (!other_.m_Alive || other_.m_Faction != Faction::Enemy)
+            continue;
+        const f32 dist_ = Distance(unit.m_Position, other_.m_Position);
+        bool eligible_ = false;
+        if (m_State.m_Order == OrderKind::Recall) {
+            // Recall leashes fights to the necromancer so distant allies disengage and return.
+            eligible_ = player_ != nullptr &&
+                        Distance(player_->m_Position, other_.m_Position) <=
+                            m_Catalog.m_Combat.m_Orders.m_RecallLeash;
+        } else {
+            const f32 fromPoint_ = m_State.m_HasAssaultPoint
+                                       ? Distance(m_State.m_AssaultPoint, other_.m_Position)
+                                       : dist_;
+            eligible_ = dist_ <= m_Catalog.m_Combat.m_Orders.m_AssaultEngage ||
+                        fromPoint_ <= m_Catalog.m_Combat.m_Orders.m_AssaultEngage;
+        }
+        if (!eligible_)
+            continue;
+        if (best_ == nullptr || dist_ < bestDist_ ||
+            (dist_ == bestDist_ && other_.m_Id < best_->m_Id)) {
+            best_ = &other_;
+            bestDist_ = dist_;
+        }
+    }
+    return best_ != nullptr ? best_->m_Id : 0;
+}
+
+} // namespace Rn

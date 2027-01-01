@@ -45,7 +45,7 @@ def check(path, windows=True):
         if total > MAX_RATIO * max(size, 1):
             errors.append("Overall expansion exceeds 200x.")
 
-        required = ["JamGame.exe" if windows else "JamGame", ".itch.toml",
+        required = ["ReluctantNecromancer.exe" if windows else "ReluctantNecromancer", ".itch.toml",
                     "THIRD_PARTY_LICENSES.txt", "CREDITS.md"]
         for name in required:
             if name not in names:

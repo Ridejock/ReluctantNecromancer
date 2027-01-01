@@ -1,0 +1,24 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    uses: Ridejock/Emerald/.github/workflows/game.yml@0c7530b40cc4f6746c82bdea2abffc31b7125c70
+    with:
+      presets: release
+      platforms: windows
+      package-preset: release
+      cmake-target: package
+      itch-user: ""

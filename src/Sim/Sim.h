@@ -1,0 +1,139 @@
+#pragma once
+
+#include "Types.h"
+
+#include <string>
+#include <vector>
+
+namespace Rn {
+
+struct Unit {
+    u32 m_Id = 0;
+    std::string m_DefId;
+    Faction m_Faction = Faction::Enemy;
+    UnitRole m_Role = UnitRole::Infantry;
+    Vec2 m_Position;
+    Vec2 m_Velocity;
+    i32 m_Health = 0;
+    i32 m_MaxHealth = 0;
+    f32 m_Radius = 10.0f;
+    f32 m_Speed = 0.0f;
+    i32 m_AttackDamage = 0;
+    f32 m_AttackRange = 0.0f;
+    i32 m_AttackIntervalTicks = 0;
+    i32 m_AttackCooldown = 0;
+    f32 m_AggroRange = 0.0f;
+    i32 m_SlotCost = 1;
+    UnitState m_State = UnitState::Idle;
+    u32 m_TargetId = 0;
+    i32 m_RiseTicks = 0;
+    bool m_Alive = true;
+    bool m_DebugLockTarget = false;
+};
+
+struct Corpse {
+    u32 m_Id = 0;
+    std::string m_SourceUnit;
+    std::string m_RaisesTo;
+    Vec2 m_Position;
+    bool m_Consumed = false;
+};
+
+struct Projectile {
+    u32 m_Id = 0;
+    Vec2 m_Position;
+    Vec2 m_Velocity;
+    f32 m_Radius = 4.0f;
+    i32 m_Damage = 0;
+    f32 m_RemainingRange = 0.0f;
+    bool m_Alive = true;
+};
+
+struct SimState {
+    i32 m_Tick = 0;
+    BattlePhase m_Phase = BattlePhase::Playing;
+    OrderKind m_Order = OrderKind::Recall;
+    Vec2 m_AssaultPoint;
+    bool m_HasAssaultPoint = false;
+    i32 m_BindingUsed = 0;
+    i32 m_BindingMax = 3;
+    i32 m_SoulBoltCooldown = 0;
+    i32 m_RaiseCooldown = 0;
+    i32 m_PlayerInvuln = 0;
+    i32 m_WaveIndex = 0;
+    i32 m_WaveWait = 0;
+    i32 m_RaiseWait = 0;
+    bool m_WaveSpawned = false;
+    bool m_HasRaised = false;
+    u32 m_NextId = 1;
+    u32 m_PlayerId = 0;
+    std::string m_Feedback;
+    i32 m_FeedbackTicks = 0;
+    std::vector<Unit> m_Units;
+    std::vector<Corpse> m_Corpses;
+    std::vector<Projectile> m_Projectiles;
+};
+
+class Sim {
+public:
+    [[nodiscard]] bool Start(const Catalog& catalog, std::string& error);
+    void Reset();
+    void Step(const InputFrame& input);
+
+    [[nodiscard]] const SimState& GetState() const { return m_State; }
+    [[nodiscard]] const Catalog& GetCatalog() const { return m_Catalog; }
+    [[nodiscard]] u64 Hash() const;
+
+    [[nodiscard]] const Unit* FindUnit(u32 id) const;
+    [[nodiscard]] const Unit* Player() const;
+    [[nodiscard]] i32 CountLiving(Faction faction) const;
+    [[nodiscard]] i32 CountEligibleCorpses() const;
+    [[nodiscard]] i32 CountRaiseableNear(const Vec2& cursor) const;
+    [[nodiscard]] RaiseBlock QueryRaise(const Vec2& cursor) const;
+    [[nodiscard]] i32 WaveCount() const;
+    [[nodiscard]] i32 NextWaveTicks() const;
+    [[nodiscard]] i32 UpcomingWaveNumber() const;
+    [[nodiscard]] bool CurrentWaveSpawned() const;
+
+    // Test helpers: still go through the same spawn/damage rules as play.
+    u32 DebugSpawn(const std::string& unitId, const Vec2& position);
+    void DebugSetPlayerPosition(const Vec2& position);
+    void DebugSetUnitPosition(u32 id, const Vec2& position);
+    void DebugDamage(u32 id, i32 amount);
+    void DebugSetProjectile(const Vec2& position, const Vec2& velocity, f32 remainingRange);
+    void DebugForceTarget(u32 unitId, u32 targetId);
+
+private:
+    void SetFeedback(std::string text);
+    void TickTimers();
+    void ApplyPlayerInput(const InputFrame& input);
+    void TryFire(const InputFrame& input);
+    void TryRaise(const InputFrame& input);
+    void TryOrders(const InputFrame& input);
+    void TryRelease(const InputFrame& input);
+    void UpdateAi();
+    void MoveUnits();
+    void SeparateUnits();
+    void ResolveAttacks();
+    void UpdateProjectiles();
+    void ResolveDeaths();
+    void UpdateWaves();
+    void CheckEnd();
+    void SpawnWave(const WaveDef& wave);
+    u32 SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction);
+    void KillUnit(Unit& unit);
+    void RecountSlots();
+    [[nodiscard]] Unit* FindUnitMut(u32 id);
+    [[nodiscard]] Unit* FindPlayerMut();
+    [[nodiscard]] bool WaveCleared() const;
+    [[nodiscard]] Vec2 ClampToArena(const Vec2& position, f32 radius) const;
+    [[nodiscard]] u32 PickEnemyTarget(const Unit& unit) const;
+    [[nodiscard]] u32 PickAllyTarget(const Unit& unit) const;
+
+    Catalog m_Catalog;
+    SimState m_State;
+    SimState m_Start;
+    bool m_Started = false;
+};
+
+} // namespace Rn

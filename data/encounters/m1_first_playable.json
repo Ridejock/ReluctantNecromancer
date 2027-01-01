@@ -1,0 +1,32 @@
+{
+  "id": "m1_first_playable",
+  "arena": {
+    "width": 1280,
+    "height": 720
+  },
+  "player": {
+    "unit": "necromancer",
+    "x": 320,
+    "y": 360
+  },
+  "bindingSlots": 3,
+  "waves": [
+    {
+      "delay": 1.2,
+      "spawns": [
+        { "unit": "crown_infantry", "x": 980, "y": 360 }
+      ]
+    },
+    {
+      "delay": 2.0,
+      "requireRaise": true,
+      "raiseTimeout": 14,
+      "spawns": [
+        { "unit": "crown_infantry", "x": 80, "y": 160 },
+        { "unit": "crown_infantry", "x": 80, "y": 560 },
+        { "unit": "crown_infantry", "x": 1200, "y": 160 },
+        { "unit": "crown_infantry", "x": 1200, "y": 560 }
+      ]
+    }
+  ]
+}

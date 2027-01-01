@@ -3,9 +3,9 @@ cmake_minimum_required(VERSION 3.24)
 # Bundle the C/C++ runtime so players do not need the Visual C++ Redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(JamGame
+project(ReluctantNecromancer
     VERSION 0.1.0
-    DESCRIPTION "Generic Emerald project"
+    DESCRIPTION "The Reluctant Necromancer"
     LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -32,20 +32,39 @@ FetchContent_Declare(Emerald
     GIT_TAG        0c7530b40cc4f6746c82bdea2abffc31b7125c70)
 FetchContent_MakeAvailable(Emerald)
 
-add_executable(JamGame src/main.cpp)
-target_link_libraries(JamGame PRIVATE Emerald::Emerald)
-emerald_add_shaders(JamGame)
-emerald_set_warnings(JamGame)
+# Headless simulation: no Emerald, no window, no GPU. JSON stays in Data.cpp.
+add_library(ReluctantNecromancerSim STATIC
+    src/Sim/Data.cpp
+    src/Sim/Hash.cpp
+    src/Sim/Sim.cpp)
+target_include_directories(ReluctantNecromancerSim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ReluctantNecromancerSim PRIVATE nlohmann_json::nlohmann_json)
+emerald_set_warnings(ReluctantNecromancerSim)
 
-add_custom_target(JamGameContent ALL
+add_executable(ReluctantNecromancer src/main.cpp)
+target_link_libraries(ReluctantNecromancer PRIVATE Emerald::Emerald ReluctantNecromancerSim)
+emerald_add_shaders(ReluctantNecromancer)
+emerald_set_warnings(ReluctantNecromancer)
+
+add_custom_target(ReluctantNecromancerContent ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:JamGame>/assets"
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:ReluctantNecromancer>/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:JamGame>/data"
+            "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:ReluctantNecromancer>/data"
     VERBATIM)
-add_dependencies(JamGame JamGameContent)
+add_dependencies(ReluctantNecromancer ReluctantNecromancerContent)
 
 enable_testing()
+
+add_executable(ReluctantNecromancerTests
+    tests/TestMain.cpp
+    tests/SimTests.cpp)
+target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim)
+target_compile_definitions(ReluctantNecromancerTests PRIVATE
+    RN_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+emerald_set_warnings(ReluctantNecromancerTests)
+add_test(NAME ReluctantNecromancerTests COMMAND ReluctantNecromancerTests)
+
 include(cmake/Packaging.cmake)
 
 # Package and check the archive whenever CTest runs (including CI).
