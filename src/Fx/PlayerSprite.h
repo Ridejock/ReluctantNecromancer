@@ -1,22 +1,11 @@
 #pragma once
 
+#include "SpriteAtlas.h"
 #include "Sim/Sim.h"
 
 #include <string>
 
 namespace Rn {
-
-struct SpritePoint {
-    i32 m_X = 0;
-    i32 m_Y = 0;
-};
-
-struct SpriteColor {
-    f32 m_R = 1.0f;
-    f32 m_G = 1.0f;
-    f32 m_B = 1.0f;
-    f32 m_A = 1.0f;
-};
 
 struct PlayerMarkerDef {
     bool m_Enabled = true;
@@ -47,16 +36,8 @@ struct PlayerSpriteDef {
     SpritePoint m_PalmNorth{38, 27};
     SpritePoint m_PalmWest{12, 35};
     PlayerMarkerDef m_Marker;
-};
 
-enum class SpriteFacing : u8 { South, East, North, West };
-enum class SpriteSheet : u8 { Idle, Walk, Cast };
-
-struct SpritePose {
-    SpriteSheet m_Sheet = SpriteSheet::Idle;
-    i32 m_Column = 0;
-    i32 m_Row = 0;
-    bool m_FlipX = false;
+    [[nodiscard]] SpriteCell Cell() const;
 };
 
 // Presentation-only protagonist animation. Reads sim snapshots and never writes sim state.
@@ -89,9 +70,6 @@ public:
 private:
     void ApplyDisplacement(const Vec2& delta);
     void BeginCast(const Vec2& direction);
-    [[nodiscard]] SpriteFacing FacingFrom(const Vec2& delta, SpriteFacing fallback) const;
-    [[nodiscard]] i32 FacingRow(SpriteFacing facing) const;
-    [[nodiscard]] i32 IdleColumn(SpriteFacing facing) const;
 
     PlayerSpriteDef m_Def;
     SpriteFacing m_Facing = SpriteFacing::South;

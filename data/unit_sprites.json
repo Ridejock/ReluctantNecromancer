@@ -1,0 +1,85 @@
+{
+  "cellWidth": 48,
+  "cellHeight": 48,
+  "anchorX": 24,
+  "anchorY": 47,
+  "scale": 1,
+  "healthBarPad": 3,
+  "healthBarWidth": 28,
+  "healthBarHeight": 3,
+  "hideFullHealthBar": true,
+  "facingHold": 0.7,
+  "facingMinSpeed": 40,
+  "facingMinDistance": 10,
+  "facingAxisRatio": 0.55,
+  "facingConfirmTicks": 36,
+  "combatFacingConfirmTicks": 4,
+  "combatAxisBandLow": 0.37,
+  "combatAxisBandHigh": 0.8,
+  "walkFrames": 4,
+  "walkPixelsPerFrame": 7.5,
+  "walkMinDistance": 0.75,
+  "riseStartAlpha": 0.82,
+  "riseStartReveal": 0.55,
+  "riseFxDim": 0.08,
+  "riseReadFraction": 1.0,
+  "lifecycleAnchorX": 24,
+  "lifecycleAnchorY": 39,
+  "fallMs": 100,
+  "raiseLowMs": 180,
+  "undeadDeathMs": 700,
+  "allyRing": {
+    "radiusScale": 1.15,
+    "radiusPad": 2,
+    "radiusGrow": 0,
+    "color": { "r": 0.45, "g": 0.95, "b": 0.72, "a": 0.28 }
+  },
+  "windupRing": {
+    "radiusScale": 1.15,
+    "radiusPad": 3,
+    "radiusGrow": 6,
+    "color": { "r": 0.95, "g": 0.90, "b": 0.40, "a": 0.70 }
+  },
+  "undeadTint": {
+    "enabled": true,
+    "radius": 11,
+    "color": { "r": 0.28, "g": 0.42, "b": 0.38, "a": 0.38 }
+  },
+  "units": {
+    "crown_infantry": {
+      "idle": "assets/sprites/crown_infantry_idle.png",
+      "walk": "assets/sprites/crown_infantry_walk.png",
+      "characterHeight": 38,
+      "death": "assets/sprites/crown_infantry_death.png",
+      "attack": {
+        "sprite": "assets/sprites/crown_infantry_attack.png",
+        "windupMs": 90,
+        "strikeMs": 80,
+        "recoveryMs": 120
+      }
+    },
+    "undead_infantry": {
+      "idle": "assets/sprites/undead_infantry_idle.png",
+      "walk": "assets/sprites/undead_infantry_walk.png",
+      "characterHeight": 36,
+      "death": "assets/sprites/undead_infantry_death.png",
+      "raise": "assets/sprites/undead_infantry_raise.png",
+      "attack": {
+        "sprite": "assets/sprites/undead_infantry_attack.png",
+        "windupMs": 260,
+        "strikeMs": 140,
+        "recoveryMs": 220
+      }
+    },
+    "crown_archer": {
+      "idle": "assets/sprites/crown_archer_idle.png",
+      "walk": "assets/sprites/crown_archer_walk.png",
+      "characterHeight": 37
+    },
+    "undead_archer": {
+      "idle": "assets/sprites/undead_archer_idle.png",
+      "walk": "assets/sprites/undead_archer_walk.png",
+      "characterHeight": 35
+    }
+  }
+}

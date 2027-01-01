@@ -1,0 +1,73 @@
+# Infantry sprites
+
+This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, and the archer placeholders with the locked idle and walk sheets. Shieldbearers of both factions keep their placeholder shapes. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
+
+Authoritative art rules are in `docs/infantry-sprite-contract.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
+
+## Assets
+
+| File | Layout | Art height |
+|---|---|---|
+| `assets/sprites/crown_infantry_idle.png` | 144×48, South / East / North | 38 px |
+| `assets/sprites/undead_infantry_idle.png` | 144×48, South / East / North | 36 px |
+| `assets/sprites/crown_infantry_walk.png` | 192×144, 4 columns × South / East / North | 38 px contact, 39 px passing |
+| `assets/sprites/undead_infantry_walk.png` | 192×144, 4 columns × South / East / North | 36 px contact, 37 px passing |
+| `assets/sprites/crown_infantry_attack.png` | 144×144, wind-up / strike / recovery × South / East / North | 38 px |
+| `assets/sprites/undead_infantry_attack.png` | 144×144, wind-up / strike / recovery × South / East / North | 36 px |
+| `assets/sprites/crown_archer_idle.png` | 144×48, South / East / North | 37 px |
+| `assets/sprites/undead_archer_idle.png` | 144×48, South / East / North | 35 px |
+| `assets/sprites/crown_archer_walk.png` | 192×144, 4 columns × South / East / North | 37 px contact, 38 px passing |
+| `assets/sprites/undead_archer_walk.png` | 192×144, 4 columns × South / East / North | 35 px contact, 36 px passing |
+
+West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
+
+Each unit is placed by the fixed cell anchor `(24, 47)` at the sim feet. Placement never uses the lowest opaque pixel or trimmed bounds: Undead blade tips reach row 47 and are not foot anchors. Crown cloth stays red; Undead skin stays grey-green.
+
+## Facing and animation
+
+The protagonist still uses the instant rule: any nonzero horizontal component faces East/West; otherwise North/South. Infantry use the same shared helpers with data-driven hysteresis so crowd separation does not flicker facing:
+
+- `facingHold` keeps a new facing for a short time.
+- `facingMinSpeed` and `facingMinDistance` ignore slow separation pushes.
+- `facingAxisRatio` requires `|dx| > ratio * |dy|` before switching to East/West.
+- `facingConfirmTicks` requires a candidate facing to persist before it replaces the current one.
+- `combatAxisBandLow` and `combatAxisBandHigh` bound the diagonal hysteresis band used by combat facing (optional; defaults 0.45 and 0.8, the shipped data uses 0.37 and 0.8).
+
+Movement facing uses that smoothing. `facingAxisRatio` (0.55) stays the nominal boundary for movement facing.
+
+Combat facing (wind-up, strike, recovery and the gaps between swings) adds a hysteresis band around the diagonal, `combatAxisBandLow` to `combatAxisBandHigh` (0.37 to 0.8). A combat facing is valid when it is the facing the 0.55 rule requires for the current target, or when the target's axis ratio `|dx| / |dy|` lies inside the band and the held facing still points toward the target on its own axis (East needs `dx > 0`, West `dx < 0`, South `dy > 0`, North `dy < 0`). While the current facing is valid, the unit keeps it.
+
+- Strike: every strike frame faces the current target, but only turns when the held facing is not valid under the band. A strike that starts without a wind-up aims the same way.
+- Wind-up: at wind-up start the unit aims at the target unless the held facing is already valid, or it still points toward the target, or the turn would undo a facing change from fewer than 10 ticks earlier. During wind-up, a facing that is not valid is corrected after `combatFacingConfirmTicks`, or after 8 ticks when the held facing still points toward the target. Units without an attack sheet (archers) aim at wind-up start as before.
+- Recovery and between swings: a facing that is not valid is corrected after `combatFacingConfirmTicks`, unless that turn would undo a facing change from fewer than 10 ticks earlier.
+- A one-tick drop out of Attack or Wind-up (Seek/Regroup retarget flicker) keeps the combat facing.
+- When combat facing ends, the unit keeps that facing and movement must pass the normal hold and confirm before turning. Facing is kept when stopped. The player keeps instant input facing.
+
+Melee attack art is optional per unit in `unit_sprites.json`. A unit with no `attack` entry keeps idle and walk. Crown uses wind-up 90 ms, strike 80 ms, recovery 120 ms. Undead uses 260 / 140 / 220 ms. The first hit enters strike on the sim damage tick, then recovery. Later hits start wind-up when the remaining cooldown is within the wind-up duration and the target is valid and in range. Strike begins on the damage tick. An invulnerable target holds the wind-up pose until the hit lands. Leaving range, losing the target, death, or raise cuts the attack pose immediately. West mirrors the East row. The foot anchor stays `(24, 47)`.
+
+Archers use the same walk cadence as infantry: one frame every 7.5 px of actual movement, last-facing idle when stopped, West mirrored from East, anchor `(24, 47)`. During wind-up and fire they keep the idle pose and face the target. `attack` stays optional so a later bow-draw atlas can map onto the existing 0.28 s wind-up. The Undead South bow tip reaches row 47, so archers are placed by the foot anchor.
+
+Walk uses the same shared distance accumulator as the player. One of `walkFrames` frames advances every `walkPixelsPerFrame` (7.5) of actual movement, about 14 fps at 105 px/s. Blocked or tiny jostle below `walkMinDistance` does not advance. Phase is kept across turns. Idle is shown when stopped. Walk rows are South / East / North; West is a whole-cell `FlipX` of East. The passing-frame bob is baked upward in the art; the draw origin stays on `(24, 47)`.
+
+## Readability kept from the placeholders
+
+- Ally ground rings, assault/recall markers, raise runes, hit sparks, death bursts and release wisps still attach to unit positions. Ally and windup ring size and color live in `unit_sprites.json`. A cool Undead foot tint keeps allies readable against the floor.
+- Hit flashes use the same additive overlay as the player.
+- Health bars sit `characterHeight + healthBarPad` above the feet, so Crown bars sit slightly higher than Undead bars. Bars are thinner, and `hideFullHealthBar` hides a full-health bar.
+- Crown infantry corpses use the death sheet. The fall pose is cosmetic and lasts `fallMs`; the corpse is eligible immediately. Undead infantry show a transient defeat pose for `undeadDeathMs` and never become corpses. The 0.4 s infantry raise shows the low pose for 0–179 ms and the kneel from `raiseLowMs` until activation, then the directional idle. Lifecycle poses use anchor `(24, 39)`. Idle returns to `(24, 47)` at the same world position. Raise particles and the ground flash are dimmed and shrunk by `riseFxDim` while they overlap the rising unit. Presentation does not extend rise time.
+- F2 draws collision circles at the feet, plus the existing ranges and targets.
+- Units Y-sort by feet. The player still draws on top of the army, with the warm foot ring.
+
+## Capture
+
+```text
+ReluctantNecromancer --stage infantry --shot infantry-battle.png
+ReluctantNecromancer --stage infantrywalk --facing e --shot infantry-walk-e.png
+ReluctantNecromancer --stage infantrymelee --melee first --shot infantry-melee-first.png
+```
+
+`--stage infantry` places Crown and Undead infantry in several facings, keeps archer and shieldbearer placeholders, and puts the player in the allied crowd.
+
+## Tests
+
+Headless tests cover signed movement facing, dead-zone diagonals, attack and windup facing toward a perpendicular target, crowd jostle flicker, instant player facing, the fixed anchor and West mirror `x = 47 - x`, `unit_sprites.json` validation including unknown fields, missing fields, bounds, unresolved unit and sprite references, absolute and parent paths, Y-sort with the player on top, rise presentation that does not exceed the sim rise time, health-bar height and full-health hiding, shared player anchor math, and sim-hash invariance with unit sprite presentation on or off.

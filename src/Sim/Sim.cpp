@@ -844,6 +844,7 @@ void Sim::ResolveAttacks()
         if (target_->m_Faction == Faction::Player && m_State.m_PlayerInvuln > 0)
             continue;
         target_->m_Health -= unit_.m_AttackDamage;
+        unit_.m_LastHitTick = m_State.m_Tick;
         unit_.m_AttackCooldown = unit_.m_AttackIntervalTicks;
         if (target_->m_Faction == Faction::Player)
             m_State.m_PlayerInvuln = m_Catalog.m_Combat.m_Player.m_HitInvulnTicks;
