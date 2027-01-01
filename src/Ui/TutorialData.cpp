@@ -126,6 +126,31 @@ bool ReadString(const Json& object, const char* key, const std::string& path, st
     return true;
 }
 
+bool ReadNumber(const Json& object, const char* key, const std::string& path, f32& out,
+                std::string& error)
+{
+    if (!object.contains(key))
+        return Fail(error, path + "." + key, std::string("missing '") + key + "'");
+    if (!object.at(key).is_number())
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be a number");
+    out = object.at(key).get<f32>();
+    if (!(out > 0.0f))
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be positive");
+    return true;
+}
+
+bool ReadInt(const Json& object, const char* key, const std::string& path, i32& out, std::string& error)
+{
+    if (!object.contains(key))
+        return Fail(error, path + "." + key, std::string("missing '") + key + "'");
+    if (!object.at(key).is_number_integer())
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be an integer");
+    out = object.at(key).get<i32>();
+    if (out < 1)
+        return Fail(error, path + "." + key, std::string("'") + key + "' must be at least 1");
+    return true;
+}
+
 bool ReadBool(const Json& object, const char* key, const std::string& path, bool& out,
               std::string& error, bool required)
 {
@@ -215,7 +240,7 @@ bool LoadTutorial(const std::filesystem::path& path, TutorialDef& def, std::stri
         return Fail(error, "tutorial", "expected object");
     if (!RejectUnknown(root_,
                        {"placeholder", "dismissHint", "pauseTitle", "pauseReplayHint",
-                        "pauseToggleHint", "capacityIncrease", "prompts"},
+                        "pauseToggleHint", "capacityIncrease", "panel", "prompts"},
                        "tutorial", error))
         return false;
 
@@ -231,6 +256,27 @@ bool LoadTutorial(const std::filesystem::path& path, TutorialDef& def, std::stri
     if (!ReadString(root_, "pauseToggleHint", "tutorial", def.m_PauseToggleHint, error))
         return false;
     if (!ReadString(root_, "capacityIncrease", "tutorial", def.m_CapacityIncrease, error))
+        return false;
+    if (!root_.contains("panel") || !root_.at("panel").is_object())
+        return Fail(error, "tutorial.panel", "expected object");
+    const Json& panel_ = root_.at("panel");
+    if (!RejectUnknown(panel_,
+                       {"width", "height", "marginX", "bottom", "textScale", "hintScale", "pauseScale"},
+                       "tutorial.panel", error))
+        return false;
+    if (!ReadNumber(panel_, "width", "tutorial.panel", def.m_Panel.m_Width, error))
+        return false;
+    if (!ReadNumber(panel_, "height", "tutorial.panel", def.m_Panel.m_Height, error))
+        return false;
+    if (!ReadNumber(panel_, "marginX", "tutorial.panel", def.m_Panel.m_MarginX, error))
+        return false;
+    if (!ReadNumber(panel_, "bottom", "tutorial.panel", def.m_Panel.m_Bottom, error))
+        return false;
+    if (!ReadInt(panel_, "textScale", "tutorial.panel", def.m_Panel.m_TextScale, error))
+        return false;
+    if (!ReadInt(panel_, "hintScale", "tutorial.panel", def.m_Panel.m_HintScale, error))
+        return false;
+    if (!ReadInt(panel_, "pauseScale", "tutorial.panel", def.m_Panel.m_PauseScale, error))
         return false;
     if (!root_.contains("prompts") || !root_.at("prompts").is_array())
         return Fail(error, "tutorial.prompts", "expected array");

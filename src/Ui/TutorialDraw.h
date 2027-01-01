@@ -7,7 +7,7 @@
 namespace Rn {
 
 void DrawTutorialPrompt(Emerald::Renderer2D& renderer, const Emerald::Vec2i& pixels,
-                        const TutorialView& view);
+                        const TutorialView& view, const TutorialPanelDef& panel);
 void DrawTutorialPause(Emerald::Renderer2D& renderer, const Emerald::Vec2i& pixels,
                        const TutorialDirector& director);
 void DrawCapacityIncrease(Emerald::Renderer2D& renderer, const Emerald::Vec2i& pixels,

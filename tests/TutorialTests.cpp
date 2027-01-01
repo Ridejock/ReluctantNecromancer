@@ -14,6 +14,7 @@
 #endif
 
 using Rn::i32;
+using Rn::u32;
 
 namespace {
 
@@ -69,6 +70,7 @@ TEST(TutorialUnknownFieldAndTriggerFail)
       "pauseReplayHint": "x",
       "pauseToggleHint": "x",
       "capacityIncrease": "x",
+      "panel": {"width": 100, "height": 40, "marginX": 10, "bottom": 80, "textScale": 2, "hintScale": 1, "pauseScale": 2},
       "surprise": 1,
       "prompts": [{"id": "a", "text": "t", "trigger": "playing", "complete": "moved_and_fired"}]
     })");
@@ -83,6 +85,7 @@ TEST(TutorialUnknownFieldAndTriggerFail)
       "pauseReplayHint": "x",
       "pauseToggleHint": "x",
       "capacityIncrease": "x",
+      "panel": {"width": 100, "height": 40, "marginX": 10, "bottom": 80, "textScale": 2, "hintScale": 1, "pauseScale": 2},
       "prompts": [{"id": "a", "text": "t", "trigger": "timer", "complete": "moved_and_fired"}]
     })");
     CHECK(!Rn::LoadTutorial(dir_ / "bad.json", def_, error_));
@@ -163,6 +166,74 @@ TEST(TutorialDoesNotAlterSimHash)
         director_.Observe(a_, input_, false);
     }
     CHECK_EQ(a_.GetSim().Hash(), b_.GetSim().Hash());
+}
+
+TEST(TutorialAssaultDoesNotCompleteBeforePrompt)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    Rn::TutorialDirector director_;
+    director_.Start(LoadTutorialOrDie());
+    Rn::InputFrame assault_;
+    assault_.m_Assault = true;
+    assault_.m_Aim = {400.0f, 360.0f};
+    campaign_.Step(assault_);
+    director_.Observe(campaign_, assault_, false);
+    CHECK(!director_.Completed("assault"));
+    CHECK(director_.View().m_Id != "assault");
+}
+
+TEST(TutorialCapacityWaitsForBlockedRaise)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    Rn::TutorialDirector director_;
+    director_.Start(LoadTutorialOrDie());
+    Rn::Sim& sim_ = campaign_.GetSim();
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    for (int i_ = 0; i_ < 3; ++i_) {
+        const u32 enemy_ = sim_.DebugSpawn("crown_infantry", {430.0f, 360.0f});
+        sim_.DebugDamage(enemy_, 1000);
+        Rn::InputFrame raise_;
+        raise_.m_Raise = true;
+        raise_.m_Aim = sim_.GetState().m_Corpses.back().m_Position;
+        campaign_.Step(raise_);
+        director_.Observe(campaign_, raise_, false);
+        for (int t_ = 0; t_ < catalog_.m_Combat.m_Raise.m_CooldownTicks + 1; ++t_) {
+            campaign_.Step({});
+            director_.Observe(campaign_, {}, false);
+        }
+    }
+    CHECK_EQ(sim_.GetState().m_BindingUsed, 3);
+    CHECK(!director_.Completed("at_capacity"));
+    for (int i_ = 0; i_ < 8 && director_.View().m_Id != "at_capacity"; ++i_) {
+        if (director_.View().m_Visible)
+            director_.Observe(campaign_, {}, true);
+        campaign_.Step({});
+        director_.Observe(campaign_, {}, false);
+    }
+    const u32 extra_ = sim_.DebugSpawn("crown_infantry", {448.0f, 360.0f});
+    sim_.DebugDamage(extra_, 1000);
+    Rn::InputFrame blocked_;
+    blocked_.m_Raise = true;
+    blocked_.m_Aim = sim_.GetState().m_Corpses.back().m_Position;
+    campaign_.Step(blocked_);
+    director_.Observe(campaign_, blocked_, false);
+    CHECK(!director_.Completed("at_capacity"));
+    for (int i_ = 0; i_ < 8 && director_.View().m_Id != "at_capacity"; ++i_) {
+        if (director_.View().m_Visible)
+            director_.Observe(campaign_, {}, true);
+        campaign_.Step({});
+        director_.Observe(campaign_, {}, false);
+    }
+    CHECK(director_.View().m_Id == "at_capacity");
+    campaign_.Step(blocked_);
+    director_.Observe(campaign_, blocked_, false);
+    CHECK(director_.Completed("at_capacity"));
 }
 
 TEST(Act1CampaignFilesArePlaceholders)

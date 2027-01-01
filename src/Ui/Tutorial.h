@@ -35,6 +35,16 @@ struct TutorialPromptDef {
     bool m_Pause = false;
 };
 
+struct TutorialPanelDef {
+    f32 m_Width = 640.0f;
+    f32 m_Height = 72.0f;
+    f32 m_MarginX = 360.0f;
+    f32 m_Bottom = 168.0f;
+    i32 m_TextScale = 2;
+    i32 m_HintScale = 1;
+    i32 m_PauseScale = 2;
+};
+
 struct TutorialDef {
     bool m_Placeholder = false;
     std::string m_DismissHint;
@@ -42,6 +52,7 @@ struct TutorialDef {
     std::string m_PauseReplayHint;
     std::string m_PauseToggleHint;
     std::string m_CapacityIncrease;
+    TutorialPanelDef m_Panel;
     std::vector<TutorialPromptDef> m_Prompts;
 };
 
@@ -91,6 +102,8 @@ private:
     bool m_Continued = false;
     bool m_RaisedEver = false;
     bool m_RaiseAtCapacity = false;
+    bool m_BlockedRaise = false;
+    bool m_SawBlockedRaise = false;
     i32 m_LastEncounter = -1;
     i32 m_LastAllyCount = 0;
 };

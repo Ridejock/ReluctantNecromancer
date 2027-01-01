@@ -3070,7 +3070,8 @@ private:
                                    "PAUSED", {1.0f, 1.0f, 1.0f, 1.0f}, 3);
             Rn::DrawTutorialPause(renderer, pixels, m_Tutorial);
         }
-        Rn::DrawTutorialPrompt(renderer, pixels, m_Tutorial.View());
+        if (!m_Paused)
+            Rn::DrawTutorialPrompt(renderer, pixels, m_Tutorial.View(), m_TutorialDef.m_Panel);
         Rn::DrawCapacityIncrease(renderer, pixels, m_CapacityText_, m_CapacityTicks, m_CapacityDuration);
         const f32 banner_ = m_Effects.Enabled() ? juice_.m_BannerFade : 1.0f;
         if (state_.m_Phase == Rn::BattlePhase::Victory) {

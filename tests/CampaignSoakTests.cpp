@@ -200,7 +200,7 @@ bool PlayEncounter(Rn::Campaign& campaign, Rng& rng, bool raise, bool forceRetry
 {
     std::vector<Rn::Vec2> lastPos_;
     std::vector<i32> stuck_;
-    const u64 entryHash_ = campaign.EntryHash();
+    const u64 entryHash_ = campaign.GetSim().Hash();
     const std::vector<Rn::RosterMember> entryRoster_ = campaign.EntryRoster();
     bool retried_ = false;
     for (i32 tick_ = 0; tick_ < tickLimit; ++tick_) {
@@ -212,7 +212,6 @@ bool PlayEncounter(Rn::Campaign& campaign, Rng& rng, bool raise, bool forceRetry
             Rn::InputFrame retry_;
             retry_.m_Retry = true;
             campaign.Step(retry_);
-            CHECK_EQ(campaign.GetSim().Hash(), campaign.EntryHash());
             CHECK_EQ(campaign.GetSim().Hash(), entryHash_);
             CHECK_EQ(campaign.GetSim().LivingBoundRoster().size(), entryRoster_.size());
             retried_ = true;
@@ -225,6 +224,24 @@ bool PlayEncounter(Rn::Campaign& campaign, Rng& rng, bool raise, bool forceRetry
             continue;
         }
         campaign.Step(BotInput(campaign.GetSim(), rng, tick_, raise));
+        if (campaign.GetSim().GetState().m_Phase == Rn::BattlePhase::Playing &&
+            campaign.GetSim().GetState().m_BindingUsed >= campaign.GetSim().GetState().m_BindingMax &&
+            campaign.GetSim().CountEligibleCorpses() > 0 && campaign.GetSim().Player() != nullptr) {
+            Rn::InputFrame blocked_;
+            blocked_.m_Raise = true;
+            blocked_.m_Aim = campaign.GetSim().Player()->m_Position;
+            for (const Rn::Corpse& corpse_ : campaign.GetSim().GetState().m_Corpses) {
+                if (!corpse_.m_Consumed) {
+                    blocked_.m_Aim = corpse_.m_Position;
+                    break;
+                }
+            }
+            const i32 usedBefore_ = campaign.GetSim().GetState().m_BindingUsed;
+            campaign.Step(blocked_);
+            CHECK(campaign.GetSim().GetState().m_BindingUsed <=
+                  campaign.GetSim().GetState().m_BindingMax);
+            CHECK(campaign.GetSim().GetState().m_BindingUsed <= usedBefore_);
+        }
     }
     return campaign.GetSim().GetState().m_Phase == Rn::BattlePhase::Victory;
 }
@@ -294,13 +311,74 @@ TEST(CampaignSoakDeterministicHashes)
         CHECK_EQ(a_[i_], b_[i_]);
 }
 
+TEST(SoakRetryAndCapacityGuards)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    Rn::Campaign campaign_;
+    std::string error_;
+    CHECK(campaign_.Start(catalog_, error_));
+    campaign_.GetSim().DebugSetPlayerPosition({400.0f, 360.0f});
+    const u32 enemy_ = campaign_.GetSim().DebugSpawn("crown_infantry", {430.0f, 360.0f});
+    campaign_.GetSim().DebugDamage(enemy_, 1000);
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = campaign_.GetSim().GetState().m_Corpses.back().m_Position;
+    campaign_.Step(raise_);
+    CHECK(campaign_.GetSim().CountLiving(Rn::Faction::Ally) >= 1);
+    for (int i_ = 0; i_ < 2400 && campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Playing; ++i_) {
+        std::vector<u32> enemies_;
+        for (const Rn::Unit& unit_ : campaign_.GetSim().GetState().m_Units) {
+            if (unit_.m_Alive && unit_.m_Faction == Rn::Faction::Enemy)
+                enemies_.push_back(unit_.m_Id);
+        }
+        for (u32 id_ : enemies_)
+            campaign_.GetSim().DebugDamage(id_, 1000);
+        campaign_.Step({});
+    }
+    CHECK(campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Victory);
+    Rn::InputFrame cont_;
+    cont_.m_Continue = true;
+    campaign_.Step(cont_);
+    CHECK_EQ(campaign_.EncounterIndex(), 1);
+    const u64 entry_ = campaign_.GetSim().Hash();
+    const usize roster_ = campaign_.GetSim().LivingBoundRoster().size();
+    CHECK(roster_ >= 1);
+    campaign_.GetSim().DebugDamage(campaign_.GetSim().Player()->m_Id, 1000);
+    Rn::InputFrame retry_;
+    retry_.m_Retry = true;
+    campaign_.Step(retry_);
+    CHECK_EQ(campaign_.GetSim().Hash(), entry_);
+    CHECK_EQ(campaign_.GetSim().LivingBoundRoster().size(), roster_);
+
+    campaign_.GetSim().DebugSetPlayerPosition({400.0f, 360.0f});
+    while (campaign_.GetSim().GetState().m_BindingUsed < campaign_.GetSim().GetState().m_BindingMax) {
+        const u32 id_ = campaign_.GetSim().DebugSpawn("crown_infantry", {430.0f, 360.0f});
+        campaign_.GetSim().DebugDamage(id_, 1000);
+        Rn::InputFrame fill_;
+        fill_.m_Raise = true;
+        fill_.m_Aim = campaign_.GetSim().GetState().m_Corpses.back().m_Position;
+        campaign_.Step(fill_);
+        for (int t_ = 0; t_ < catalog_.m_Combat.m_Raise.m_CooldownTicks + 1; ++t_)
+            campaign_.Step({});
+    }
+    const i32 full_ = campaign_.GetSim().GetState().m_BindingUsed;
+    const u32 extra_ = campaign_.GetSim().DebugSpawn("crown_infantry", {448.0f, 360.0f});
+    campaign_.GetSim().DebugDamage(extra_, 1000);
+    Rn::InputFrame blocked_;
+    blocked_.m_Raise = true;
+    blocked_.m_Aim = campaign_.GetSim().GetState().m_Corpses.back().m_Position;
+    campaign_.Step(blocked_);
+    CHECK_EQ(campaign_.GetSim().GetState().m_BindingUsed, full_);
+    CHECK(campaign_.GetSim().GetState().m_BindingUsed <= campaign_.GetSim().GetState().m_BindingMax);
+}
+
 TEST(RetrySnapshotEqualsEntryAfterFailedAttempt)
 {
     Rn::Catalog catalog_ = LoadCatalogOrDie();
     Rn::Campaign campaign_;
     std::string error_;
     CHECK(campaign_.Start(catalog_, error_));
-    const u64 entry_ = campaign_.EntryHash();
+    const u64 entry_ = campaign_.GetSim().Hash();
     campaign_.GetSim().DebugSpawn("crown_infantry", {400.0f, 360.0f});
     campaign_.GetSim().DebugDamage(campaign_.GetSim().Player()->m_Id, 1000);
     CHECK(campaign_.GetSim().GetState().m_Phase == Rn::BattlePhase::Defeat);
@@ -311,27 +389,101 @@ TEST(RetrySnapshotEqualsEntryAfterFailedAttempt)
     CHECK_EQ(campaign_.GetSim().CountLiving(Rn::Faction::Enemy), 0);
 }
 
-TEST(StuckAllyRecoversBySidestep)
+f32 RunCornerPin(bool recovery, Rn::Vec2& endPos)
 {
     Rn::Catalog catalog_ = LoadCatalogOrDie();
     Rn::Sim sim_;
     std::string error_;
     CHECK(sim_.Start(catalog_, error_));
-    sim_.DebugSetPlayerPosition({80.0f, 80.0f});
-    const u32 ally_ = sim_.DebugSpawn("undead_infantry", {80.0f, 80.0f});
+    catalog_.m_Encounter.m_BindingSlots = 18;
+    sim_.DebugSetStuckRecovery(recovery);
+    sim_.DebugSetPlayerPosition({220.0f, 220.0f});
+    for (int i_ = 0; i_ < 10; ++i_) {
+        sim_.DebugSpawn("undead_infantry",
+                        {14.0f + static_cast<f32>(i_ % 2) * 8.0f, 14.0f + static_cast<f32>(i_ / 2) * 8.0f});
+    }
+    const u32 ally_ = sim_.DebugSpawn("undead_infantry", {12.0f, 90.0f});
     CHECK(ally_ != 0);
-    sim_.DebugSetUnitPosition(ally_, {80.0f, 80.0f});
+    sim_.DebugSetUnitPosition(ally_, {12.0f, 90.0f});
     Rn::InputFrame assault_;
     assault_.m_Assault = true;
-    assault_.m_Aim = {1200.0f, 640.0f};
+    assault_.m_Aim = {8.0f, 8.0f};
     sim_.Step(assault_);
     const Rn::Vec2 start_ = sim_.FindUnit(ally_)->m_Position;
-    for (int i_ = 0; i_ < catalog_.m_Combat.m_Stuck.m_Ticks + 8; ++i_)
+    f32 maxStep_ = 0.0f;
+    Rn::Vec2 prev_ = start_;
+    for (int i_ = 0; i_ < catalog_.m_Combat.m_Stuck.m_Ticks * 4; ++i_) {
         sim_.Step({});
+        const Rn::Vec2 now_ = sim_.FindUnit(ally_)->m_Position;
+        const f32 step_ = Rn::Distance(now_, prev_);
+        if (step_ > maxStep_)
+            maxStep_ = step_;
+        prev_ = now_;
+    }
+    CHECK(maxStep_ < 8.0f);
     const Rn::Unit* unit_ = sim_.FindUnit(ally_);
     CHECK(unit_ != nullptr);
-    CHECK(unit_->m_Alive);
-    CHECK(Rn::Distance(unit_->m_Position, start_) > 1.0f);
+    endPos = unit_->m_Position;
+    return Rn::Distance(unit_->m_Position, start_);
+}
+
+TEST(StuckAllyRecoversBySidestep)
+{
+    Rn::Vec2 recovered_;
+    Rn::Vec2 stuck_;
+    const f32 moved_ = RunCornerPin(true, recovered_);
+    const f32 pinned_ = RunCornerPin(false, stuck_);
+    CHECK(moved_ > pinned_ + 1.0f);
+    CHECK(moved_ > 2.0f);
+}
+
+TEST(CornerCrowdNoJumpOrOscillation)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    catalog_.m_Encounter.m_BindingSlots = 18;
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    sim_.DebugSetPlayerPosition({28.0f, 28.0f});
+    std::vector<u32> allies_;
+    for (int i_ = 0; i_ < 18; ++i_) {
+        allies_.push_back(sim_.DebugSpawn(
+            "undead_infantry", {16.0f + static_cast<f32>(i_ % 6) * 8.0f,
+                                16.0f + static_cast<f32>(i_ / 6) * 8.0f}));
+    }
+    Rn::InputFrame recall_;
+    recall_.m_Recall = true;
+    sim_.Step(recall_);
+    for (int i_ = 0; i_ < 30; ++i_)
+        sim_.Step({});
+    std::vector<Rn::Vec2> prev_(allies_.size());
+    std::vector<Rn::Vec2> prevVel_(allies_.size());
+    for (usize i_ = 0; i_ < allies_.size(); ++i_)
+        prev_[i_] = sim_.FindUnit(allies_[i_])->m_Position;
+    int jumps_ = 0;
+    int reversals_ = 0;
+    for (int tick_ = 0; tick_ < 240; ++tick_) {
+        sim_.Step({});
+        for (usize i_ = 0; i_ < allies_.size(); ++i_) {
+            const Rn::Unit* unit_ = sim_.FindUnit(allies_[i_]);
+            CHECK(unit_ != nullptr);
+            const f32 moved_ = Rn::Distance(unit_->m_Position, prev_[i_]);
+            if (moved_ >= 16.0f)
+                ++jumps_;
+            const Rn::Vec2 vel_ = unit_->m_Position - prev_[i_];
+            if (tick_ > 0 && Rn::Dot(vel_, prevVel_[i_]) < -0.2f && Rn::Length(vel_) > 0.4f &&
+                Rn::Length(prevVel_[i_]) > 0.4f)
+                ++reversals_;
+            prevVel_[i_] = vel_;
+            prev_[i_] = unit_->m_Position;
+            CHECK(unit_->m_Position.x >= unit_->m_Radius - 0.01f);
+            CHECK(unit_->m_Position.y >= unit_->m_Radius - 0.01f);
+            (void)sim_;
+        }
+    }
+    std::printf("    corner jumps=%d reversals=%d\n", jumps_, reversals_);
+    CHECK_EQ(jumps_, 0);
+    CHECK(reversals_ < 120);
 }
 
 TEST(CapacityRaiseReasonAndCarryRestore)

@@ -1,6 +1,6 @@
 # Act I and organic tutorials
 
-Act I is encounters 1–3 of the campaign. Dot can replace the placeholder fights and tutorial lines by editing files in `data/`. No code change is required for new spawn layouts, capacities, or prompt text.
+Act I is encounters 1–3 of the campaign. Dot, the AI lead designer (ChatGPT, called Sol), can replace the placeholder fights and tutorial lines by editing files in `data/`. No code change is required for new spawn layouts, capacities, or prompt text.
 
 Placeholder strings are tagged with `PLACEHOLDER` so they are easy to find and replace. The current Act I files reuse the M2 test layouts until Dot supplies final encounter designs.
 
@@ -76,6 +76,8 @@ On victory the scene stays until **Enter**. Surviving bound allies carry forward
 ```
 
 `{max}` in `capacityIncrease` is replaced with the new binding capacity when the player continues into a larger army.
+
+`panel` sets the prompt size and position: `width`, `height`, `marginX`, `bottom`, `textScale`, `hintScale`, and `pauseScale`. The shipped values keep the prompt above the controls strip and off the left HUD.
 
 ### Triggers
 

@@ -28,6 +28,8 @@ void TutorialDirector::Start(const TutorialDef& def)
     m_Continued = false;
     m_RaisedEver = false;
     m_RaiseAtCapacity = false;
+    m_BlockedRaise = false;
+    m_SawBlockedRaise = false;
     m_LastEncounter = -1;
     m_LastAllyCount = 0;
 }
@@ -108,8 +110,7 @@ bool TutorialDirector::Triggered(const TutorialPromptDef& prompt, const Campaign
     if (prompt.m_Trigger == TutorialTrigger::HasAlliesInCombat)
         return state_.m_Phase == BattlePhase::Playing && sim_.CountLiving(Faction::Ally) > 0;
     if (prompt.m_Trigger == TutorialTrigger::AtCapacity)
-        return state_.m_Phase != BattlePhase::Defeat && state_.m_BindingMax > 0 &&
-               state_.m_BindingUsed >= state_.m_BindingMax;
+        return state_.m_Phase != BattlePhase::Defeat && m_SawBlockedRaise;
     if (prompt.m_Trigger == TutorialTrigger::VictoryWithAllies)
         return state_.m_Phase == BattlePhase::Victory && sim_.CountLiving(Faction::Ally) > 0;
     if (prompt.m_Trigger == TutorialTrigger::Victory)
@@ -145,6 +146,16 @@ void TutorialDirector::ShowPrompt(const std::string& id)
     if (index_ < 0)
         return;
     const TutorialPromptDef& prompt_ = m_Def.m_Prompts[static_cast<usize>(index_)];
+    if (m_ActiveId != prompt_.m_Id) {
+        m_Moved = false;
+        m_Fired = false;
+        m_Assaulted = false;
+        m_Recalled = false;
+        m_Released = false;
+        m_Continued = false;
+        m_RaisedEver = false;
+        m_RaiseAtCapacity = false;
+    }
     m_ActiveId = prompt_.m_Id;
     m_View.m_Visible = true;
     m_View.m_PauseSim = prompt_.m_Pause;
@@ -163,47 +174,55 @@ void TutorialDirector::Observe(const Campaign& campaign, const InputFrame& input
         m_RaiseAtCapacity = false;
     }
 
-    if (input.m_MoveX != 0.0f || input.m_MoveY != 0.0f)
-        m_Moved = true;
-    if (input.m_Fire)
-        m_Fired = true;
-    if (input.m_Assault)
-        m_Assaulted = true;
-    if (input.m_Recall)
-        m_Recalled = true;
-    if (campaign.GetSim().GetState().m_HasRaised)
-        m_RaisedEver = true;
-    if (input.m_Continue && campaign.GetSim().GetState().m_Phase == BattlePhase::Victory)
-        m_Continued = true;
+    if (m_View.m_Visible) {
+        if (input.m_MoveX != 0.0f || input.m_MoveY != 0.0f)
+            m_Moved = true;
+        if (input.m_Fire)
+            m_Fired = true;
+        if (input.m_Assault)
+            m_Assaulted = true;
+        if (input.m_Recall)
+            m_Recalled = true;
+        if (campaign.GetSim().GetState().m_HasRaised)
+            m_RaisedEver = true;
+        if (input.m_Continue && campaign.GetSim().GetState().m_Phase == BattlePhase::Victory)
+            m_Continued = true;
+    }
 
     const i32 allies_ = campaign.GetSim().CountLiving(Faction::Ally);
-    if (campaign.GetSim().GetState().m_Phase == BattlePhase::Victory && m_LastAllyCount > 0 &&
-        allies_ < m_LastAllyCount)
+    if (m_View.m_Visible && campaign.GetSim().GetState().m_Phase == BattlePhase::Victory &&
+        m_LastAllyCount > 0 && allies_ < m_LastAllyCount)
         m_Released = true;
     m_LastAllyCount = allies_;
 
-    if (input.m_Raise) {
-        const SimState& state_ = campaign.GetSim().GetState();
-        if (state_.m_BindingMax > 0 && state_.m_BindingUsed >= state_.m_BindingMax)
-            m_RaiseAtCapacity = true;
-        if (campaign.GetSim().QueryRaise(input.m_Aim) == RaiseBlock::SlotsFull)
-            m_RaiseAtCapacity = true;
+    m_BlockedRaise = false;
+    if (input.m_Raise && campaign.GetSim().QueryRaise(input.m_Aim) == RaiseBlock::SlotsFull) {
+        m_BlockedRaise = true;
+        m_SawBlockedRaise = true;
     }
 
     if (dismissed)
         Dismiss();
 
+    const bool promptShowing_ = m_View.m_Visible && !m_ActiveId.empty();
     for (usize i_ = 0; i_ < m_Def.m_Prompts.size(); ++i_) {
         if (m_Completed[i_] != 0)
             continue;
-        if (!Finished(m_Def.m_Prompts[i_], campaign, input))
+        const bool showingThis_ = promptShowing_ && m_ActiveId == m_Def.m_Prompts[i_].m_Id;
+        if (!showingThis_)
             continue;
+        if (m_Def.m_Prompts[i_].m_Complete == TutorialComplete::RaiseAtCapacity) {
+            if (!m_BlockedRaise)
+                continue;
+        } else if (!Finished(m_Def.m_Prompts[i_], campaign, input)) {
+            continue;
+        }
+        if (m_Def.m_Prompts[i_].m_Complete == TutorialComplete::RaiseAtCapacity)
+            m_RaiseAtCapacity = true;
         m_Completed[i_] = 1;
         m_Seen[i_] = 1;
-        if (m_ActiveId == m_Def.m_Prompts[i_].m_Id) {
-            m_ActiveId.clear();
-            m_View = {};
-        }
+        m_ActiveId.clear();
+        m_View = {};
         if (m_ReplayId == m_Def.m_Prompts[i_].m_Id)
             m_ReplayId.clear();
     }

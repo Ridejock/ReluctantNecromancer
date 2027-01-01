@@ -5,6 +5,15 @@
   "pauseReplayHint": "PLACEHOLDER: 1-7 replay a prompt",
   "pauseToggleHint": "PLACEHOLDER: T tutorials on/off",
   "capacityIncrease": "PLACEHOLDER: BINDING CAPACITY {max}",
+  "panel": {
+    "width": 620,
+    "height": 72,
+    "marginX": 380,
+    "bottom": 168,
+    "textScale": 2,
+    "hintScale": 1,
+    "pauseScale": 2
+  },
   "prompts": [
     {
       "id": "move_attack",

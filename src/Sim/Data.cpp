@@ -1,8 +1,6 @@
 #include "Data.h"
 
 #include <array>
-#include "Ui/TutorialData.h"
-
 #include <cmath>
 #include <tuple>
 #include <fstream>
@@ -1099,15 +1097,17 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
     std::string units_;
     std::string combat_;
     std::string campaign_;
-    std::string tutorial_;
     if (!ReadString(root_, "units", "catalog", units_, error))
         return false;
     if (!ReadString(root_, "combat", "catalog", combat_, error))
         return false;
     if (!ReadString(root_, "campaign", "catalog", campaign_, error))
         return false;
-    if (!ReadString(root_, "tutorial", "catalog", tutorial_, error))
-        return false;
+    if (root_.contains("tutorial")) {
+        std::string tutorial_;
+        if (!ReadString(root_, "tutorial", "catalog", tutorial_, error))
+            return false;
+    }
 
     catalog = {};
     Json unitsJson_;
@@ -1150,10 +1150,7 @@ bool LoadCatalog(const std::filesystem::path& dataDir, Catalog& catalog, std::st
         ++index_;
     }
     catalog.m_Encounter = catalog.m_Encounters.front();
-    if (!ResolveReferences(catalog, error))
-        return false;
-    TutorialDef tutorialDef_;
-    return LoadTutorial(dataDir / tutorial_, tutorialDef_, error);
+    return ResolveReferences(catalog, error);
 }
 
 } // namespace Rn

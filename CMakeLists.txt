@@ -37,9 +37,7 @@ add_library(ReluctantNecromancerSim STATIC
     src/Sim/Campaign.cpp
     src/Sim/Data.cpp
     src/Sim/Hash.cpp
-    src/Sim/Sim.cpp
-    src/Ui/Tutorial.cpp
-    src/Ui/TutorialData.cpp)
+    src/Sim/Sim.cpp)
 target_include_directories(ReluctantNecromancerSim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ReluctantNecromancerSim PRIVATE nlohmann_json::nlohmann_json)
 emerald_set_warnings(ReluctantNecromancerSim)
@@ -61,9 +59,10 @@ target_link_libraries(ReluctantNecromancerFx PUBLIC ReluctantNecromancerSim)
 target_link_libraries(ReluctantNecromancerFx PRIVATE nlohmann_json::nlohmann_json)
 emerald_set_warnings(ReluctantNecromancerFx)
 
-add_executable(ReluctantNecromancer src/main.cpp src/Ui/TutorialDraw.cpp)
+add_executable(ReluctantNecromancer src/main.cpp src/Ui/Tutorial.cpp src/Ui/TutorialData.cpp
+               src/Ui/TutorialDraw.cpp)
 target_link_libraries(ReluctantNecromancer PRIVATE Emerald::Emerald ReluctantNecromancerSim
-                      ReluctantNecromancerFx)
+                      ReluctantNecromancerFx nlohmann_json::nlohmann_json)
 emerald_add_shaders(ReluctantNecromancer)
 emerald_set_warnings(ReluctantNecromancer)
 
@@ -91,9 +90,11 @@ add_executable(ReluctantNecromancerTests
     tests/TerrainTests.cpp
     tests/TutorialTests.cpp
     tests/CampaignSoakTests.cpp
+    tests/M2BotTableTests.cpp
     src/Ui/Tutorial.cpp
     src/Ui/TutorialData.cpp)
-target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim ReluctantNecromancerFx)
+target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim ReluctantNecromancerFx
+                      nlohmann_json::nlohmann_json)
 target_compile_definitions(ReluctantNecromancerTests PRIVATE
     RN_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     RN_ROOT_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

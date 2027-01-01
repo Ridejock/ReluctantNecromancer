@@ -75,6 +75,12 @@ u64 HashState(const SimState& state)
         MixI(hash_, unit_.m_WindupTicks);
         MixI(hash_, unit_.m_StuckTicks);
         MixF(hash_, unit_.m_StuckGoalDist);
+        MixI(hash_, unit_.m_RecoverTicks);
+        MixF(hash_, unit_.m_RecoverSign);
+        MixF(hash_, unit_.m_RecoverDir.x);
+        MixF(hash_, unit_.m_RecoverDir.y);
+        MixF(hash_, unit_.m_StuckAnchor.x);
+        MixF(hash_, unit_.m_StuckAnchor.y);
         MixI(hash_, unit_.m_Repositioning ? 1 : 0);
         MixI(hash_, unit_.m_Alive ? 1 : 0);
         if (unit_.m_SweepPhase != SweepPhase::None || unit_.m_SweepSerial != 0) {
