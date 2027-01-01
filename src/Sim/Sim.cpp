@@ -804,9 +804,6 @@ void Sim::SoftPushAlliesFromPlayer()
             delta_ = {1.0f, 0.0f};
             dist_ = 1.0f;
         }
-        const f32 want_ = MaxI(static_cast<i32>(minDist_ + 0.5f), static_cast<i32>(reach_));
-        if (dist_ >= static_cast<f32>(want_) && dist_ >= minDist_)
-            continue;
         const f32 push_ = (minDist_ > dist_ ? minDist_ - dist_ : (reach_ - dist_) * 0.35f);
         unit_.m_Position += Normalize(delta_) * push_;
         unit_.m_Position = ClampToArena(unit_.m_Position, unit_.m_Radius);
