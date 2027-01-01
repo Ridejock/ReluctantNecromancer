@@ -84,12 +84,27 @@
     "crown_shieldbearer": {
       "idle": "assets/sprites/crown_shieldbearer_idle.png",
       "walk": "assets/sprites/crown_shieldbearer_walk.png",
-      "characterHeight": 38
+      "characterHeight": 38,
+      "death": "assets/sprites/crown_shieldbearer_death.png",
+      "attack": {
+        "sprite": "assets/sprites/crown_shieldbearer_attack.png",
+        "windupMs": 90,
+        "strikeMs": 80,
+        "recoveryMs": 120
+      }
     },
     "undead_shieldbearer": {
       "idle": "assets/sprites/undead_shieldbearer_idle.png",
       "walk": "assets/sprites/undead_shieldbearer_walk.png",
-      "characterHeight": 36
+      "characterHeight": 36,
+      "death": "assets/sprites/undead_shieldbearer_death.png",
+      "raise": "assets/sprites/undead_shieldbearer_raise.png",
+      "attack": {
+        "sprite": "assets/sprites/undead_shieldbearer_attack.png",
+        "windupMs": 260,
+        "strikeMs": 140,
+        "recoveryMs": 220
+      }
     }
   }
 }

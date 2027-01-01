@@ -448,9 +448,9 @@ bool UnitSprites::RaisePose(const Unit& unit, i32 riseDuration, SpritePose& pose
 
 bool UnitSprites::CorpsePose(const Corpse& corpse, i32 tick, SpritePose& pose) const
 {
-    if (corpse.m_Consumed || corpse.m_SourceUnit != "crown_infantry")
+    if (corpse.m_Consumed)
         return false;
-    const UnitSpriteDef* sprite_ = m_Def.Find("crown_infantry");
+    const UnitSpriteDef* sprite_ = m_Def.Find(corpse.m_SourceUnit);
     if (sprite_ == nullptr || sprite_->m_Death.empty())
         return false;
     pose = {};
@@ -498,6 +498,14 @@ Vec2 UnitSprites::UndeadDeathPosition(u32 unitId) const
     return it_->second.m_Position;
 }
 
+std::string UnitSprites::UndeadDeathDefId(u32 unitId) const
+{
+    const auto it_ = m_UndeadDeaths.find(unitId);
+    if (it_ == m_UndeadDeaths.end())
+        return {};
+    return it_->second.m_DefId;
+}
+
 bool UnitSprites::CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const
 {
     const auto mapped_ = m_RiseCorpses.find(corpse.m_Id);
@@ -514,10 +522,16 @@ void UnitSprites::ObserveLifecycle(const SimState& state)
 {
     const bool release_ = m_HavePhase && m_PrevPhase != BattlePhase::Victory &&
                           state.m_Phase == BattlePhase::Victory;
-    std::unordered_map<u32, Vec2> liveUndead_;
+    std::unordered_map<u32, LiveUndead> liveUndead_;
     for (const Unit& unit_ : state.m_Units) {
-        if (unit_.m_Alive && unit_.m_DefId == "undead_infantry")
-            liveUndead_[unit_.m_Id] = unit_.m_Position;
+        const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
+        if (unit_.m_Alive && unit_.m_Faction == Faction::Ally && sprite_ != nullptr &&
+            !sprite_->m_Death.empty()) {
+            LiveUndead live_;
+            live_.m_Position = unit_.m_Position;
+            live_.m_DefId = unit_.m_DefId;
+            liveUndead_[unit_.m_Id] = live_;
+        }
     }
     for (auto it_ = m_UndeadDeaths.begin(); it_ != m_UndeadDeaths.end();) {
         if (it_->second.m_TicksLeft <= 1)
@@ -533,7 +547,8 @@ void UnitSprites::ObserveLifecycle(const SimState& state)
             if (liveUndead_.find(prev_.first) != liveUndead_.end())
                 continue;
             DeathState death_;
-            death_.m_Position = prev_.second;
+            death_.m_Position = prev_.second.m_Position;
+            death_.m_DefId = prev_.second.m_DefId;
             death_.m_TicksLeft = deathTicks_;
             m_UndeadDeaths[prev_.first] = death_;
         }
@@ -541,7 +556,8 @@ void UnitSprites::ObserveLifecycle(const SimState& state)
     m_PrevUndead.swap(liveUndead_);
 
     for (const Corpse& corpse_ : state.m_Corpses) {
-        if (corpse_.m_SourceUnit != "crown_infantry")
+        const UnitSpriteDef* sprite_ = m_Def.Find(corpse_.m_SourceUnit);
+        if (sprite_ == nullptr || sprite_->m_Death.empty())
             continue;
         auto fall_ = m_Falls.find(corpse_.m_Id);
         if (fall_ == m_Falls.end()) {

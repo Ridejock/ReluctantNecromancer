@@ -124,12 +124,22 @@ TEST(UnitSpriteJsonLoads)
     CHECK(def_.Find("undead_shieldbearer")->m_Idle == "assets/sprites/undead_shieldbearer_idle.png");
     CHECK(def_.Find("crown_shieldbearer")->m_Walk == "assets/sprites/crown_shieldbearer_walk.png");
     CHECK(def_.Find("undead_shieldbearer")->m_Walk == "assets/sprites/undead_shieldbearer_walk.png");
-    CHECK(!def_.Find("crown_shieldbearer")->m_Attack.Enabled());
-    CHECK(!def_.Find("undead_shieldbearer")->m_Attack.Enabled());
-    CHECK(def_.Find("crown_shieldbearer")->m_Death.empty());
-    CHECK(def_.Find("undead_shieldbearer")->m_Death.empty());
+    CHECK(def_.Find("crown_shieldbearer")->m_Attack.Enabled());
+    CHECK(def_.Find("undead_shieldbearer")->m_Attack.Enabled());
+    CHECK(def_.Find("crown_shieldbearer")->m_Attack.m_Sprite ==
+          "assets/sprites/crown_shieldbearer_attack.png");
+    CHECK(def_.Find("undead_shieldbearer")->m_Attack.m_Sprite ==
+          "assets/sprites/undead_shieldbearer_attack.png");
+    CHECK_EQ(def_.Find("crown_shieldbearer")->m_Attack.m_WindupMs, 90);
+    CHECK_EQ(def_.Find("crown_shieldbearer")->m_Attack.m_StrikeMs, 80);
+    CHECK_EQ(def_.Find("crown_shieldbearer")->m_Attack.m_RecoveryMs, 120);
+    CHECK_EQ(def_.Find("undead_shieldbearer")->m_Attack.m_WindupMs, 260);
+    CHECK_EQ(def_.Find("undead_shieldbearer")->m_Attack.m_StrikeMs, 140);
+    CHECK_EQ(def_.Find("undead_shieldbearer")->m_Attack.m_RecoveryMs, 220);
+    CHECK(def_.Find("crown_shieldbearer")->m_Death == "assets/sprites/crown_shieldbearer_death.png");
+    CHECK(def_.Find("undead_shieldbearer")->m_Death == "assets/sprites/undead_shieldbearer_death.png");
     CHECK(def_.Find("crown_shieldbearer")->m_Raise.empty());
-    CHECK(def_.Find("undead_shieldbearer")->m_Raise.empty());
+    CHECK(def_.Find("undead_shieldbearer")->m_Raise == "assets/sprites/undead_shieldbearer_raise.png");
     CHECK(def_.m_HideFullHealthBar);
     CHECK(def_.m_HealthBarHeight < 5);
     CHECK(def_.m_FacingHold > 0.0f);
@@ -284,12 +294,27 @@ TEST(UnitSpriteJsonOptionalShieldbearerOmittedLoads)
                       "    \"crown_shieldbearer\": {\n"
                       "      \"idle\": \"assets/sprites/crown_shieldbearer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/crown_shieldbearer_walk.png\",\n"
-                      "      \"characterHeight\": 38\n"
+                      "      \"characterHeight\": 38,\n"
+                      "      \"death\": \"assets/sprites/crown_shieldbearer_death.png\",\n"
+                      "      \"attack\": {\n"
+                      "        \"sprite\": \"assets/sprites/crown_shieldbearer_attack.png\",\n"
+                      "        \"windupMs\": 90,\n"
+                      "        \"strikeMs\": 80,\n"
+                      "        \"recoveryMs\": 120\n"
+                      "      }\n"
                       "    },\n"
                       "    \"undead_shieldbearer\": {\n"
                       "      \"idle\": \"assets/sprites/undead_shieldbearer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/undead_shieldbearer_walk.png\",\n"
-                      "      \"characterHeight\": 36\n"
+                      "      \"characterHeight\": 36,\n"
+                      "      \"death\": \"assets/sprites/undead_shieldbearer_death.png\",\n"
+                      "      \"raise\": \"assets/sprites/undead_shieldbearer_raise.png\",\n"
+                      "      \"attack\": {\n"
+                      "        \"sprite\": \"assets/sprites/undead_shieldbearer_attack.png\",\n"
+                      "        \"windupMs\": 260,\n"
+                      "        \"strikeMs\": 140,\n"
+                      "        \"recoveryMs\": 220\n"
+                      "      }\n"
                       "    }\n",
                       "    \"undead_archer\": {\n"
                       "      \"idle\": \"assets/sprites/undead_archer_idle.png\",\n"
@@ -315,11 +340,11 @@ TEST(UnitSpriteJsonShieldbearerUnknownFieldFails)
     CHECK(ReplaceOnce(text_,
                       "      \"idle\": \"assets/sprites/crown_shieldbearer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/crown_shieldbearer_walk.png\",\n"
-                      "      \"characterHeight\": 38\n",
+                      "      \"characterHeight\": 38,\n",
                       "      \"idle\": \"assets/sprites/crown_shieldbearer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/crown_shieldbearer_walk.png\",\n"
                       "      \"characterHeight\": 38,\n"
-                      "      \"extra\": 1\n"));
+                      "      \"extra\": 1,\n"));
     WriteFile(dir_ / "unit_sprites.json", text_);
     Rn::UnitSpriteAtlasDef def_;
     std::string error_;
@@ -352,6 +377,16 @@ TEST(UnitSpriteJsonShieldbearerMissingFileFails)
                                error_));
     CHECK(error_.find("unresolved sprite reference") != std::string::npos);
     CHECK(error_.find("walk") != std::string::npos);
+
+    text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    error_.clear();
+    CHECK(ReplaceOnce(text_, "assets/sprites/crown_shieldbearer_attack.png",
+                      "assets/sprites/missing_crown_shieldbearer_attack.png"));
+    WriteFile(dir_ / "unit_sprites.json", text_);
+    CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
+                               error_));
+    CHECK(error_.find("unresolved sprite reference") != std::string::npos);
+    CHECK(error_.find("attack") != std::string::npos);
 }
 
 TEST(UnitSpriteJsonPlayerSpriteEntryFails)
@@ -360,9 +395,11 @@ TEST(UnitSpriteJsonPlayerSpriteEntryFails)
     std::filesystem::create_directories(dir_);
     std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
     CHECK(ReplaceOnce(text_,
-                      "      \"characterHeight\": 36\n"
+                      "        \"recoveryMs\": 220\n"
+                      "      }\n"
                       "    }\n",
-                      "      \"characterHeight\": 36\n"
+                      "        \"recoveryMs\": 220\n"
+                      "      }\n"
                       "    },\n"
                       "    \"necromancer\": {\n"
                       "      \"idle\": \"assets/sprites/crown_infantry_idle.png\",\n"
@@ -2327,7 +2364,7 @@ TEST(ShieldbearerSpritePresentSkipsPlaceholder)
     CHECK(sprites_.HasSprite("crown_infantry"));
 }
 
-TEST(ShieldbearerWalksThenHoldsIdleWhileAttacking)
+TEST(ShieldbearerWalksThenAttacks)
 {
     Rn::Sim sim_;
     std::string error_;
@@ -2335,52 +2372,40 @@ TEST(ShieldbearerWalksThenHoldsIdleWhileAttacking)
     Rn::UnitSprites sprites_;
     sprites_.Start(LoadUnitSpritesOrDie());
     sim_.DebugSetPlayerPosition({200.0f, 200.0f});
-    const u32 foe_ = sim_.DebugSpawn("crown_infantry", {500.0f, 360.0f});
+    const u32 foe_ = sim_.DebugSpawn("undead_infantry", {420.0f, 360.0f});
     const u32 crown_ = sim_.DebugSpawn("crown_shieldbearer", {560.0f, 360.0f});
-    const u32 undead_ = sim_.DebugSpawn("undead_shieldbearer", {560.0f, 410.0f});
     sim_.DebugForceTarget(crown_, foe_);
-    sim_.DebugForceTarget(undead_, foe_);
     sprites_.Observe(sim_.GetState());
     bool sawWalk_ = false;
-    bool sawAttack_ = false;
-    for (int i_ = 0; i_ < 90; ++i_) {
-        sim_.DebugSetUnitPosition(foe_, {500.0f, 360.0f});
+    for (int i_ = 0; i_ < 24; ++i_) {
+        sim_.DebugSetUnitPosition(foe_, {420.0f, 360.0f});
         sim_.Step({});
         sprites_.Observe(sim_.GetState());
-        const Rn::Unit* crownUnit_ = sim_.FindUnit(crown_);
-        const Rn::Unit* undeadUnit_ = sim_.FindUnit(undead_);
-        CHECK(crownUnit_ != nullptr);
-        CHECK(undeadUnit_ != nullptr);
-        CHECK(sprites_.AttackColumn(crown_) < 0);
-        CHECK(sprites_.AttackColumn(undead_) < 0);
-        if (crownUnit_ != nullptr && crownUnit_->m_State != Rn::UnitState::Attack &&
-            sprites_.Walking(crown_)) {
+        if (sprites_.Walking(crown_) && sprites_.AttackColumn(crown_) < 0) {
             CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Walk);
             sawWalk_ = true;
         }
-        if (crownUnit_ != nullptr &&
-            (crownUnit_->m_State == Rn::UnitState::Attack || crownUnit_->m_LastHitTick >= 0)) {
-            CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
-            sawAttack_ = true;
-        }
-        if (undeadUnit_ != nullptr && undeadUnit_->m_State == Rn::UnitState::Attack)
-            CHECK(sprites_.Pose(undead_).m_Sheet == Rn::SpriteSheet::Idle);
     }
     CHECK(sawWalk_);
-    CHECK(sawAttack_);
     sim_.DebugSetUnitPosition(foe_, {500.0f, 360.0f});
-    sim_.DebugSetUnitPosition(crown_, {524.0f, 360.0f});
+    sim_.DebugSetUnitPosition(crown_, {520.0f, 360.0f});
     sim_.DebugForceTarget(crown_, foe_);
+    bool sawStrike_ = false;
     for (int i_ = 0; i_ < 20; ++i_) {
         sim_.DebugSetUnitPosition(foe_, {500.0f, 360.0f});
-        sim_.DebugSetUnitPosition(crown_, {524.0f, 360.0f});
+        sim_.DebugSetUnitPosition(crown_, {520.0f, 360.0f});
         sim_.Step({});
         sprites_.Observe(sim_.GetState());
+        if (sprites_.AttackColumn(crown_) == 1) {
+            CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Attack);
+            CHECK(sprites_.Facing(crown_) == Rn::SpriteFacing::West);
+            CHECK(sprites_.Pose(crown_).m_FlipX);
+            CHECK_EQ(sprites_.Pose(crown_).m_Column, 1);
+            sawStrike_ = true;
+            break;
+        }
     }
-    CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
-    CHECK(sprites_.Facing(crown_) == Rn::SpriteFacing::West);
-    CHECK(sprites_.Pose(crown_).m_FlipX);
-    CHECK_EQ(sprites_.Pose(crown_).m_Column, 1);
+    CHECK(sawStrike_);
 }
 
 TEST(ShieldbearerWestMirrorsEastAndKeepsIdleOnStop)
@@ -2417,7 +2442,7 @@ TEST(ShieldbearerWestMirrorsEastAndKeepsIdleOnStop)
     CHECK(std::fabs(top_.y - (stopped_.y - 47.0f)) < 0.001f);
 }
 
-TEST(ShieldbearerDeathKeepsPlaceholderFallback)
+TEST(ShieldbearerDeathAndRaiseFollowLifecycleRules)
 {
     Rn::Sim sim_;
     std::string error_;
@@ -2432,12 +2457,66 @@ TEST(ShieldbearerDeathKeepsPlaceholderFallback)
     sim_.DebugDamage(undead_, 100);
     sim_.Step({});
     sprites_.Observe(sim_.GetState());
+    CHECK_EQ(sim_.CountEligibleCorpses(), 1);
     CHECK_EQ(static_cast<i32>(sim_.GetState().m_Corpses.size()), 1);
     CHECK(sim_.GetState().m_Corpses.front().m_SourceUnit == "crown_shieldbearer");
     Rn::SpritePose pose_{};
-    CHECK(!sprites_.CorpsePose(sim_.GetState().m_Corpses.front(), sim_.GetState().m_Tick, pose_));
+    CHECK(sprites_.CorpsePose(sim_.GetState().m_Corpses.front(), sim_.GetState().m_Tick, pose_));
+    CHECK_EQ(pose_.m_Column, 0);
+    CHECK(sprites_.HasUndeadDeath(undead_));
+    CHECK(sprites_.UndeadDeathDefId(undead_) == "undead_shieldbearer");
+    const i32 deathTicks_ = Rn::SecondsToTicks(0.700f);
+    for (int i_ = 0; i_ < deathTicks_ + 2; ++i_) {
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+    }
     CHECK(!sprites_.HasUndeadDeath(undead_));
-    CHECK(!sprites_.HasSprite("missing_unit"));
+    CHECK(sprites_.CorpsePose(sim_.GetState().m_Corpses.front(), sim_.GetState().m_Tick, pose_));
+    CHECK_EQ(pose_.m_Column, 1);
+
+    const Rn::Vec2 corpsePos_ = sim_.GetState().m_Corpses.front().m_Position;
+    sim_.DebugSetPlayerPosition({corpsePos_.x - 28.0f, corpsePos_.y});
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = corpsePos_;
+    sim_.Step(raise_);
+    sprites_.Observe(sim_.GetState());
+    CHECK(sim_.GetState().m_Corpses.front().m_Consumed);
+    CHECK(sprites_.CorpseHiddenByRise(sim_.GetState(), sim_.GetState().m_Corpses.front()));
+    const Rn::Unit* rising_ = nullptr;
+    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+        if (unit_.m_Alive && unit_.m_DefId == "undead_shieldbearer" &&
+            unit_.m_State == Rn::UnitState::Rising)
+            rising_ = &unit_;
+    }
+    CHECK(rising_ != nullptr);
+    if (rising_ == nullptr)
+        return;
+    const i32 riseTicks_ = sim_.GetCatalog().m_Combat.m_Raise.m_RiseTicks;
+    CHECK(sprites_.RaisePose(*rising_, riseTicks_, pose_));
+    CHECK_EQ(pose_.m_Column, 0);
+    bool sawKneel_ = false;
+    while (rising_ != nullptr && rising_->m_State == Rn::UnitState::Rising) {
+        const i32 elapsedMs_ = ((riseTicks_ - rising_->m_RiseTicks) * 1000) / Rn::kSimHz;
+        CHECK(sprites_.RaisePose(*rising_, riseTicks_, pose_));
+        if (elapsedMs_ < 180)
+            CHECK_EQ(pose_.m_Column, 0);
+        else {
+            CHECK_EQ(pose_.m_Column, 1);
+            sawKneel_ = true;
+        }
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        rising_ = nullptr;
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            if (unit_.m_Alive && unit_.m_DefId == "undead_shieldbearer")
+                rising_ = &unit_;
+        }
+    }
+    CHECK(sawKneel_);
+    CHECK(rising_ != nullptr);
+    CHECK(rising_->m_State != Rn::UnitState::Rising);
+    CHECK(!sprites_.RaisePose(*rising_, riseTicks_, pose_));
 }
 
 TEST(ShieldbearerWalkCadenceAndRowSelection)
@@ -2530,4 +2609,195 @@ TEST(ShieldbearerWalkCadenceAndRowSelection)
         CHECK_EQ(sprites_.Pose(crown_).m_Column, Rn::IdleAtlasColumn(held_));
         CHECK(sprites_.Pose(crown_).m_FlipX == walk_.m_FlipX);
     }
+}
+
+TEST(ShieldbearerMeleeFirstHitGoesStraightToStrike)
+{
+    MeleeFight fight_ = StartMelee("crown_shieldbearer", {640.0f, 360.0f}, {660.0f, 360.0f});
+    fight_.m_Sim.DebugForceTarget(fight_.m_Attacker, fight_.m_Sim.GetState().m_PlayerId);
+    fight_.m_Sim.DebugSetPlayerPosition({660.0f, 360.0f});
+    fight_.m_Sim.DebugSetUnitPosition(fight_.m_Target, {980.0f, 360.0f});
+    bool sawStrike_ = false;
+    for (int i_ = 0; i_ < 8; ++i_) {
+        StepMelee(fight_);
+        const Rn::Unit* unit_ = fight_.m_Sim.FindUnit(fight_.m_Attacker);
+        CHECK(unit_ != nullptr);
+        if (unit_ != nullptr && unit_->m_LastHitTick >= 0) {
+            CHECK(fight_.m_Sprites.Pose(fight_.m_Attacker).m_Sheet == Rn::SpriteSheet::Attack);
+            CHECK_EQ(fight_.m_Sprites.AttackColumn(fight_.m_Attacker), 1);
+            sawStrike_ = true;
+            break;
+        }
+        CHECK(fight_.m_Sprites.AttackColumn(fight_.m_Attacker) != 0);
+    }
+    CHECK(sawStrike_);
+
+    fight_ = StartMelee("undead_shieldbearer", {640.0f, 360.0f}, {660.0f, 360.0f});
+    sawStrike_ = false;
+    for (int i_ = 0; i_ < 8; ++i_) {
+        StepMelee(fight_);
+        const Rn::Unit* unit_ = fight_.m_Sim.FindUnit(fight_.m_Attacker);
+        if (unit_ != nullptr && unit_->m_LastHitTick >= 0) {
+            CHECK_EQ(fight_.m_Sprites.AttackColumn(fight_.m_Attacker), 1);
+            sawStrike_ = true;
+            break;
+        }
+        CHECK(fight_.m_Sprites.AttackColumn(fight_.m_Attacker) != 0);
+    }
+    CHECK(sawStrike_);
+}
+
+TEST(ShieldbearerMeleeRepeatHitWindupTiming)
+{
+    MeleeFight fight_ = StartMelee("undead_shieldbearer", {640.0f, 360.0f}, {660.0f, 360.0f});
+    const i32 windupTicks_ = Rn::SecondsToTicks(0.260f);
+    bool hit_ = false;
+    bool sawWindup_ = false;
+    for (int i_ = 0; i_ < 120; ++i_) {
+        StepMelee(fight_);
+        const Rn::Unit* unit_ = fight_.m_Sim.FindUnit(fight_.m_Attacker);
+        CHECK(unit_ != nullptr);
+        if (!hit_ && unit_->m_LastHitTick >= 0)
+            hit_ = true;
+        if (!hit_)
+            continue;
+        if (unit_->m_AttackCooldown > windupTicks_ &&
+            fight_.m_Sprites.AttackColumn(fight_.m_Attacker) < 1)
+            CHECK(fight_.m_Sprites.AttackColumn(fight_.m_Attacker) != 0);
+        if (unit_->m_AttackCooldown > 0 && unit_->m_AttackCooldown <= windupTicks_) {
+            CHECK_EQ(fight_.m_Sprites.AttackColumn(fight_.m_Attacker), 0);
+            sawWindup_ = true;
+        }
+        if (sawWindup_ && unit_->m_LastHitTick == fight_.m_Sim.GetState().m_Tick - 1 &&
+            unit_->m_AttackCooldown > windupTicks_) {
+            CHECK_EQ(fight_.m_Sprites.AttackColumn(fight_.m_Attacker), 1);
+            break;
+        }
+    }
+    CHECK(hit_);
+    CHECK(sawWindup_);
+}
+
+TEST(ShieldbearerMeleeInvulnerableTargetHoldsWindup)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    sim_.DebugSetPlayerPosition({640.0f, 360.0f});
+    const u32 first_ = sim_.DebugSpawn("crown_shieldbearer", {620.0f, 360.0f});
+    const u32 held_ = sim_.DebugSpawn("crown_shieldbearer", {660.0f, 360.0f});
+    sim_.DebugForceTarget(first_, sim_.GetState().m_PlayerId);
+    sim_.DebugForceTarget(held_, sim_.GetState().m_PlayerId);
+    sprites_.Observe(sim_.GetState());
+    sim_.Step({});
+    sprites_.Observe(sim_.GetState());
+    const Rn::Unit* waiter_ = sim_.FindUnit(held_);
+    CHECK(waiter_ != nullptr);
+    CHECK_EQ(waiter_->m_AttackCooldown, 0);
+    CHECK(waiter_->m_LastHitTick < 0);
+    CHECK(sim_.GetState().m_PlayerInvuln > 0);
+    CHECK_EQ(sprites_.AttackColumn(held_), 0);
+    bool landed_ = false;
+    for (int i_ = 0; i_ < 20; ++i_) {
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        waiter_ = sim_.FindUnit(held_);
+        if (waiter_ != nullptr && waiter_->m_LastHitTick >= 0) {
+            CHECK_EQ(sprites_.AttackColumn(held_), 1);
+            landed_ = true;
+            break;
+        }
+        CHECK_EQ(sprites_.AttackColumn(held_), 0);
+    }
+    CHECK(landed_);
+}
+
+TEST(ShieldbearerMeleeMovementInterruptCutsAnimation)
+{
+    MeleeFight fight_ = StartMelee("undead_shieldbearer", {640.0f, 360.0f}, {660.0f, 360.0f});
+    bool struck_ = false;
+    for (int i_ = 0; i_ < 8; ++i_) {
+        StepMelee(fight_);
+        if (fight_.m_Sprites.AttackColumn(fight_.m_Attacker) == 1) {
+            struck_ = true;
+            break;
+        }
+    }
+    CHECK(struck_);
+    fight_.m_Sim.DebugSetUnitPosition(fight_.m_Target, {900.0f, 360.0f});
+    StepMelee(fight_);
+    CHECK(fight_.m_Sprites.AttackColumn(fight_.m_Attacker) < 0);
+    CHECK(fight_.m_Sprites.Pose(fight_.m_Attacker).m_Sheet != Rn::SpriteSheet::Attack);
+}
+
+TEST(ShieldbearerMeleeWestMirrorsEastRow)
+{
+    MeleeFight fight_ = StartMelee("undead_shieldbearer", {680.0f, 360.0f}, {650.0f, 360.0f});
+    bool mirrored_ = false;
+    for (int i_ = 0; i_ < 50; ++i_) {
+        StepMelee(fight_);
+        if (fight_.m_Sprites.Pose(fight_.m_Attacker).m_Sheet == Rn::SpriteSheet::Attack &&
+            fight_.m_Sprites.Facing(fight_.m_Attacker) == Rn::SpriteFacing::West) {
+            CHECK(fight_.m_Sprites.Pose(fight_.m_Attacker).m_FlipX);
+            CHECK_EQ(fight_.m_Sprites.Pose(fight_.m_Attacker).m_Row, 1);
+            mirrored_ = true;
+            break;
+        }
+    }
+    CHECK(mirrored_);
+}
+
+TEST(ShieldbearerMeleePoseColumnFollowsAttackPhase)
+{
+    MeleeFight fight_ = StartMelee("crown_shieldbearer", {640.0f, 360.0f}, {660.0f, 360.0f});
+    fight_.m_Sim.DebugForceTarget(fight_.m_Attacker, fight_.m_Sim.GetState().m_PlayerId);
+    fight_.m_Sim.DebugSetPlayerPosition({660.0f, 360.0f});
+    fight_.m_Sim.DebugSetUnitPosition(fight_.m_Target, {980.0f, 360.0f});
+    const i32 strikeTicks_ = Rn::SecondsToTicks(0.080f);
+    const i32 recoveryTicks_ = Rn::SecondsToTicks(0.120f);
+    i32 strikeSeen_ = 0;
+    i32 recoverySeen_ = 0;
+    bool leftRecovery_ = false;
+    for (int i_ = 0; i_ < 40; ++i_) {
+        StepMelee(fight_);
+        const Rn::i32 column_ = fight_.m_Sprites.AttackColumn(fight_.m_Attacker);
+        if (column_ == 1) {
+            CHECK_EQ(fight_.m_Sprites.Pose(fight_.m_Attacker).m_Column, 1);
+            CHECK(fight_.m_Sprites.Pose(fight_.m_Attacker).m_Sheet == Rn::SpriteSheet::Attack);
+            ++strikeSeen_;
+        } else if (column_ == 2) {
+            CHECK_EQ(fight_.m_Sprites.Pose(fight_.m_Attacker).m_Column, 2);
+            ++recoverySeen_;
+        } else if (recoverySeen_ > 0 && column_ < 0) {
+            leftRecovery_ = true;
+            break;
+        }
+    }
+    CHECK_EQ(strikeSeen_, strikeTicks_);
+    CHECK_EQ(recoverySeen_, recoveryTicks_);
+    CHECK(leftRecovery_);
+}
+
+TEST(ShieldbearerVisualAttackFitsInterval)
+{
+    const Rn::Catalog catalog_ = LoadCatalogOrDie();
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    const Rn::UnitDef* crown_ = catalog_.FindUnit("crown_shieldbearer");
+    const Rn::UnitDef* undead_ = catalog_.FindUnit("undead_shieldbearer");
+    CHECK(crown_ != nullptr);
+    CHECK(undead_ != nullptr);
+    CHECK_EQ(crown_->m_AttackIntervalTicks, 69);
+    CHECK_EQ(undead_->m_AttackIntervalTicks, 69);
+    const i32 crownMs_ = def_.Find("crown_shieldbearer")->m_Attack.m_WindupMs +
+                         def_.Find("crown_shieldbearer")->m_Attack.m_StrikeMs +
+                         def_.Find("crown_shieldbearer")->m_Attack.m_RecoveryMs;
+    const i32 undeadMs_ = def_.Find("undead_shieldbearer")->m_Attack.m_WindupMs +
+                          def_.Find("undead_shieldbearer")->m_Attack.m_StrikeMs +
+                          def_.Find("undead_shieldbearer")->m_Attack.m_RecoveryMs;
+    CHECK_EQ(crownMs_, 290);
+    CHECK_EQ(undeadMs_, 620);
+    CHECK(crownMs_ < 1150);
+    CHECK(undeadMs_ < 1150);
 }

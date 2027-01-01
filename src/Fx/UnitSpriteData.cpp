@@ -504,7 +504,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                            def.m_CellHeight * 3, unitPath_ + ".walk", error))
             return false;
         if (!unit_.m_Death.empty()) {
-            const i32 deathW_ = unit_.m_Id == "crown_infantry" ? def.m_CellWidth * 2 : def.m_CellWidth;
+            const i32 deathW_ =
+                catalogUnit_->m_RaisesTo.empty() ? def.m_CellWidth : def.m_CellWidth * 2;
             if (!RequireSprite(assetRoot, unit_.m_Death, deathW_, def.m_CellHeight, unitPath_ + ".death",
                                error))
                 return false;

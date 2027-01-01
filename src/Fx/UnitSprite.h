@@ -105,6 +105,7 @@ public:
     [[nodiscard]] bool HasUndeadDeath(u32 unitId) const;
     void CollectUndeadDeaths(std::vector<u32>& ids) const;
     [[nodiscard]] Vec2 UndeadDeathPosition(u32 unitId) const;
+    [[nodiscard]] std::string UndeadDeathDefId(u32 unitId) const;
     // True when this corpse is the one consumed by a raise that is still rising.
     [[nodiscard]] bool CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const;
     [[nodiscard]] SpriteCell LifecycleCell() const;
@@ -151,7 +152,13 @@ private:
 
     struct DeathState {
         Vec2 m_Position;
+        std::string m_DefId;
         i32 m_TicksLeft = 0;
+    };
+
+    struct LiveUndead {
+        Vec2 m_Position;
+        std::string m_DefId;
     };
 
     void ApplyAttack(PoseState& pose, const Unit& unit, const SimState& state,
@@ -167,7 +174,7 @@ private:
     std::unordered_map<u32, PoseState> m_Poses;
     std::unordered_map<u32, FallState> m_Falls;
     std::unordered_map<u32, DeathState> m_UndeadDeaths;
-    std::unordered_map<u32, Vec2> m_PrevUndead;
+    std::unordered_map<u32, LiveUndead> m_PrevUndead;
     std::unordered_map<u32, u32> m_RiseCorpses;
     std::unordered_map<u32, bool> m_PrevConsumed;
     std::unordered_map<u32, bool> m_PrevRising;

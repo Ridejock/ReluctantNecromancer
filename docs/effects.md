@@ -2,7 +2,7 @@
 
 This pass is presentation only. The simulation stays deterministic: effects read snapshots after each tick and never write unit, corpse, projectile, hash or campaign state. Tuning lives in `data/effects.json`. Unknown fields, missing fields and out-of-range values fail at load with a path.
 
-The player uses the protagonist sprites in `docs/player-sprite.md`. Crown and Undead infantry, archers and shieldbearers use the sprites in `docs/unit-sprites.md`. Shieldbearers currently show walk art while moving and idle art while attacking. Effects attach to unit positions and radii, corpse positions, projectile positions and HUD values. Soul-bolt muzzle sparks, the muzzle ring and the rendered bolt start `muzzleOffsetPx` out from the caster palm along the shot. Raise cast sparks and the raise cast line still start at the palm. Raise runes stay on the corpse. With effects fully disabled, surviving soul bolts still draw from that offset muzzle point; only the muzzle particles and ring are omitted.
+The player uses the protagonist sprites in `docs/player-sprite.md`. Crown and Undead infantry, archers and shieldbearers use the sprites in `docs/unit-sprites.md`. Shieldbearers currently show walk art while moving and melee art while attacking. Effects attach to unit positions and radii, corpse positions, projectile positions and HUD values. Soul-bolt muzzle sparks, the muzzle ring and the rendered bolt start `muzzleOffsetPx` out from the caster palm along the shot. Raise cast sparks and the raise cast line still start at the palm. Raise runes stay on the corpse. With effects fully disabled, surviving soul bolts still draw from that offset muzzle point; only the muzzle particles and ring are omitted.
 
 ## Toggles
 
