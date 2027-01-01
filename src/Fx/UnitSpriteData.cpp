@@ -319,8 +319,9 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                         "facingMinSpeed", "facingMinDistance", "facingAxisRatio",
                         "facingConfirmTicks", "walkFrames",
                         "walkPixelsPerFrame", "walkMinDistance", "riseStartAlpha", "riseStartReveal",
-                        "riseFxDim", "riseReadFraction", "allyRing", "windupRing", "undeadTint",
-                        "units"},
+                        "riseFxDim", "riseReadFraction", "lifecycleAnchorX", "lifecycleAnchorY",
+                        "fallMs", "raiseLowMs", "undeadDeathMs", "allyRing", "windupRing",
+                        "undeadTint", "units"},
                        "unitSprites", error))
         return false;
     if (!ReadInt(root_, "cellWidth", "unitSprites", def.m_CellWidth, error))
@@ -365,6 +366,16 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return false;
     if (!ReadNumber(root_, "riseReadFraction", "unitSprites", def.m_RiseReadFraction, error))
         return false;
+    if (!ReadInt(root_, "lifecycleAnchorX", "unitSprites", def.m_LifecycleAnchorX, error))
+        return false;
+    if (!ReadInt(root_, "lifecycleAnchorY", "unitSprites", def.m_LifecycleAnchorY, error))
+        return false;
+    if (!ReadInt(root_, "fallMs", "unitSprites", def.m_FallMs, error))
+        return false;
+    if (!ReadInt(root_, "raiseLowMs", "unitSprites", def.m_RaiseLowMs, error))
+        return false;
+    if (!ReadInt(root_, "undeadDeathMs", "unitSprites", def.m_UndeadDeathMs, error))
+        return false;
     if (def.m_CellWidth <= 0 || def.m_CellHeight <= 0)
         return Fail(error, "unitSprites.cellWidth", "cell size must be positive");
     if (def.m_AnchorX < 0 || def.m_AnchorX >= def.m_CellWidth)
@@ -401,6 +412,16 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return Fail(error, "unitSprites.riseStartReveal", "must be in (0, 1]");
     if (def.m_RiseFxDim < 0.0f || def.m_RiseFxDim > 1.0f)
         return Fail(error, "unitSprites.riseFxDim", "must be between 0 and 1");
+    if (def.m_LifecycleAnchorX < 0 || def.m_LifecycleAnchorX >= def.m_CellWidth)
+        return Fail(error, "unitSprites.lifecycleAnchorX", "must lie inside the cell");
+    if (def.m_LifecycleAnchorY < 0 || def.m_LifecycleAnchorY >= def.m_CellHeight)
+        return Fail(error, "unitSprites.lifecycleAnchorY", "must lie inside the cell");
+    if (def.m_FallMs < 1 || def.m_FallMs > 400)
+        return Fail(error, "unitSprites.fallMs", "must be an integer from 1 to 400");
+    if (def.m_RaiseLowMs < 1 || def.m_RaiseLowMs > 399)
+        return Fail(error, "unitSprites.raiseLowMs", "must be an integer from 1 to 399");
+    if (def.m_UndeadDeathMs < 1 || def.m_UndeadDeathMs > 2000)
+        return Fail(error, "unitSprites.undeadDeathMs", "must be an integer from 1 to 2000");
     if (!(def.m_RiseReadFraction > 0.0f) || def.m_RiseReadFraction > 1.0f)
         return Fail(error, "unitSprites.riseReadFraction", "must be in (0, 1]");
     if (!ReadRing(root_, "allyRing", "unitSprites", def.m_AllyRing, error))
@@ -432,8 +453,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         const std::string unitPath_ = "unitSprites.units." + it_.key();
         if (!RequireObject(it_.value(), unitPath_, error))
             return false;
-        if (!RejectUnknown(it_.value(), {"idle", "walk", "characterHeight", "attack"}, unitPath_,
-                           error))
+        if (!RejectUnknown(it_.value(), {"idle", "walk", "death", "raise", "characterHeight", "attack"},
+                           unitPath_, error))
             return false;
         const UnitDef* catalogUnit_ = catalog.FindUnit(it_.key());
         if (catalogUnit_ == nullptr)
@@ -447,6 +468,12 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (it_.value().contains("walk") &&
             !ReadString(it_.value(), "walk", unitPath_, unit_.m_Walk, error))
             return false;
+        if (it_.value().contains("death") &&
+            !ReadString(it_.value(), "death", unitPath_, unit_.m_Death, error))
+            return false;
+        if (it_.value().contains("raise") &&
+            !ReadString(it_.value(), "raise", unitPath_, unit_.m_Raise, error))
+            return false;
         if (!ReadInt(it_.value(), "characterHeight", unitPath_, unit_.m_CharacterHeight, error))
             return false;
         if (unit_.m_CharacterHeight <= 0 || unit_.m_CharacterHeight > def.m_CellHeight)
@@ -457,6 +484,16 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!unit_.m_Walk.empty() &&
             !RequireSprite(assetRoot, unit_.m_Walk, def.m_CellWidth * def.m_WalkFrames,
                            def.m_CellHeight * 3, unitPath_ + ".walk", error))
+            return false;
+        if (!unit_.m_Death.empty()) {
+            const i32 deathW_ = unit_.m_Id == "crown_infantry" ? def.m_CellWidth * 2 : def.m_CellWidth;
+            if (!RequireSprite(assetRoot, unit_.m_Death, deathW_, def.m_CellHeight, unitPath_ + ".death",
+                               error))
+                return false;
+        }
+        if (!unit_.m_Raise.empty() &&
+            !RequireSprite(assetRoot, unit_.m_Raise, def.m_CellWidth * 2, def.m_CellHeight,
+                           unitPath_ + ".raise", error))
             return false;
         if (it_.value().contains("attack")) {
             const std::string attackPath_ = unitPath_ + ".attack";

@@ -31,6 +31,10 @@ void UnitSprites::Start(const UnitSpriteAtlasDef& def)
 void UnitSprites::Reset()
 {
     m_Poses.clear();
+    m_Falls.clear();
+    m_UndeadDeaths.clear();
+    m_PrevUndead.clear();
+    m_HavePhase = false;
 }
 
 bool UnitSprites::HasSprite(const std::string& defId) const
@@ -160,7 +164,9 @@ void UnitSprites::ApplyAttack(PoseState& pose, const Unit& unit, const SimState&
     }
 
     const Unit* target_ = unit.m_TargetId != 0 ? FindUnit(state, unit.m_TargetId) : nullptr;
-    const bool engaged_ = unit.m_State == UnitState::Attack && target_ != nullptr && target_->m_Alive &&
+    const bool engaged_ = (unit.m_State == UnitState::Attack || unit.m_State == UnitState::Rising ||
+                           unit.m_State == UnitState::Dead) &&
+                          target_ != nullptr && target_->m_Alive &&
                           Distance(unit.m_Position, target_->m_Position) <=
                               unit.m_AttackRange + target_->m_Radius;
     if (!engaged_) {
@@ -235,22 +241,20 @@ void UnitSprites::Observe(const SimState& state)
         const bool attacking_ =
             unit_.m_State == UnitState::Attack || unit_.m_State == UnitState::Windup ||
             pose_.m_AttackColumn >= 0;
-        if (attacking_ && unit_.m_TargetId != 0) {
-            const Unit* target_ = FindUnit(state, unit_.m_TargetId);
-            if (target_ != nullptr && target_->m_Alive) {
-                pose_.m_FaceDelta = {};
-                pose_.m_FaceTarget = unit_.m_TargetId;
-                // Attack poses face the target immediately. Hold and confirm stay on walk facing.
-                ApplyFacing(pose_, target_->m_Position - unit_.m_Position, true, true);
-            } else {
-                pose_.m_FaceDelta += moved_;
-                if (Length(pose_.m_FaceDelta) >= m_Def.m_FacingMinDistance || pose_.m_PendingTicks > 0) {
-                    ApplyFacing(pose_, pose_.m_FaceDelta, false);
-                    pose_.m_FaceDelta = {};
-                } else if (pose_.m_HoldTicks > 0) {
-                    --pose_.m_HoldTicks;
-                }
-            }
+        const Unit* faceTarget_ =
+            attacking_ && unit_.m_TargetId != 0 ? FindUnit(state, unit_.m_TargetId) : nullptr;
+        if (faceTarget_ != nullptr && faceTarget_->m_Alive) {
+            pose_.m_FaceDelta = {};
+            pose_.m_FaceTarget = unit_.m_TargetId;
+            pose_.m_CombatFacing = true;
+            // Attack poses face the target immediately. Hold and confirm stay on walk facing.
+            ApplyFacing(pose_, faceTarget_->m_Position - unit_.m_Position, true, true);
+        } else if (pose_.m_CombatFacing) {
+            // Keep the attack facing. Movement must pass the normal hold and confirm.
+            pose_.m_CombatFacing = false;
+            pose_.m_HoldTicks = HoldTicks();
+            pose_.m_PendingTicks = 0;
+            pose_.m_FaceDelta = {};
         } else {
             pose_.m_FaceDelta += moved_;
             if (Length(pose_.m_FaceDelta) >= m_Def.m_FacingMinDistance || pose_.m_PendingTicks > 0) {
@@ -270,6 +274,143 @@ void UnitSprites::Observe(const SimState& state)
         next_[unit_.m_Id] = pose_;
     }
     m_Poses.swap(next_);
+    ObserveLifecycle(state);
+}
+
+SpriteCell UnitSprites::LifecycleCell() const
+{
+    SpriteCell cell_ = m_Def.Cell();
+    cell_.m_AnchorX = m_Def.m_LifecycleAnchorX;
+    cell_.m_AnchorY = m_Def.m_LifecycleAnchorY;
+    return cell_;
+}
+
+bool UnitSprites::RaisePose(const Unit& unit, i32 riseDuration, SpritePose& pose) const
+{
+    const UnitSpriteDef* sprite_ = m_Def.Find(unit.m_DefId);
+    if (sprite_ == nullptr || sprite_->m_Raise.empty() || unit.m_State != UnitState::Rising ||
+        riseDuration <= 0)
+        return false;
+    const i32 elapsedTicks_ = riseDuration - unit.m_RiseTicks;
+    const i32 elapsedMs_ = elapsedTicks_ > 0 ? (elapsedTicks_ * 1000) / kSimHz : 0;
+    pose = {};
+    pose.m_Sheet = SpriteSheet::Raise;
+    pose.m_Column = elapsedMs_ < m_Def.m_RaiseLowMs ? 0 : 1;
+    pose.m_Row = 0;
+    pose.m_FlipX = false;
+    return true;
+}
+
+bool UnitSprites::CorpsePose(const Corpse& corpse, i32 tick, SpritePose& pose) const
+{
+    if (corpse.m_Consumed || corpse.m_SourceUnit != "crown_infantry")
+        return false;
+    const UnitSpriteDef* sprite_ = m_Def.Find("crown_infantry");
+    if (sprite_ == nullptr || sprite_->m_Death.empty())
+        return false;
+    pose = {};
+    pose.m_Sheet = SpriteSheet::Death;
+    pose.m_Row = 0;
+    pose.m_FlipX = false;
+    const auto fall_ = m_Falls.find(corpse.m_Id);
+    const i32 fallTicks_ = SecondsToTicks(static_cast<f32>(m_Def.m_FallMs) / 1000.0f);
+    if (fall_ != m_Falls.end() && fall_->second.m_Active && tick - fall_->second.m_StartTick < fallTicks_)
+        pose.m_Column = 0;
+    else
+        pose.m_Column = 1;
+    return true;
+}
+
+bool UnitSprites::UndeadDeathPose(u32 unitId, SpritePose& pose) const
+{
+    if (m_UndeadDeaths.find(unitId) == m_UndeadDeaths.end())
+        return false;
+    pose = {};
+    pose.m_Sheet = SpriteSheet::Death;
+    pose.m_Column = 0;
+    pose.m_Row = 0;
+    pose.m_FlipX = false;
+    return true;
+}
+
+bool UnitSprites::HasUndeadDeath(u32 unitId) const
+{
+    return m_UndeadDeaths.find(unitId) != m_UndeadDeaths.end();
+}
+
+void UnitSprites::CollectUndeadDeaths(std::vector<u32>& ids) const
+{
+    ids.clear();
+    for (const auto& entry_ : m_UndeadDeaths)
+        ids.push_back(entry_.first);
+}
+
+Vec2 UnitSprites::UndeadDeathPosition(u32 unitId) const
+{
+    const auto it_ = m_UndeadDeaths.find(unitId);
+    if (it_ == m_UndeadDeaths.end())
+        return {};
+    return it_->second.m_Position;
+}
+
+bool UnitSprites::CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const
+{
+    for (const Unit& unit_ : state.m_Units) {
+        if (!unit_.m_Alive || unit_.m_State != UnitState::Rising)
+            continue;
+        if (Distance(unit_.m_Position, corpse.m_Position) <= unit_.m_Radius)
+            return true;
+    }
+    return false;
+}
+
+void UnitSprites::ObserveLifecycle(const SimState& state)
+{
+    const bool release_ = m_HavePhase && m_PrevPhase != BattlePhase::Victory &&
+                          state.m_Phase == BattlePhase::Victory;
+    std::unordered_map<u32, Vec2> liveUndead_;
+    for (const Unit& unit_ : state.m_Units) {
+        if (unit_.m_Alive && unit_.m_DefId == "undead_infantry")
+            liveUndead_[unit_.m_Id] = unit_.m_Position;
+    }
+    for (auto it_ = m_UndeadDeaths.begin(); it_ != m_UndeadDeaths.end();) {
+        if (it_->second.m_TicksLeft <= 1)
+            it_ = m_UndeadDeaths.erase(it_);
+        else {
+            --it_->second.m_TicksLeft;
+            ++it_;
+        }
+    }
+    if (!release_ && state.m_Phase != BattlePhase::Victory) {
+        const i32 deathTicks_ = SecondsToTicks(static_cast<f32>(m_Def.m_UndeadDeathMs) / 1000.0f);
+        for (const auto& prev_ : m_PrevUndead) {
+            if (liveUndead_.find(prev_.first) != liveUndead_.end())
+                continue;
+            DeathState death_;
+            death_.m_Position = prev_.second;
+            death_.m_TicksLeft = deathTicks_;
+            m_UndeadDeaths[prev_.first] = death_;
+        }
+    }
+    m_PrevUndead.swap(liveUndead_);
+
+    for (const Corpse& corpse_ : state.m_Corpses) {
+        if (corpse_.m_SourceUnit != "crown_infantry")
+            continue;
+        auto fall_ = m_Falls.find(corpse_.m_Id);
+        if (fall_ == m_Falls.end()) {
+            FallState started_;
+            started_.m_StartTick = state.m_Tick;
+            started_.m_Position = corpse_.m_Position;
+            started_.m_Active = !corpse_.m_Consumed;
+            m_Falls.emplace(corpse_.m_Id, started_);
+            continue;
+        }
+        if (corpse_.m_Consumed)
+            fall_->second.m_Active = false;
+    }
+    m_PrevPhase = state.m_Phase;
+    m_HavePhase = true;
 }
 
 void UnitSprites::DebugMove(u32 unitId, const Vec2& from, const Vec2& to)

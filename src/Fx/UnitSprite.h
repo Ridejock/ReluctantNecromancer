@@ -22,6 +22,8 @@ struct UnitSpriteDef {
     std::string m_Id;
     std::string m_Idle;
     std::string m_Walk;
+    std::string m_Death;
+    std::string m_Raise;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
 };
@@ -61,6 +63,11 @@ struct UnitSpriteAtlasDef {
     f32 m_RiseStartReveal = 0.18f;
     f32 m_RiseFxDim = 0.28f;
     f32 m_RiseReadFraction = 0.5f;
+    i32 m_LifecycleAnchorX = 24;
+    i32 m_LifecycleAnchorY = 39;
+    i32 m_FallMs = 100;
+    i32 m_RaiseLowMs = 180;
+    i32 m_UndeadDeathMs = 700;
     UnitRingDef m_AllyRing;
     UnitRingDef m_WindupRing{1.15f, 3.0f, 6.0f, {0.95f, 0.90f, 0.40f, 0.70f}};
     UnitTintDef m_UndeadTint;
@@ -86,6 +93,18 @@ public:
     [[nodiscard]] bool Walking(u32 unitId) const;
     [[nodiscard]] i32 AttackColumn(u32 unitId) const;
     [[nodiscard]] RisePresentation Rise(const Unit& unit, i32 riseDuration) const;
+    // Lifecycle pose for a rising undead infantry unit. Column 0 is the low pose,
+    // column 1 is the kneel. Returns false when the unit is not in that rise.
+    [[nodiscard]] bool RaisePose(const Unit& unit, i32 riseDuration, SpritePose& pose) const;
+    // Crown fall/corpse and transient undead defeat. Corpse ids use the fall clock.
+    [[nodiscard]] bool CorpsePose(const Corpse& corpse, i32 tick, SpritePose& pose) const;
+    [[nodiscard]] bool UndeadDeathPose(u32 unitId, SpritePose& pose) const;
+    [[nodiscard]] bool HasUndeadDeath(u32 unitId) const;
+    void CollectUndeadDeaths(std::vector<u32>& ids) const;
+    [[nodiscard]] Vec2 UndeadDeathPosition(u32 unitId) const;
+    // True when a rising unit already occupies this corpse position.
+    [[nodiscard]] bool CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const;
+    [[nodiscard]] SpriteCell LifecycleCell() const;
     [[nodiscard]] bool ShowHealthBar(i32 health, i32 maxHealth) const;
 
     // Test helper that still goes through the same facing rule.
@@ -109,6 +128,18 @@ private:
         i32 m_SeenHitTick = -1;
         i32 m_AttackColumn = -1;
         i32 m_AttackTicks = 0;
+        bool m_CombatFacing = false;
+    };
+
+    struct FallState {
+        i32 m_StartTick = 0;
+        Vec2 m_Position;
+        bool m_Active = true;
+    };
+
+    struct DeathState {
+        Vec2 m_Position;
+        i32 m_TicksLeft = 0;
     };
 
     void ApplyAttack(PoseState& pose, const Unit& unit, const SimState& state,
@@ -116,11 +147,17 @@ private:
 
     void ApplyFacing(PoseState& pose, const Vec2& delta, bool overrideHold, bool instant = false);
     void ApplyWalk(PoseState& pose, f32 dist);
+    void ObserveLifecycle(const SimState& state);
     [[nodiscard]] i32 HoldTicks() const;
     [[nodiscard]] const Unit* FindUnit(const SimState& state, u32 id) const;
 
     UnitSpriteAtlasDef m_Def;
     std::unordered_map<u32, PoseState> m_Poses;
+    std::unordered_map<u32, FallState> m_Falls;
+    std::unordered_map<u32, DeathState> m_UndeadDeaths;
+    std::unordered_map<u32, Vec2> m_PrevUndead;
+    BattlePhase m_PrevPhase = BattlePhase::Playing;
+    bool m_HavePhase = false;
 };
 
 } // namespace Rn

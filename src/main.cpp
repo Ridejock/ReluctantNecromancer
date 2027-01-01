@@ -36,7 +36,8 @@ enum class CaptureStage : Rn::u8 {
     Infantry,
     InfantryWalk,
     InfantryMelee,
-    Archer
+    Archer,
+    Lifecycle
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -48,6 +49,7 @@ CaptureFacing g_Facing = CaptureFacing::East;
 CaptureMelee g_Melee = CaptureMelee::First;
 int g_RiseShotTicks = 8;
 std::string g_ShotPath;
+std::string g_LifeShot = "fall";
 
 Rn::Vec2 FacingDelta(CaptureFacing facing)
 {
@@ -170,6 +172,26 @@ protected:
                     return;
                 }
                 m_UnitAttackTex[unit_.m_Id] = attack_;
+            }
+            if (!unit_.m_Death.empty()) {
+                Emerald::AssetHandle<Emerald::Texture> death_ =
+                    GetAssets().Load<Emerald::Texture>(unit_.m_Death, texOpts_);
+                if (!death_) {
+                    EM_ERROR("Failed to load unit texture {}", unit_.m_Death);
+                    Quit();
+                    return;
+                }
+                m_UnitDeathTex[unit_.m_Id] = death_;
+            }
+            if (!unit_.m_Raise.empty()) {
+                Emerald::AssetHandle<Emerald::Texture> raise_ =
+                    GetAssets().Load<Emerald::Texture>(unit_.m_Raise, texOpts_);
+                if (!raise_) {
+                    EM_ERROR("Failed to load unit texture {}", unit_.m_Raise);
+                    Quit();
+                    return;
+                }
+                m_UnitRaiseTex[unit_.m_Id] = raise_;
             }
         }
         if (!m_Campaign.Start(m_Catalog, error_)) {
@@ -448,6 +470,36 @@ private:
                 sim_.DebugForceTarget(undead_, sim_.GetState().m_PlayerId);
                 m_StageShotAt = 90;
             }
+        } else if (m_Stage == CaptureStage::Lifecycle) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+                if (g_LifeShot == "death" || g_LifeShot == "deathgone") {
+                    sim_.DebugSpawn("undead_infantry", {448.0f, 360.0f});
+                    m_StageShotAt = g_LifeShot == "death" ? 6 : 52;
+                } else {
+                    const u32 enemy_ = sim_.DebugSpawn("crown_infantry", {448.0f, 360.0f});
+                    sim_.DebugDamage(enemy_, 100);
+                    if (g_LifeShot == "corpse")
+                        m_StageShotAt = 16;
+                    else if (g_LifeShot == "raisefall")
+                        m_StageShotAt = 3;
+                    else
+                        m_StageShotAt = 2;
+                }
+            }
+            if ((g_LifeShot == "death" || g_LifeShot == "deathgone") && m_StageTick == 2) {
+                for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                    if (unit_.m_Alive && unit_.m_DefId == "undead_infantry")
+                        sim_.DebugDamage(unit_.m_Id, 100);
+                }
+            }
+            if (g_LifeShot == "raisefall" && !sim_.GetState().m_Corpses.empty() && !m_StageRaised) {
+                const Rn::Vec2 corpse_ = sim_.GetState().m_Corpses.front().m_Position;
+                sim_.DebugSetPlayerPosition({corpse_.x - 28.0f, corpse_.y});
+                frame_.m_Raise = true;
+                frame_.m_Aim = corpse_;
+                m_StageRaised = true;
+            }
         } else if (m_Stage == CaptureStage::Archer) {
             const Rn::Vec2 dir_ = FacingDelta(g_Facing);
             if (m_StageTick == 0) {
@@ -622,7 +674,7 @@ private:
         DrawGroundEffects(renderer);
 
         for (const Rn::Corpse& corpse_ : state_.m_Corpses) {
-            if (corpse_.m_Consumed)
+            if (corpse_.m_Consumed || m_UnitSprites.CorpseHiddenByRise(state_, corpse_))
                 continue;
             const bool inRaise_ = sim_.CountRaiseableNear(m_Aim) > 0 &&
                                   Rn::Distance(corpse_.m_Position, m_Aim) <=
@@ -630,6 +682,7 @@ private:
             const bool hover_ = Rn::Distance(corpse_.m_Position, m_Aim) <= 28.0f;
             DrawCorpse(renderer, corpse_, inRaise_ || hover_, catalog_);
         }
+        DrawUndeadDeaths(renderer);
 
         DrawTrails(renderer);
 
@@ -718,8 +771,26 @@ private:
             const f32 flash_ = m_Effects.RaiseFlash(unit_.m_Id) * RiseFxScale(unit_);
             if (flash_ <= 0.0f)
                 continue;
-            renderer.DrawCircle(ToEmerald(unit_.m_Position), unit_.m_Radius + 8.0f,
+            const f32 radius_ = (unit_.m_Radius + 8.0f) * RiseFxScale(unit_);
+            renderer.DrawCircle(ToEmerald(unit_.m_Position), radius_,
                                 ToColor(m_Effects.Def().m_Raise.m_FlashColor, flash_), 18);
+        }
+        for (const Rn::Particle& particle_ : m_Effects.Particles()) {
+            if (!particle_.m_Alive || particle_.m_Kind != Rn::ParticleKind::Rise)
+                continue;
+            f32 fade_ =
+                particle_.m_MaxLife > 0.0f ? Rn::Clamp(particle_.m_Life / particle_.m_MaxLife, 0.0f, 1.0f)
+                                           : 0.0f;
+            f32 size_ = particle_.m_Size;
+            const f32 dim_ = RiseFxScaleAt(particle_.m_Position);
+            fade_ *= dim_;
+            size_ *= dim_;
+            if (fade_ <= 0.02f || size_ <= 0.4f)
+                continue;
+            const Emerald::Vec2 p_ = ToEmerald(particle_.m_Position);
+            renderer.FillRect(p_ + Emerald::Vec2{-size_ * 0.5f, -size_ * 0.5f}, {size_, size_},
+                              ToColor(particle_.m_Color, fade_));
+            renderer.DrawCircle(p_, size_ * 0.85f, ToColor(particle_.m_Color, fade_ * 0.8f), 8);
         }
         for (const Rn::TimedMark& ring_ : m_Effects.Rings()) {
             const f32 fade_ = MarkFade(ring_) * runeScale_;
@@ -767,7 +838,7 @@ private:
             return;
         renderer.SetBlendMode(Emerald::BlendMode::Additive);
         for (const Rn::TimedMark& cast_ : m_Effects.Casts()) {
-            const f32 fade_ = MarkFade(cast_);
+            const f32 fade_ = MarkFade(cast_) * RiseFxScaleAt(cast_.m_Position);
             const Emerald::Vec2 from_ = ToEmerald(cast_.m_From);
             const Emerald::Vec2 to_ = ToEmerald(cast_.m_Position);
             renderer.DrawLine(from_, to_, ToColor(cast_.m_Color, fade_));
@@ -782,12 +853,17 @@ private:
                                 ToColor(glint_.m_Color, fade_), 16);
         }
         for (const Rn::Particle& particle_ : m_Effects.Particles()) {
-            if (!particle_.m_Alive)
+            if (!particle_.m_Alive || particle_.m_Kind == Rn::ParticleKind::Rise)
                 continue;
-            const f32 fade_ =
+            f32 fade_ =
                 particle_.m_MaxLife > 0.0f ? Rn::Clamp(particle_.m_Life / particle_.m_MaxLife, 0.0f, 1.0f)
                                            : 0.0f;
-            const f32 size_ = particle_.m_Size;
+            f32 size_ = particle_.m_Size;
+            const f32 dim_ = RiseFxScaleAt(particle_.m_Position);
+            fade_ *= dim_;
+            size_ *= dim_ < 1.0f ? (0.45f + 0.55f * dim_) : 1.0f;
+            if (fade_ <= 0.0f || size_ <= 0.0f)
+                continue;
             const Emerald::Vec2 p_ = ToEmerald(particle_.m_Position);
             renderer.FillRect(p_ + Emerald::Vec2{-size_ * 0.5f, -size_ * 0.5f}, {size_, size_},
                               ToColor(particle_.m_Color, fade_));
@@ -819,6 +895,30 @@ private:
         }
     }
 
+    void DrawUndeadDeaths(Emerald::Renderer2D& renderer)
+    {
+        const auto deathTex_ = m_UnitDeathTex.find("undead_infantry");
+        if (deathTex_ == m_UnitDeathTex.end() || !deathTex_->second)
+            return;
+        std::vector<Rn::u32> ids_;
+        m_UnitSprites.CollectUndeadDeaths(ids_);
+        const Rn::SpriteCell cell_ = m_UnitSprites.LifecycleCell();
+        for (Rn::u32 id_ : ids_) {
+            Rn::SpritePose pose_{};
+            if (!m_UnitSprites.UndeadDeathPose(id_, pose_))
+                continue;
+            Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*deathTex_->second)
+                                          .Crop({0.0f, 0.0f}, {static_cast<f32>(cell_.m_Width),
+                                                               static_cast<f32>(cell_.m_Height)});
+            Emerald::SpriteOptions options_{};
+            options_.Scale = {1.0f, 1.0f};
+            const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(cell_);
+            options_.Origin = {origin_.x, origin_.y};
+            options_.PixelSnap = true;
+            renderer.DrawSprite(sprite_, ToEmerald(m_UnitSprites.UndeadDeathPosition(id_)), options_);
+        }
+    }
+
     void DrawCorpse(Emerald::Renderer2D& renderer, const Rn::Corpse& corpse, bool highlight,
                     const Rn::Catalog& catalog)
     {
@@ -836,13 +936,31 @@ private:
         const Emerald::Vec4 edge_ =
             highlight ? Emerald::Vec4{0.85f, 0.95f, 0.55f, 1.0f}
                       : Emerald::Vec4{0.22f, 0.20f, 0.18f, 1.0f};
-        renderer.FillRect(p_ + Emerald::Vec2{-18.0f, -8.0f}, {36.0f, 16.0f}, fill_);
-        renderer.FillRect(p_ + Emerald::Vec2{-8.0f, -14.0f}, {16.0f, 10.0f}, fill_);
-        renderer.DrawRect(p_ + Emerald::Vec2{-18.0f, -8.0f}, {36.0f, 16.0f}, edge_);
-        renderer.DrawCircle(p_ + Emerald::Vec2{0.0f, -10.0f}, 7.0f, edge_, 12);
         const Rn::UnitDef* raised_ = catalog.FindUnit(corpse.m_RaisesTo);
         const Rn::UnitRole role_ = raised_ != nullptr ? raised_->m_Role : Rn::UnitRole::Infantry;
-        DrawRoleMark(renderer, p_ + Emerald::Vec2{0.0f, 2.0f}, role_, edge_, 1.0f);
+        Rn::SpritePose corpsePose_{};
+        const auto deathTex_ = m_UnitDeathTex.find("crown_infantry");
+        if (m_UnitSprites.CorpsePose(corpse, m_Campaign.GetSim().GetState().m_Tick, corpsePose_) &&
+            deathTex_ != m_UnitDeathTex.end() && deathTex_->second) {
+            const Rn::SpriteCell cell_ = m_UnitSprites.LifecycleCell();
+            const f32 cellW_ = static_cast<f32>(cell_.m_Width);
+            const f32 cellH_ = static_cast<f32>(cell_.m_Height);
+            Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*deathTex_->second)
+                                          .Crop({static_cast<f32>(corpsePose_.m_Column) * cellW_, 0.0f},
+                                                {cellW_, cellH_});
+            Emerald::SpriteOptions options_{};
+            options_.Scale = {1.0f, 1.0f};
+            const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(cell_);
+            options_.Origin = {origin_.x, origin_.y};
+            options_.PixelSnap = true;
+            renderer.DrawSprite(sprite_, p_, options_);
+        } else {
+            renderer.FillRect(p_ + Emerald::Vec2{-18.0f, -8.0f}, {36.0f, 16.0f}, fill_);
+            renderer.FillRect(p_ + Emerald::Vec2{-8.0f, -14.0f}, {16.0f, 10.0f}, fill_);
+            renderer.DrawRect(p_ + Emerald::Vec2{-18.0f, -8.0f}, {36.0f, 16.0f}, edge_);
+            renderer.DrawCircle(p_ + Emerald::Vec2{0.0f, -10.0f}, 7.0f, edge_, 12);
+            DrawRoleMark(renderer, p_ + Emerald::Vec2{0.0f, 2.0f}, role_, edge_, 1.0f);
+        }
         if (highlight) {
             const char* label_ = role_ == Rn::UnitRole::Archer           ? "ARCHER"
                                  : role_ == Rn::UnitRole::Shieldbearer ? "SHIELD"
@@ -956,7 +1074,7 @@ private:
         for (const Rn::Unit& unit_ : m_Campaign.GetSim().GetState().m_Units) {
             if (!unit_.m_Alive || unit_.m_State != Rn::UnitState::Rising)
                 continue;
-            if (Rn::Distance(unit_.m_Position, position) <= unit_.m_Radius + 4.0f)
+            if (Rn::Distance(unit_.m_Position, position) <= unit_.m_Radius + 28.0f)
                 return RiseFxScale(unit_);
         }
         return 1.0f;
@@ -987,23 +1105,31 @@ private:
     void DrawInfantrySprite(Emerald::Renderer2D& renderer, const Rn::Unit& unit,
                             const Rn::UnitSpriteDef& spriteDef, f32 hit)
     {
-        const Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
-        const auto& texMap_ = pose_.m_Sheet == Rn::SpriteSheet::Attack
-                                  ? m_UnitAttackTex
-                                  : (pose_.m_Sheet == Rn::SpriteSheet::Walk ? m_UnitWalkTex : m_UnitTex);
-        const auto texIt_ = texMap_.find(spriteDef.m_Id);
-        const Emerald::Texture* texture_ =
-            texIt_ != texMap_.end() && texIt_->second ? &*texIt_->second : nullptr;
+        Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
+        Rn::SpriteCell cell_ = m_UnitSpriteDef.Cell();
+        const Emerald::Texture* texture_ = nullptr;
+        const bool lifecycleRise_ =
+            m_UnitSprites.RaisePose(unit, m_Catalog.m_Combat.m_Raise.m_RiseTicks, pose_);
+        if (lifecycleRise_) {
+            const auto raiseIt_ = m_UnitRaiseTex.find(spriteDef.m_Id);
+            texture_ = raiseIt_ != m_UnitRaiseTex.end() && raiseIt_->second ? &*raiseIt_->second : nullptr;
+            cell_ = m_UnitSprites.LifecycleCell();
+        } else {
+            const auto& texMap_ = pose_.m_Sheet == Rn::SpriteSheet::Attack
+                                      ? m_UnitAttackTex
+                                      : (pose_.m_Sheet == Rn::SpriteSheet::Walk ? m_UnitWalkTex : m_UnitTex);
+            const auto texIt_ = texMap_.find(spriteDef.m_Id);
+            texture_ = texIt_ != texMap_.end() && texIt_->second ? &*texIt_->second : nullptr;
+        }
         if (texture_ == nullptr)
             return;
-        const Rn::SpriteCell cell_ = m_UnitSpriteDef.Cell();
         const f32 cellW_ = static_cast<f32>(cell_.m_Width);
         const f32 cellH_ = static_cast<f32>(cell_.m_Height);
         const Rn::RisePresentation rise_ =
             m_UnitSprites.Rise(unit, m_Catalog.m_Combat.m_Raise.m_RiseTicks);
         f32 visible_ = cellH_;
         f32 cropY_ = 0.0f;
-        if (rise_.m_Active) {
+        if (rise_.m_Active && !lifecycleRise_) {
             visible_ = std::max(1.0f, std::floor(rise_.m_Reveal * cellH_ + 0.5f));
             if (visible_ > cellH_)
                 visible_ = cellH_;
@@ -1018,11 +1144,11 @@ private:
         options_.Scale = {scale_, scale_};
         const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(cell_);
         options_.Origin = {origin_.x, visible_ > 0.0f ? (visible_ - 1.0f) / visible_ : 1.0f};
-        if (!rise_.m_Active)
+        if (!rise_.m_Active || lifecycleRise_)
             options_.Origin = {origin_.x, origin_.y};
         options_.FlipX = pose_.m_FlipX;
         options_.PixelSnap = true;
-        options_.Tint = {1.0f, 1.0f, 1.0f, rise_.m_Alpha};
+        options_.Tint = {1.0f, 1.0f, 1.0f, lifecycleRise_ ? 1.0f : rise_.m_Alpha};
         const Emerald::Vec2 foot_ = ToEmerald(unit.m_Position);
         if (unit.m_Faction == Rn::Faction::Ally) {
             if (unit.m_DefId == "undead_infantry" && m_UnitSpriteDef.m_UndeadTint.m_Enabled) {
@@ -1314,6 +1440,8 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitWalkTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitAttackTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitDeathTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitRaiseTex;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;
@@ -1360,6 +1488,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::InfantryMelee;
             else if (std::strcmp(name_, "archer") == 0)
                 g_Stage = CaptureStage::Archer;
+            else if (std::strcmp(name_, "lifecycle") == 0)
+                g_Stage = CaptureStage::Lifecycle;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
@@ -1372,8 +1502,6 @@ int main(int argc, char** argv)
                 g_Melee = CaptureMelee::Crowd;
             else if (std::strcmp(name_, "west") == 0)
                 g_Melee = CaptureMelee::West;
-            else if (std::strcmp(name_, "crowd") == 0)
-                g_Melee = CaptureMelee::Crowd;
             else
                 g_Melee = CaptureMelee::First;
         } else if (std::strcmp(argv[i_], "--pose") == 0 && i_ + 1 < argc) {
@@ -1392,6 +1520,8 @@ int main(int argc, char** argv)
                 g_Facing = CaptureFacing::West;
             else
                 g_Facing = CaptureFacing::East;
+        } else if (std::strcmp(argv[i_], "--life") == 0 && i_ + 1 < argc) {
+            g_LifeShot = argv[++i_];
         } else if (std::strcmp(argv[i_], "--risetick") == 0 && i_ + 1 < argc) {
             g_RiseShotTicks = std::atoi(argv[++i_]);
         } else if (std::strcmp(argv[i_], "--shot") == 0 && i_ + 1 < argc) {

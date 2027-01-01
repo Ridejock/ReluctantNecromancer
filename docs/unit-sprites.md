@@ -30,7 +30,7 @@ The protagonist still uses the instant rule: any nonzero horizontal component fa
 - `facingAxisRatio` requires `|dx| > ratio * |dy|` before switching to East/West.
 - `facingConfirmTicks` requires a candidate facing to persist before it replaces the current one.
 
-Movement facing uses that smoothing. While a unit is in Attack or Windup, or playing an attack pose, it faces the target immediately and skips the hold and confirm. Facing is kept when stopped. The player keeps instant input facing.
+Movement facing uses that smoothing. While a unit is in Attack or Windup, or playing an attack pose, it faces the target immediately and skips the hold and confirm. When that attack facing ends, the unit keeps the attack facing and movement must pass the normal hold and confirm before turning. Facing is kept when stopped. The player keeps instant input facing.
 
 Melee attack art is optional per unit in `unit_sprites.json`. A unit with no `attack` entry keeps idle and walk. Crown uses wind-up 90 ms, strike 80 ms, recovery 120 ms. Undead uses 260 / 140 / 220 ms. The first hit enters strike on the sim damage tick, then recovery. Later hits start wind-up when the remaining cooldown is within the wind-up duration and the target is valid and in range. Strike begins on the damage tick. An invulnerable target holds the wind-up pose until the hit lands. Leaving range, losing the target, death, or raise cuts the attack pose immediately. West mirrors the East row. The foot anchor stays `(24, 47)`.
 
@@ -43,7 +43,7 @@ Walk uses the same shared distance accumulator as the player. One of `walkFrames
 - Ally ground rings, assault/recall markers, raise runes, hit sparks, death bursts and release wisps still attach to unit positions. Ally and windup ring size and color live in `unit_sprites.json`. A cool Undead foot tint keeps allies readable against the floor.
 - Hit flashes use the same additive overlay as the player.
 - Health bars sit `characterHeight + healthBarPad` above the feet, so Crown bars sit slightly higher than Undead bars. Bars are thinner, and `hideFullHealthBar` hides a full-health bar.
-- The 0.4 s raise still reads: the Undead sprite fades and reveals from the feet up over the remaining sim rise ticks. The foot anchor stays put. The raise rune and flash stay on the ground layer and stay faded for the whole rise so the unit reads from the first frames. Presentation does not extend rise time.
+- Crown infantry corpses use the death sheet. The fall pose is cosmetic and lasts `fallMs`; the corpse is eligible immediately. Undead infantry show a transient defeat pose for `undeadDeathMs` and never become corpses. The 0.4 s infantry raise shows the low pose for 0–179 ms and the kneel from `raiseLowMs` until activation, then the directional idle. Lifecycle poses use anchor `(24, 39)`. Idle returns to `(24, 47)` at the same world position. Raise particles and the ground flash are dimmed and shrunk by `riseFxDim` while they overlap the rising unit. Presentation does not extend rise time.
 - F2 draws collision circles at the feet, plus the existing ranges and targets.
 - Units Y-sort by feet. The player still draws on top of the army, with the warm foot ring.
 

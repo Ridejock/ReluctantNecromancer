@@ -18,8 +18,13 @@
   "walkMinDistance": 0.75,
   "riseStartAlpha": 0.82,
   "riseStartReveal": 0.55,
-  "riseFxDim": 0.0,
+  "riseFxDim": 0.08,
   "riseReadFraction": 1.0,
+  "lifecycleAnchorX": 24,
+  "lifecycleAnchorY": 39,
+  "fallMs": 100,
+  "raiseLowMs": 180,
+  "undeadDeathMs": 700,
   "allyRing": {
     "radiusScale": 1.15,
     "radiusPad": 2,
@@ -42,6 +47,7 @@
       "idle": "assets/sprites/crown_infantry_idle.png",
       "walk": "assets/sprites/crown_infantry_walk.png",
       "characterHeight": 38,
+      "death": "assets/sprites/crown_infantry_death.png",
       "attack": {
         "sprite": "assets/sprites/crown_infantry_attack.png",
         "windupMs": 90,
@@ -53,6 +59,8 @@
       "idle": "assets/sprites/undead_infantry_idle.png",
       "walk": "assets/sprites/undead_infantry_walk.png",
       "characterHeight": 36,
+      "death": "assets/sprites/undead_infantry_death.png",
+      "raise": "assets/sprites/undead_infantry_raise.png",
       "attack": {
         "sprite": "assets/sprites/undead_infantry_attack.png",
         "windupMs": 260,
