@@ -11,7 +11,7 @@ Developer: Ervin Ashley
 ## AI tools
 
 - Grok Bot: prepared the generic build, packaging and continuous integration setup.
-- Code for M0, M1, M2, the effects pass, the protagonist sprite pass and the infantry sprite pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
+- Code for M0, M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass and the shieldbearer sprite pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
 
 ## Assets and other reused material
 
@@ -24,4 +24,6 @@ Developer: Ervin Ashley
 - Crown Archer and Undead Archer idle sheets (`assets/sprites/crown_archer_idle.png`, `undead_archer_idle.png`) were made by Dot, ChatGPT ("Sol"), from a ChatGPT image generation archer concept using the approved infantry art as style reference. Native crop, nearest-neighbor resampling, family palette restriction, one-pixel neck compression, alpha, and anchor packing used ImageMagick and technical pixel cluster assembly. No third-party game assets used. Approved by Ervin on 2027-01-01.
 - Crown Archer and Undead Archer walk atlases (`assets/sprites/crown_archer_walk.png`, `undead_archer_walk.png`) were made by Dot, ChatGPT ("Sol"), from a ChatGPT image generation walk pose reference based on the approved archer idles. Native packing and pixel-cluster assembly reused the approved upper-body and gear pixels, with concept-derived leg placements and a one-pixel bow-hand shift. No third-party game assets used. Approved by Ervin on 2027-01-01.
 - Crown Infantry death and corpse, Undead Infantry death, and Undead Infantry raise sheets (`assets/sprites/crown_infantry_death.png`, `undead_infantry_death.png`, `undead_infantry_raise.png`) were made by Dot, ChatGPT ("Sol"), from a ChatGPT image generation lifecycle concept using the approved infantry art as reference. Native packing, family palette mapping, tabard and eye-glint correction, and fixed ground alignment used ImageMagick. No third-party game assets used. Approved by Ervin on 2027-01-01.
-- No CC0 asset packs are used in M1, M2, the effects pass, the protagonist sprite pass or the infantry sprite pass.
+- Crown Shieldbearer and Undead Shieldbearer idle sheets (`assets/sprites/crown_shieldbearer_idle.png`, `undead_shieldbearer_idle.png`) are an original AI-generated concept by Dot (ChatGPT "Sol", the AI lead designer), pixel-corrected with Node.js and ImageMagick. No third-party assets.
+- Crown Shieldbearer and Undead Shieldbearer walk atlases (`assets/sprites/crown_shieldbearer_walk.png`, `undead_shieldbearer_walk.png`) were assembled by Dot from the approved shieldbearer idle pixel clusters with Node.js and ImageMagick. No new third-party assets.
+- No CC0 asset packs are used in M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass or the shieldbearer sprite pass.

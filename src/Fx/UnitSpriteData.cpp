@@ -475,8 +475,10 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         const UnitDef* catalogUnit_ = catalog.FindUnit(it_.key());
         if (catalogUnit_ == nullptr)
             return Fail(error, unitPath_, "unresolved unit reference '" + it_.key() + "'");
-        if (catalogUnit_->m_Role != UnitRole::Infantry && catalogUnit_->m_Role != UnitRole::Archer)
-            return Fail(error, unitPath_, "sprite is only defined for infantry and archers");
+        if (catalogUnit_->m_Role != UnitRole::Infantry && catalogUnit_->m_Role != UnitRole::Archer &&
+            catalogUnit_->m_Role != UnitRole::Shieldbearer)
+            return Fail(error, unitPath_,
+                        "sprite is only defined for infantry, archers and shieldbearers");
         UnitSpriteDef unit_;
         unit_.m_Id = it_.key();
         if (!ReadString(it_.value(), "idle", unitPath_, unit_.m_Idle, error))

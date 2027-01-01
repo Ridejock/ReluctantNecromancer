@@ -1,8 +1,8 @@
 # Infantry sprites
 
-This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, and the archer placeholders with the locked idle and walk sheets. Shieldbearers of both factions keep their placeholder shapes. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
+This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, the archer placeholders with the locked idle and walk sheets, and the shieldbearer placeholders with the locked idle and walk sheets. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
 
-Authoritative art rules are in `docs/infantry-sprite-contract.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
+Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md` and `docs/contracts/shieldbearer-sprite.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
 
 ## Assets
 
@@ -18,6 +18,10 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`. Tuning lives 
 | `assets/sprites/undead_archer_idle.png` | 144×48, South / East / North | 35 px |
 | `assets/sprites/crown_archer_walk.png` | 192×144, 4 columns × South / East / North | 37 px contact, 38 px passing |
 | `assets/sprites/undead_archer_walk.png` | 192×144, 4 columns × South / East / North | 35 px contact, 36 px passing |
+| `assets/sprites/crown_shieldbearer_idle.png` | 144×48, South / East / North | 38 px |
+| `assets/sprites/undead_shieldbearer_idle.png` | 144×48, South / East / North | 36 px |
+| `assets/sprites/crown_shieldbearer_walk.png` | 192×144, 4 columns × South / East / North | 38 px contact, 39 px passing |
+| `assets/sprites/undead_shieldbearer_walk.png` | 192×144, 4 columns × South / East / North | 36 px contact, 37 px passing |
 
 West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
 
@@ -47,7 +51,9 @@ Melee attack art is optional per unit in `unit_sprites.json`. A unit with no `at
 
 Archers use the same walk cadence as infantry: one frame every 7.5 px of actual movement, last-facing idle when stopped, West mirrored from East, anchor `(24, 47)`. During wind-up and fire they keep the idle pose and face the target. `attack` stays optional so a later bow-draw atlas can map onto the existing 0.28 s wind-up. The Undead South bow tip reaches row 47, so archers are placed by the foot anchor.
 
-Walk uses the same shared distance accumulator as the player. One of `walkFrames` frames advances every `walkPixelsPerFrame` (7.5) of actual movement, about 14 fps at 105 px/s. Blocked or tiny jostle below `walkMinDistance` does not advance. Phase is kept across turns. Idle is shown when stopped. Walk rows are South / East / North; West is a whole-cell `FlipX` of East. The passing-frame bob is baked upward in the art; the draw origin stays on `(24, 47)`.
+Shieldbearer sprites are optional per unit in `unit_sprites.json`. Walks use the same cadence as infantry and archers: one frame every 7.5 px of actual movement, about 11.3 fps at the 85 px/s shieldbearer speed. On stop they return to the approved idle and keep facing. Until attack art exists, a shieldbearer shows its idle cell while attacking. West mirrors East. The foot anchor stays `(24, 47)`. Crown and Undead shieldbearer corpses, and Undead shieldbearer defeat, keep the current placeholder fallback used by units without lifecycle art.
+
+Walk uses the same shared distance accumulator as the player. One of `walkFrames` frames advances every `walkPixelsPerFrame` (7.5) of actual movement, about 14 fps at 105 px/s for infantry, about 12.7 fps at 95 px/s for archers, and about 11.3 fps at 85 px/s for shieldbearers. Blocked or tiny jostle below `walkMinDistance` does not advance. Phase is kept across turns. Idle is shown when stopped. Walk rows are South / East / North; West is a whole-cell `FlipX` of East. The passing-frame bob is baked upward in the art; the draw origin stays on `(24, 47)`.
 
 ## Readability kept from the placeholders
 
@@ -66,8 +72,15 @@ ReluctantNecromancer --stage infantrywalk --facing e --shot infantry-walk-e.png
 ReluctantNecromancer --stage infantrymelee --melee first --shot infantry-melee-first.png
 ```
 
-`--stage infantry` places Crown and Undead infantry in several facings, keeps archer and shieldbearer placeholders, and puts the player in the allied crowd.
+`--stage infantry` places Crown and Undead infantry in several facings, with archers and shieldbearers in the same crowd, and puts the player in the allied crowd.
+
+```text
+ReluctantNecromancer --stage shieldbearer --melee crowd --shot shieldbearer-crowd.png
+ReluctantNecromancer --stage shieldbearer --facing n --shot shieldbearer-north.png
+ReluctantNecromancer --stage shieldbearer --melee west --shot shieldbearer-west.png
+ReluctantNecromancer --stage shieldbearerwalk --facing e --shot shieldbearer-walk-e.png
+```
 
 ## Tests
 
-Headless tests cover signed movement facing, dead-zone diagonals, attack and windup facing toward a perpendicular target, crowd jostle flicker, instant player facing, the fixed anchor and West mirror `x = 47 - x`, `unit_sprites.json` validation including unknown fields, missing fields, bounds, unresolved unit and sprite references, absolute and parent paths, Y-sort with the player on top, rise presentation that does not exceed the sim rise time, health-bar height and full-health hiding, shared player anchor math, and sim-hash invariance with unit sprite presentation on or off.
+Headless tests cover signed movement facing, dead-zone diagonals, attack and windup facing toward a perpendicular target, crowd jostle flicker, instant player facing, the fixed anchor and West mirror `x = 47 - x`, `unit_sprites.json` validation including unknown fields, missing fields, bounds, unresolved unit and sprite references, absolute and parent paths, optional shieldbearer entries, Y-sort with the player on top, rise presentation that does not exceed the sim rise time, health-bar height and full-health hiding, shared player anchor math, shieldbearer walk cadence and idle while attacking, the placeholder fallback when a shieldbearer sprite is omitted, and sim-hash invariance with unit sprite presentation on or off.

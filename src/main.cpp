@@ -39,7 +39,9 @@ enum class CaptureStage : Rn::u8 {
     Archer,
     Lifecycle,
     ArcherWalk,
-    RaiseV2
+    RaiseV2,
+    Shieldbearer,
+    ShieldbearerWalk
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -52,6 +54,8 @@ CaptureMelee g_Melee = CaptureMelee::First;
 int g_RiseShotTicks = 8;
 std::string g_ShotPath;
 std::string g_LifeShot = "fall";
+bool g_ReduceFx = false;
+bool g_HoldStage = false;
 
 Rn::Vec2 FacingDelta(CaptureFacing facing)
 {
@@ -210,6 +214,10 @@ protected:
         m_Camera.GetShakeParams().Decay = m_EffectsDef.m_Camera.m_ShakeDecay;
         m_Camera.Snap();
         m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+        if (g_ReduceFx) {
+            m_ReduceFx = true;
+            m_Effects.SetReduce(true);
+        }
         m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
         m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
         m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
@@ -571,6 +579,119 @@ private:
                             unit_.m_Id, {600.0f + dir_.x * 110.0f, 375.0f + dir_.y * 110.0f});
                 }
             }
+        } else if (m_Stage == CaptureStage::ShieldbearerWalk) {
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            if (m_StageTick == 0) {
+                const Rn::Vec2 start_{640.0f - dir_.x * 40.0f, 380.0f - dir_.y * 40.0f};
+                sim_.DebugSetPlayerPosition({640.0f + dir_.x * 320.0f, 380.0f + dir_.y * 320.0f});
+                const u32 crown_ = sim_.DebugSpawn("crown_shieldbearer", {start_.x, start_.y - 28.0f});
+                const u32 undead_ = sim_.DebugSpawn("undead_shieldbearer", {start_.x, start_.y + 28.0f});
+                sim_.DebugForceTarget(crown_, sim_.GetState().m_PlayerId);
+                sim_.DebugForceTarget(undead_, sim_.GetState().m_PlayerId);
+                m_StageShotAt = 36;
+            }
+        } else if (m_Stage == CaptureStage::Shieldbearer) {
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({520.0f, 500.0f});
+                if (g_Melee == CaptureMelee::Crowd) {
+                    sim_.DebugSpawn("crown_shieldbearer", {668.0f, 328.0f});
+                    sim_.DebugSpawn("crown_infantry", {636.0f, 318.0f});
+                    sim_.DebugSpawn("crown_archer", {700.0f, 292.0f});
+                    sim_.DebugSpawn("crown_shieldbearer", {700.0f, 348.0f});
+                    sim_.DebugSpawn("undead_shieldbearer", {612.0f, 392.0f});
+                    sim_.DebugSpawn("undead_infantry", {644.0f, 408.0f});
+                    sim_.DebugSpawn("undead_archer", {580.0f, 430.0f});
+                    sim_.DebugSpawn("undead_shieldbearer", {668.0f, 388.0f});
+                    frame_.m_Assault = true;
+                    frame_.m_Aim = {656.0f, 356.0f};
+                    m_StageShotAt = 72;
+                } else if (g_Melee == CaptureMelee::West) {
+                    const u32 crown_ = sim_.DebugSpawn("crown_shieldbearer", {720.0f, 340.0f});
+                    const u32 undead_ = sim_.DebugSpawn("undead_shieldbearer", {720.0f, 400.0f});
+                    const u32 foe_ = sim_.DebugSpawn("crown_infantry", {560.0f, 370.0f});
+                    sim_.DebugForceTarget(crown_, foe_);
+                    sim_.DebugForceTarget(undead_, foe_);
+                    m_StageShotAt = 40;
+                } else if (g_Melee == CaptureMelee::Interrupt) {
+                    const u32 crown_ = sim_.DebugSpawn("crown_shieldbearer", {560.0f, 340.0f});
+                    const u32 undead_ = sim_.DebugSpawn("undead_shieldbearer", {560.0f, 400.0f});
+                    sim_.DebugSetPlayerPosition({900.0f, 370.0f});
+                    sim_.DebugForceTarget(crown_, sim_.GetState().m_PlayerId);
+                    sim_.DebugForceTarget(undead_, sim_.GetState().m_PlayerId);
+                    m_StageShotAt = 96;
+                } else {
+                    const u32 crown_ = sim_.DebugSpawn("crown_shieldbearer", {640.0f, 420.0f});
+                    const u32 undead_ = sim_.DebugSpawn("undead_shieldbearer", {700.0f, 420.0f});
+                    sim_.DebugSpawn("crown_infantry", {600.0f, 450.0f});
+                    sim_.DebugSpawn("undead_infantry", {740.0f, 450.0f});
+                    sim_.DebugSpawn("crown_archer", {580.0f, 470.0f});
+                    sim_.DebugSpawn("undead_archer", {760.0f, 470.0f});
+                    m_StageNorthFoe = sim_.DebugSpawn(
+                        "crown_infantry", {670.0f + dir_.x * 20.0f, 420.0f + dir_.y * 140.0f});
+                    sim_.DebugForceTarget(crown_, m_StageNorthFoe);
+                    sim_.DebugForceTarget(undead_, m_StageNorthFoe);
+                    m_StageShotAt = 48;
+                }
+            }
+            if (g_Melee == CaptureMelee::West) {
+                for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                    if (unit_.m_DefId == "crown_shieldbearer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {720.0f, 340.0f});
+                    else if (unit_.m_DefId == "undead_shieldbearer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {720.0f, 400.0f});
+                    else if (unit_.m_DefId == "crown_infantry")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {560.0f, 370.0f});
+                }
+            } else if (g_Melee == CaptureMelee::Interrupt) {
+                if (m_StageTick == 40) {
+                    sim_.DebugSetPlayerPosition({220.0f, 370.0f});
+                    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                        if (unit_.m_DefId == "crown_shieldbearer" ||
+                            unit_.m_DefId == "undead_shieldbearer")
+                            sim_.DebugForceTarget(unit_.m_Id, sim_.GetState().m_PlayerId);
+                    }
+                }
+                if (m_StageTick == 72) {
+                    m_StageHeld = true;
+                    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                        if (unit_.m_DefId == "crown_shieldbearer")
+                            m_StageHoldCrown = unit_.m_Position;
+                        else if (unit_.m_DefId == "undead_shieldbearer")
+                            m_StageHoldUndead = unit_.m_Position;
+                    }
+                }
+                if (m_StageHeld) {
+                    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                        if (unit_.m_DefId == "crown_shieldbearer")
+                            sim_.DebugSetUnitPosition(unit_.m_Id, m_StageHoldCrown);
+                        else if (unit_.m_DefId == "undead_shieldbearer")
+                            sim_.DebugSetUnitPosition(unit_.m_Id, m_StageHoldUndead);
+                    }
+                }
+            } else if (g_Melee != CaptureMelee::Crowd) {
+                const Rn::Vec2 foePos_{670.0f + dir_.x * 20.0f, 420.0f + dir_.y * 140.0f};
+                for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+                    if (unit_.m_Id == m_StageNorthFoe) {
+                        sim_.DebugSetUnitPosition(unit_.m_Id, foePos_);
+                        continue;
+                    }
+                    if (unit_.m_DefId == "crown_shieldbearer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {640.0f, 420.0f});
+                    else if (unit_.m_DefId == "undead_shieldbearer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {700.0f, 420.0f});
+                    else if (unit_.m_DefId == "crown_infantry")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {600.0f, 450.0f});
+                    else if (unit_.m_DefId == "undead_infantry")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {740.0f, 450.0f});
+                    else if (unit_.m_DefId == "crown_archer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {580.0f, 470.0f});
+                    else if (unit_.m_DefId == "undead_archer")
+                        sim_.DebugSetUnitPosition(unit_.m_Id, {760.0f, 470.0f});
+                    if (m_StageNorthFoe != 0 && unit_.m_Faction != Rn::Faction::Player)
+                        sim_.DebugForceTarget(unit_.m_Id, m_StageNorthFoe);
+                }
+            }
         } else if (m_Stage == CaptureStage::InfantryMelee) {
             if (m_StageTick == 0) {
                 sim_.DebugSetPlayerPosition({640.0f, 520.0f});
@@ -646,7 +767,8 @@ private:
         const std::string path_ = m_ShotPath.empty() ? "effects-stage.png" : m_ShotPath;
         RequestShot(path_);
         m_StageShotDone = true;
-        m_QuitAfterShot = 3;
+        if (!g_HoldStage)
+            m_QuitAfterShot = 3;
     }
 
     void ApplyCameraFeel(f32 dt)
@@ -1483,6 +1605,10 @@ private:
     i32 m_StageTick = 0;
     i32 m_StageShotAt = -1;
     bool m_StageRaised = false;
+    bool m_StageHeld = false;
+    Rn::Vec2 m_StageHoldCrown{};
+    Rn::Vec2 m_StageHoldUndead{};
+    u32 m_StageNorthFoe = 0;
     i32 m_StageRiseAt = -1;
     bool m_StageReleased = false;
     bool m_StageShotDone = false;
@@ -1522,6 +1648,10 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::Archer;
             else if (std::strcmp(name_, "lifecycle") == 0)
                 g_Stage = CaptureStage::Lifecycle;
+            else if (std::strcmp(name_, "shieldbearer") == 0)
+                g_Stage = CaptureStage::Shieldbearer;
+            else if (std::strcmp(name_, "shieldbearerwalk") == 0)
+                g_Stage = CaptureStage::ShieldbearerWalk;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
@@ -1558,6 +1688,10 @@ int main(int argc, char** argv)
             g_RiseShotTicks = std::atoi(argv[++i_]);
         } else if (std::strcmp(argv[i_], "--shot") == 0 && i_ + 1 < argc) {
             g_ShotPath = argv[++i_];
+        } else if (std::strcmp(argv[i_], "--reduce") == 0) {
+            g_ReduceFx = true;
+        } else if (std::strcmp(argv[i_], "--hold") == 0) {
+            g_HoldStage = true;
         }
     }
 

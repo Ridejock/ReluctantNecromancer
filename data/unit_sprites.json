@@ -80,6 +80,16 @@
       "idle": "assets/sprites/undead_archer_idle.png",
       "walk": "assets/sprites/undead_archer_walk.png",
       "characterHeight": 35
+    },
+    "crown_shieldbearer": {
+      "idle": "assets/sprites/crown_shieldbearer_idle.png",
+      "walk": "assets/sprites/crown_shieldbearer_walk.png",
+      "characterHeight": 38
+    },
+    "undead_shieldbearer": {
+      "idle": "assets/sprites/undead_shieldbearer_idle.png",
+      "walk": "assets/sprites/undead_shieldbearer_walk.png",
+      "characterHeight": 36
     }
   }
 }
