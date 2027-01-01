@@ -1089,10 +1089,7 @@ TEST(AttackPosesFaceTargetImmediately)
             const Rn::Unit* unit_ = sim_.FindUnit(id_);
             if (unit_ == nullptr || !unit_->m_Alive)
                 continue;
-            const bool posing_ = unit_->m_State == Rn::UnitState::Attack ||
-                                 unit_->m_State == Rn::UnitState::Windup ||
-                                 sprites_.AttackColumn(id_) >= 0;
-            if (!posing_ || unit_->m_TargetId == 0)
+            if (sprites_.AttackColumn(id_) != 1 || unit_->m_TargetId == 0)
                 continue;
             const Rn::Unit* target_ = sim_.FindUnit(unit_->m_TargetId);
             if (target_ == nullptr || !target_->m_Alive)
@@ -1359,16 +1356,27 @@ TEST(ArcherShowsIdleAndFacesTargetWhileFiring)
     CHECK(sawWindup_);
     sim_.DebugForceTarget(crown_, north_);
     bool facedNorth_ = false;
-    for (int i_ = 0; i_ < 20; ++i_) {
+    bool sawSwing_ = false;
+    bool wasWindup_ = false;
+    for (int i_ = 0; i_ < 120; ++i_) {
         sim_.DebugSetUnitPosition(north_, {620.0f, 250.0f});
         sim_.DebugSetUnitPosition(crown_, {620.0f, 360.0f});
         sim_.Step({});
         sprites_.Observe(sim_.GetState());
-        if (sprites_.Facing(crown_) == Rn::SpriteFacing::North) {
-            facedNorth_ = true;
+        const Rn::Unit* unit_ = sim_.FindUnit(crown_);
+        CHECK(unit_ != nullptr);
+        const bool windup_ = unit_->m_State == Rn::UnitState::Windup;
+        if (windup_ && !wasWindup_) {
+            sawSwing_ = true;
+            CHECK(sprites_.Facing(crown_) == Rn::SpriteFacing::North);
+            facedNorth_ = sprites_.Facing(crown_) == Rn::SpriteFacing::North;
             break;
         }
+        wasWindup_ = windup_;
+        if (sprites_.Facing(crown_) == Rn::SpriteFacing::North)
+            facedNorth_ = true;
     }
+    CHECK(sawSwing_);
     CHECK(facedNorth_);
     CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
 }
@@ -1539,10 +1547,7 @@ TEST(MixedFightFacingHoldsAfterAttack)
                 continue;
             ++samples_;
             const Rn::SpriteFacing now_ = sprites_.Facing(ids_[i_]);
-            const bool posing_ = unit_->m_State == Rn::UnitState::Attack ||
-                                 unit_->m_State == Rn::UnitState::Windup ||
-                                 sprites_.AttackColumn(ids_[i_]) >= 0;
-            if (posing_ && unit_->m_TargetId != 0) {
+            if (sprites_.AttackColumn(ids_[i_]) == 1 && unit_->m_TargetId != 0) {
                 const Rn::Unit* target_ = sim_.FindUnit(unit_->m_TargetId);
                 if (target_ != nullptr && target_->m_Alive) {
                     const Rn::SpriteFacing expect_ = Rn::FacingFromDeltaAxis(
@@ -1730,6 +1735,22 @@ TEST(UnitSpriteJsonRejectsWalkAndFacingEdges)
     CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
                                error_));
     CHECK(error_.find("walkMinDistance") != std::string::npos);
+
+    text_ = base_;
+    error_.clear();
+    CHECK(ReplaceOnce(text_, "\"walk\": \"assets/sprites/crown_infantry_walk.png\"", "\"walk\": \"\""));
+    WriteFile(dir_ / "unit_sprites.json", text_);
+    CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
+                               error_));
+    CHECK(error_.find("walk") != std::string::npos);
+
+    text_ = base_;
+    error_.clear();
+    CHECK(ReplaceOnce(text_, "\"walk\": \"assets/sprites/crown_infantry_walk.png\"", "\"walk\": 4"));
+    WriteFile(dir_ / "unit_sprites.json", text_);
+    CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, LoadCatalogOrDie(), def_,
+                               error_));
+    CHECK(error_.find("walk") != std::string::npos);
 }
 
 TEST(LifecycleAnchorSwitchAndRaiseTiming)
@@ -1854,4 +1875,158 @@ TEST(UndeadDeathIsTransientAndNeverEligible)
     CHECK(sim_.CountEligibleCorpses() < before_ || sim_.GetState().m_Corpses.front().m_Consumed);
     for (const Rn::Corpse& corpse_ : sim_.GetState().m_Corpses)
         CHECK(corpse_.m_SourceUnit != "undead_infantry");
+}
+
+TEST(RaiseHidesOnlyTheConsumedCorpse)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    const u32 first_ = sim_.DebugSpawn("crown_infantry", {430.0f, 360.0f});
+    const u32 second_ = sim_.DebugSpawn("crown_infantry", {433.0f, 360.0f});
+    const u32 third_ = sim_.DebugSpawn("crown_infantry", {436.0f, 360.0f});
+    const u32 neighbor_ = sim_.DebugSpawn("crown_infantry", {438.0f, 360.0f});
+    sim_.DebugDamage(first_, 100);
+    sim_.DebugDamage(second_, 100);
+    sim_.DebugDamage(third_, 100);
+    sim_.DebugDamage(neighbor_, 100);
+    sim_.Step({});
+    sprites_.Observe(sim_.GetState());
+    CHECK_EQ(static_cast<i32>(sim_.GetState().m_Corpses.size()), 4);
+
+    const Rn::Vec2 aim_{430.0f, 360.0f};
+    u32 raisedId_ = 0;
+    u32 neighborId_ = 0;
+    f32 raisedDist_ = 1.0e9f;
+    f32 neighborDist_ = -1.0f;
+    for (const Rn::Corpse& corpse_ : sim_.GetState().m_Corpses) {
+        const f32 dist_ = Rn::Distance(corpse_.m_Position, aim_);
+        if (dist_ < raisedDist_) {
+            raisedDist_ = dist_;
+            raisedId_ = corpse_.m_Id;
+        }
+        if (dist_ > neighborDist_) {
+            neighborDist_ = dist_;
+            neighborId_ = corpse_.m_Id;
+        }
+    }
+    CHECK(raisedId_ != 0);
+    CHECK(neighborId_ != 0);
+    CHECK(neighborId_ != raisedId_);
+    sim_.DebugSetPlayerPosition({aim_.x - 28.0f, aim_.y});
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = aim_;
+    sim_.Step(raise_);
+    sprites_.Observe(sim_.GetState());
+
+    const Rn::Corpse* consumed_ = nullptr;
+    const Rn::Corpse* kept_ = nullptr;
+    for (const Rn::Corpse& corpse_ : sim_.GetState().m_Corpses) {
+        if (corpse_.m_Id == raisedId_)
+            consumed_ = &corpse_;
+        if (corpse_.m_Id == neighborId_)
+            kept_ = &corpse_;
+    }
+    CHECK(consumed_ != nullptr);
+    CHECK(kept_ != nullptr);
+    CHECK(consumed_->m_Consumed);
+    CHECK(!kept_->m_Consumed);
+    CHECK(sprites_.CorpseHiddenByRise(sim_.GetState(), *consumed_));
+    CHECK(!sprites_.CorpseHiddenByRise(sim_.GetState(), *kept_));
+    Rn::SpritePose pose_{};
+    CHECK(sprites_.CorpsePose(*kept_, sim_.GetState().m_Tick, pose_));
+}
+
+TEST(RealCombatFacingStaysStable)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    sim_.DebugSetPlayerPosition({640.0f, 420.0f});
+    std::vector<u32> ids_;
+    for (int i_ = 0; i_ < 12; ++i_) {
+        ids_.push_back(sim_.DebugSpawn("undead_infantry",
+                                       {560.0f + static_cast<f32>(i_ % 6) * 18.0f,
+                                        390.0f + static_cast<f32>(i_ / 6) * 18.0f}));
+    }
+    for (int i_ = 0; i_ < 12; ++i_) {
+        ids_.push_back(sim_.DebugSpawn("crown_infantry",
+                                       {568.0f + static_cast<f32>(i_ % 6) * 18.0f,
+                                        330.0f + static_cast<f32>(i_ / 6) * 18.0f}));
+    }
+    for (int i_ = 0; i_ < 4; ++i_) {
+        ids_.push_back(sim_.DebugSpawn("crown_archer",
+                                       {600.0f + static_cast<f32>(i_) * 22.0f, 280.0f}));
+    }
+    sprites_.Observe(sim_.GetState());
+    Rn::InputFrame assault_;
+    assault_.m_Assault = true;
+    assault_.m_Aim = {640.0f, 340.0f};
+    sim_.Step(assault_);
+    sprites_.Observe(sim_.GetState());
+
+    // Skip the opening close, then measure every unit from 2 s through 10 s.
+    for (int t_ = 0; t_ < 120; ++t_) {
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+    }
+
+    std::vector<Rn::SpriteFacing> prev_(ids_.size(), Rn::SpriteFacing::South);
+    std::vector<Rn::SpriteFacing> before_(ids_.size(), Rn::SpriteFacing::South);
+    std::vector<i32> changedAt_(ids_.size(), -100);
+    std::vector<char> seen_(ids_.size(), 0);
+    for (Rn::usize i_ = 0; i_ < ids_.size(); ++i_)
+        prev_[i_] = sprites_.Facing(ids_[i_]);
+
+    i32 changes_ = 0;
+    i32 samples_ = 0;
+    i32 reversals_ = 0;
+    i32 strikeSamples_ = 0;
+    i32 mismatches_ = 0;
+    const i32 ticks_ = 480;
+    for (int t_ = 0; t_ < ticks_; ++t_) {
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        for (Rn::usize i_ = 0; i_ < ids_.size(); ++i_) {
+            const Rn::Unit* unit_ = sim_.FindUnit(ids_[i_]);
+            if (unit_ == nullptr || !unit_->m_Alive)
+                continue;
+            ++samples_;
+            const Rn::SpriteFacing now_ = sprites_.Facing(ids_[i_]);
+            if (sprites_.AttackColumn(ids_[i_]) == 1 && unit_->m_TargetId != 0) {
+                const Rn::Unit* target_ = sim_.FindUnit(unit_->m_TargetId);
+                if (target_ != nullptr && target_->m_Alive) {
+                    ++strikeSamples_;
+                    const Rn::SpriteFacing expect_ = Rn::FacingFromDeltaAxis(
+                        target_->m_Position - unit_->m_Position, now_, sprites_.Def().m_FacingAxisRatio);
+                    if (now_ != expect_)
+                        ++mismatches_;
+                }
+            }
+            if (seen_[i_] && now_ != prev_[i_]) {
+                ++changes_;
+                if (changedAt_[i_] >= 0 && t_ - changedAt_[i_] < 10 && now_ == before_[i_])
+                    ++reversals_;
+                before_[i_] = prev_[i_];
+                changedAt_[i_] = t_;
+            }
+            prev_[i_] = now_;
+            seen_[i_] = 1;
+        }
+    }
+    const f32 unitSeconds_ = static_cast<f32>(samples_) * Rn::kSimDt;
+    const f32 rate_ = unitSeconds_ > 0.0f ? static_cast<f32>(changes_) / unitSeconds_ : 0.0f;
+    std::printf("    real combat facing: %d changes, %.2f per unit per second, %d reversals, %d strike mismatches of %d\n",
+                changes_, rate_, reversals_, mismatches_, strikeSamples_);
+    CHECK(samples_ > 0);
+    CHECK(strikeSamples_ > 0);
+    CHECK(rate_ < 0.30f);
+    CHECK_EQ(reversals_, 0);
+    CHECK_EQ(mismatches_, 0);
 }

@@ -34,6 +34,9 @@ void UnitSprites::Reset()
     m_Falls.clear();
     m_UndeadDeaths.clear();
     m_PrevUndead.clear();
+    m_RiseCorpses.clear();
+    m_PrevConsumed.clear();
+    m_PrevRising.clear();
     m_HavePhase = false;
 }
 
@@ -232,38 +235,13 @@ void UnitSprites::Observe(const SimState& state)
         if (prev_ != m_Poses.end())
             pose_ = prev_->second;
 
-        if (!pose_.m_HasPose) {
+        const bool hadPose_ = pose_.m_HasPose;
+        const Vec2 moved_ = hadPose_ ? unit_.m_Position - pose_.m_Prev : Vec2{};
+        if (!hadPose_) {
             pose_.m_Prev = unit_.m_Position;
             pose_.m_HasPose = true;
         } else {
-        const Vec2 moved_ = unit_.m_Position - pose_.m_Prev;
-        ApplyWalk(pose_, Length(moved_));
-        const bool attacking_ =
-            unit_.m_State == UnitState::Attack || unit_.m_State == UnitState::Windup ||
-            pose_.m_AttackColumn >= 0;
-        const Unit* faceTarget_ =
-            attacking_ && unit_.m_TargetId != 0 ? FindUnit(state, unit_.m_TargetId) : nullptr;
-        if (faceTarget_ != nullptr && faceTarget_->m_Alive) {
-            pose_.m_FaceDelta = {};
-            pose_.m_FaceTarget = unit_.m_TargetId;
-            pose_.m_CombatFacing = true;
-            // Attack poses face the target immediately. Hold and confirm stay on walk facing.
-            ApplyFacing(pose_, faceTarget_->m_Position - unit_.m_Position, true, true);
-        } else if (pose_.m_CombatFacing) {
-            // Keep the attack facing. Movement must pass the normal hold and confirm.
-            pose_.m_CombatFacing = false;
-            pose_.m_HoldTicks = HoldTicks();
-            pose_.m_PendingTicks = 0;
-            pose_.m_FaceDelta = {};
-        } else {
-            pose_.m_FaceDelta += moved_;
-            if (Length(pose_.m_FaceDelta) >= m_Def.m_FacingMinDistance || pose_.m_PendingTicks > 0) {
-                ApplyFacing(pose_, pose_.m_FaceDelta, false);
-                pose_.m_FaceDelta = {};
-            } else if (pose_.m_HoldTicks > 0) {
-                --pose_.m_HoldTicks;
-            }
-        }
+            ApplyWalk(pose_, Length(moved_));
         }
         const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
         if (sprite_ != nullptr) {
@@ -271,6 +249,75 @@ void UnitSprites::Observe(const SimState& state)
             pose_.m_HoldIdle = !sprite_->m_Attack.Enabled() &&
                                (unit_.m_State == UnitState::Windup || unit_.m_State == UnitState::Attack);
             ApplyAttack(pose_, unit_, state, *sprite_);
+        }
+        if (hadPose_) {
+            const bool windup_ = unit_.m_State == UnitState::Windup;
+            const bool swing_ = pose_.m_AttackColumn >= 0 || windup_;
+            const bool swingStart_ =
+                swing_ && (!pose_.m_SwingLocked || (windup_ && !pose_.m_WasWindup));
+            const Unit* faceTarget_ =
+                unit_.m_TargetId != 0 ? FindUnit(state, unit_.m_TargetId) : nullptr;
+            const bool targetAlive_ = faceTarget_ != nullptr && faceTarget_->m_Alive;
+            // Lock facing when the swing starts. Strike frames face the current target.
+            if (swing_ && targetAlive_ && (swingStart_ || pose_.m_AttackColumn == 1)) {
+                pose_.m_FaceDelta = {};
+                pose_.m_FaceTarget = unit_.m_TargetId;
+                pose_.m_CombatTarget = unit_.m_TargetId;
+                pose_.m_PendingTarget = 0;
+                pose_.m_PendingTargetTicks = 0;
+                pose_.m_CombatFacing = true;
+                pose_.m_SwingLocked = true;
+                ApplyFacing(pose_, faceTarget_->m_Position - unit_.m_Position, true, true);
+            } else if (swing_) {
+                pose_.m_SwingLocked = true;
+                pose_.m_CombatFacing = true;
+                pose_.m_FaceDelta = {};
+            } else if (unit_.m_State == UnitState::Attack && targetAlive_) {
+                // Between swings, keep facing unless the target stays changed for confirm ticks.
+                pose_.m_CombatFacing = true;
+                pose_.m_SwingLocked = false;
+                pose_.m_FaceDelta = {};
+                if (pose_.m_CombatTarget == 0)
+                    pose_.m_CombatTarget = unit_.m_TargetId;
+                if (unit_.m_TargetId != pose_.m_CombatTarget) {
+                    if (pose_.m_PendingTarget != unit_.m_TargetId) {
+                        pose_.m_PendingTarget = unit_.m_TargetId;
+                        pose_.m_PendingTargetTicks = 1;
+                    } else {
+                        ++pose_.m_PendingTargetTicks;
+                    }
+                    const i32 need_ = m_Def.m_FacingConfirmTicks > 0 ? m_Def.m_FacingConfirmTicks : 1;
+                    if (pose_.m_PendingTargetTicks >= need_) {
+                        pose_.m_CombatTarget = unit_.m_TargetId;
+                        pose_.m_FaceTarget = unit_.m_TargetId;
+                        pose_.m_PendingTarget = 0;
+                        pose_.m_PendingTargetTicks = 0;
+                        ApplyFacing(pose_, faceTarget_->m_Position - unit_.m_Position, true, true);
+                    }
+                } else {
+                    pose_.m_PendingTarget = 0;
+                    pose_.m_PendingTargetTicks = 0;
+                }
+            } else if (pose_.m_CombatFacing) {
+                // Keep the attack facing. Movement must pass the normal hold and confirm.
+                pose_.m_CombatFacing = false;
+                pose_.m_SwingLocked = false;
+                pose_.m_HoldTicks = HoldTicks();
+                pose_.m_PendingTicks = 0;
+                pose_.m_FaceDelta = {};
+                pose_.m_PendingTarget = 0;
+                pose_.m_PendingTargetTicks = 0;
+            } else {
+                pose_.m_SwingLocked = false;
+                pose_.m_FaceDelta += moved_;
+                if (Length(pose_.m_FaceDelta) >= m_Def.m_FacingMinDistance || pose_.m_PendingTicks > 0) {
+                    ApplyFacing(pose_, pose_.m_FaceDelta, false);
+                    pose_.m_FaceDelta = {};
+                } else if (pose_.m_HoldTicks > 0) {
+                    --pose_.m_HoldTicks;
+                }
+            }
+            pose_.m_WasWindup = windup_;
         }
         pose_.m_Prev = unit_.m_Position;
         next_[unit_.m_Id] = pose_;
@@ -357,10 +404,11 @@ Vec2 UnitSprites::UndeadDeathPosition(u32 unitId) const
 
 bool UnitSprites::CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const
 {
+    const auto mapped_ = m_RiseCorpses.find(corpse.m_Id);
+    if (mapped_ == m_RiseCorpses.end())
+        return false;
     for (const Unit& unit_ : state.m_Units) {
-        if (!unit_.m_Alive || unit_.m_State != UnitState::Rising)
-            continue;
-        if (Distance(unit_.m_Position, corpse.m_Position) <= unit_.m_Radius)
+        if (unit_.m_Id == mapped_->second && unit_.m_Alive && unit_.m_State == UnitState::Rising)
             return true;
     }
     return false;
@@ -411,6 +459,56 @@ void UnitSprites::ObserveLifecycle(const SimState& state)
         if (corpse_.m_Consumed)
             fall_->second.m_Active = false;
     }
+
+    std::vector<const Corpse*> consumedNow_;
+    std::vector<const Unit*> risingNow_;
+    for (const Corpse& corpse_ : state.m_Corpses) {
+        const auto prev_ = m_PrevConsumed.find(corpse_.m_Id);
+        const bool wasConsumed_ = prev_ != m_PrevConsumed.end() && prev_->second;
+        if (corpse_.m_Consumed && !wasConsumed_)
+            consumedNow_.push_back(&corpse_);
+        m_PrevConsumed[corpse_.m_Id] = corpse_.m_Consumed;
+    }
+    for (const Unit& unit_ : state.m_Units) {
+        const bool rising_ = unit_.m_Alive && unit_.m_State == UnitState::Rising;
+        const auto prev_ = m_PrevRising.find(unit_.m_Id);
+        const bool wasRising_ = prev_ != m_PrevRising.end() && prev_->second;
+        if (rising_ && !wasRising_)
+            risingNow_.push_back(&unit_);
+        m_PrevRising[unit_.m_Id] = rising_;
+    }
+    std::vector<char> risingUsed_(risingNow_.size(), 0);
+    for (const Corpse* corpse_ : consumedNow_) {
+        i32 best_ = -1;
+        f32 bestDist_ = 0.0f;
+        for (i32 i_ = 0; i_ < static_cast<i32>(risingNow_.size()); ++i_) {
+            if (risingUsed_[static_cast<usize>(i_)])
+                continue;
+            const f32 dist_ = Distance(risingNow_[static_cast<usize>(i_)]->m_Position, corpse_->m_Position);
+            if (best_ < 0 || dist_ < bestDist_) {
+                best_ = i_;
+                bestDist_ = dist_;
+            }
+        }
+        if (best_ >= 0) {
+            risingUsed_[static_cast<usize>(best_)] = 1;
+            m_RiseCorpses[corpse_->m_Id] = risingNow_[static_cast<usize>(best_)]->m_Id;
+        }
+    }
+    for (auto it_ = m_RiseCorpses.begin(); it_ != m_RiseCorpses.end();) {
+        bool stillRising_ = false;
+        for (const Unit& unit_ : state.m_Units) {
+            if (unit_.m_Id == it_->second && unit_.m_Alive && unit_.m_State == UnitState::Rising) {
+                stillRising_ = true;
+                break;
+            }
+        }
+        if (!stillRising_)
+            it_ = m_RiseCorpses.erase(it_);
+        else
+            ++it_;
+    }
+
     m_PrevPhase = state.m_Phase;
     m_HavePhase = true;
 }

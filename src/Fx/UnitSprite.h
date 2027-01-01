@@ -102,7 +102,7 @@ public:
     [[nodiscard]] bool HasUndeadDeath(u32 unitId) const;
     void CollectUndeadDeaths(std::vector<u32>& ids) const;
     [[nodiscard]] Vec2 UndeadDeathPosition(u32 unitId) const;
-    // True when a rising unit already occupies this corpse position.
+    // True when this corpse is the one consumed by a raise that is still rising.
     [[nodiscard]] bool CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const;
     [[nodiscard]] SpriteCell LifecycleCell() const;
     [[nodiscard]] bool ShowHealthBar(i32 health, i32 maxHealth) const;
@@ -130,6 +130,11 @@ private:
         i32 m_AttackColumn = -1;
         i32 m_AttackTicks = 0;
         bool m_CombatFacing = false;
+        bool m_SwingLocked = false;
+        bool m_WasWindup = false;
+        u32 m_CombatTarget = 0;
+        u32 m_PendingTarget = 0;
+        i32 m_PendingTargetTicks = 0;
     };
 
     struct FallState {
@@ -157,6 +162,9 @@ private:
     std::unordered_map<u32, FallState> m_Falls;
     std::unordered_map<u32, DeathState> m_UndeadDeaths;
     std::unordered_map<u32, Vec2> m_PrevUndead;
+    std::unordered_map<u32, u32> m_RiseCorpses;
+    std::unordered_map<u32, bool> m_PrevConsumed;
+    std::unordered_map<u32, bool> m_PrevRising;
     BattlePhase m_PrevPhase = BattlePhase::Playing;
     bool m_HavePhase = false;
 };
