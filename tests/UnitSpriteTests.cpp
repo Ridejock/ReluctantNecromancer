@@ -111,7 +111,8 @@ TEST(UnitSpriteJsonLoads)
     CHECK(def_.Find("undead_archer") != nullptr);
     CHECK_EQ(def_.Find("crown_archer")->m_CharacterHeight, 37);
     CHECK_EQ(def_.Find("undead_archer")->m_CharacterHeight, 35);
-    CHECK(def_.Find("crown_archer")->m_Walk.empty());
+    CHECK(def_.Find("crown_archer")->m_Walk == "assets/sprites/crown_archer_walk.png");
+    CHECK(def_.Find("undead_archer")->m_Walk == "assets/sprites/undead_archer_walk.png");
     CHECK(!def_.Find("crown_archer")->m_Attack.Enabled());
     CHECK(def_.Find("undead_shieldbearer") == nullptr);
     CHECK(def_.m_HideFullHealthBar);
@@ -212,6 +213,7 @@ TEST(UnitSpriteJsonMissingInfantryFails)
     CHECK(ReplaceOnce(text_,
                       "    \"crown_archer\": {\n"
                       "      \"idle\": \"assets/sprites/crown_archer_idle.png\",\n"
+                      "      \"walk\": \"assets/sprites/crown_archer_walk.png\",\n"
                       "      \"characterHeight\": 37\n"
                       "    },\n",
                       ""));
@@ -1343,9 +1345,12 @@ TEST(ArcherShowsIdleAndFacesTargetWhileFiring)
         sprites_.Observe(sim_.GetState());
         const Rn::Unit* unit_ = sim_.FindUnit(crown_);
         CHECK(unit_ != nullptr);
-        CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
-        CHECK(sprites_.Pose(undead_).m_Sheet == Rn::SpriteSheet::Idle);
         if (unit_->m_State == Rn::UnitState::Windup || unit_->m_State == Rn::UnitState::Attack) {
+            CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
+            const Rn::Unit* ally_ = sim_.FindUnit(undead_);
+            if (ally_ != nullptr &&
+                (ally_->m_State == Rn::UnitState::Windup || ally_->m_State == Rn::UnitState::Attack))
+                CHECK(sprites_.Pose(undead_).m_Sheet == Rn::SpriteSheet::Idle);
             CHECK(sprites_.Facing(crown_) == Rn::SpriteFacing::West);
             CHECK(sprites_.Pose(crown_).m_FlipX);
             sawWindup_ = true;
@@ -1366,6 +1371,127 @@ TEST(ArcherShowsIdleAndFacesTargetWhileFiring)
     }
     CHECK(facedNorth_);
     CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
+}
+
+TEST(ArcherWalkCadenceAndRowSelection)
+{
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    CHECK(def_.Find("crown_archer")->m_Walk == "assets/sprites/crown_archer_walk.png");
+    CHECK(def_.Find("undead_archer")->m_Walk == "assets/sprites/undead_archer_walk.png");
+    CHECK_EQ(def_.m_WalkFrames, 4);
+    CHECK(def_.m_WalkPixelsPerFrame == 7.5f);
+    CHECK_EQ(def_.Cell().m_AnchorX, 24);
+    CHECK_EQ(def_.Cell().m_AnchorY, 47);
+
+    struct WalkCase {
+        Rn::Vec2 m_Player;
+        Rn::SpriteFacing m_Facing;
+        i32 m_Row;
+        bool m_FlipX;
+    };
+    const WalkCase cases_[] = {
+        {{640.0f, 680.0f}, Rn::SpriteFacing::South, 0, false},
+        {{1200.0f, 360.0f}, Rn::SpriteFacing::East, 1, false},
+        {{640.0f, 40.0f}, Rn::SpriteFacing::North, 2, false},
+        {{80.0f, 360.0f}, Rn::SpriteFacing::West, 1, true},
+    };
+
+    for (const WalkCase& walk_ : cases_) {
+        Rn::Sim sim_;
+        std::string error_;
+        CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+        Rn::UnitSprites sprites_;
+        sprites_.Start(def_);
+        sim_.DebugSetPlayerPosition(walk_.m_Player);
+        const Rn::Vec2 crownSpawn_ =
+            walk_.m_Facing == Rn::SpriteFacing::South   ? Rn::Vec2{600.0f, 220.0f}
+            : walk_.m_Facing == Rn::SpriteFacing::North ? Rn::Vec2{600.0f, 500.0f}
+            : walk_.m_Facing == Rn::SpriteFacing::East  ? Rn::Vec2{420.0f, 340.0f}
+                                                        : Rn::Vec2{860.0f, 340.0f};
+        const Rn::Vec2 undeadSpawn_{crownSpawn_.x + 48.0f, crownSpawn_.y + 36.0f};
+        const u32 crown_ = sim_.DebugSpawn("crown_archer", crownSpawn_);
+        const u32 undead_ = sim_.DebugSpawn("undead_archer", undeadSpawn_);
+        sim_.DebugForceTarget(crown_, sim_.GetState().m_PlayerId);
+        sim_.DebugForceTarget(undead_, sim_.GetState().m_PlayerId);
+        sprites_.Observe(sim_.GetState());
+        const Rn::Vec2 crownStart_ = sim_.FindUnit(crown_)->m_Position;
+        const Rn::Vec2 undeadStart_ = sim_.FindUnit(undead_)->m_Position;
+        for (int i_ = 0; i_ < 56; ++i_) {
+            sim_.DebugSetPlayerPosition(walk_.m_Player);
+            sim_.Step({});
+            sprites_.Observe(sim_.GetState());
+        }
+        const Rn::Unit* crownUnit_ = sim_.FindUnit(crown_);
+        const Rn::Unit* undeadUnit_ = sim_.FindUnit(undead_);
+        CHECK(crownUnit_ != nullptr);
+        CHECK(undeadUnit_ != nullptr);
+        if (crownUnit_ == nullptr || undeadUnit_ == nullptr)
+            continue;
+        CHECK(crownUnit_->m_State != Rn::UnitState::Windup);
+        CHECK(crownUnit_->m_State != Rn::UnitState::Attack);
+        const f32 crownMoved_ = Rn::Distance(crownUnit_->m_Position, crownStart_);
+        const f32 undeadMoved_ = Rn::Distance(undeadUnit_->m_Position, undeadStart_);
+        CHECK(crownMoved_ > 7.5f);
+        CHECK(undeadMoved_ > 7.5f);
+        CHECK(sprites_.WalkDistance(crown_) > 7.5f);
+        CHECK(sprites_.WalkDistance(crown_) <= crownMoved_ + 0.05f);
+        CHECK(sprites_.WalkDistance(undead_) <= undeadMoved_ + 0.05f);
+        CHECK_EQ(sprites_.WalkFrame(crown_),
+                 static_cast<i32>(sprites_.WalkDistance(crown_) / 7.5f) % 4);
+        CHECK_EQ(sprites_.WalkFrame(undead_),
+                 static_cast<i32>(sprites_.WalkDistance(undead_) / 7.5f) % 4);
+        CHECK(sprites_.Walking(crown_));
+        CHECK(sprites_.Walking(undead_));
+        CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Walk);
+        CHECK(sprites_.Pose(undead_).m_Sheet == Rn::SpriteSheet::Walk);
+        CHECK(sprites_.Facing(crown_) == walk_.m_Facing);
+        CHECK(sprites_.Facing(undead_) == walk_.m_Facing);
+        CHECK_EQ(sprites_.Pose(crown_).m_Row, walk_.m_Row);
+        CHECK_EQ(sprites_.Pose(undead_).m_Row, walk_.m_Row);
+        CHECK(sprites_.Pose(crown_).m_FlipX == walk_.m_FlipX);
+        CHECK(sprites_.Pose(undead_).m_FlipX == walk_.m_FlipX);
+        CHECK_EQ(sprites_.Pose(crown_).m_Column, sprites_.WalkFrame(crown_));
+        CHECK_EQ(sprites_.Pose(undead_).m_Column, sprites_.WalkFrame(undead_));
+
+        const Rn::SpriteFacing held_ = sprites_.Facing(crown_);
+        const Rn::Vec2 stopped_ = crownUnit_->m_Position;
+        sim_.DebugSetUnitPosition(crown_, stopped_);
+        sprites_.Observe(sim_.GetState());
+        CHECK(!sprites_.Walking(crown_));
+        CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
+        CHECK(sprites_.Facing(crown_) == held_);
+        CHECK_EQ(sprites_.Pose(crown_).m_Column, Rn::IdleAtlasColumn(held_));
+        CHECK(sprites_.Pose(crown_).m_FlipX == walk_.m_FlipX);
+    }
+}
+
+TEST(ArcherWindupKeepsIdleFacingTarget)
+{
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    sim_.DebugSetPlayerPosition({200.0f, 200.0f});
+    const u32 foe_ = sim_.DebugSpawn("crown_shieldbearer", {500.0f, 360.0f});
+    const u32 crown_ = sim_.DebugSpawn("crown_archer", {620.0f, 360.0f});
+    sim_.DebugForceTarget(crown_, foe_);
+    sprites_.Observe(sim_.GetState());
+    bool sawWindup_ = false;
+    for (int i_ = 0; i_ < 30; ++i_) {
+        sim_.DebugSetUnitPosition(foe_, {500.0f, 360.0f});
+        sim_.DebugSetUnitPosition(crown_, {620.0f, 360.0f});
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        const Rn::Unit* unit_ = sim_.FindUnit(crown_);
+        CHECK(unit_ != nullptr);
+        if (unit_->m_State == Rn::UnitState::Windup || unit_->m_State == Rn::UnitState::Attack) {
+            CHECK(sprites_.Pose(crown_).m_Sheet == Rn::SpriteSheet::Idle);
+            CHECK(sprites_.Facing(crown_) == Rn::SpriteFacing::West);
+            sawWindup_ = true;
+        }
+    }
+    CHECK(sawWindup_);
 }
 
 TEST(MixedFightFacingHoldsAfterAttack)

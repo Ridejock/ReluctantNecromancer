@@ -57,7 +57,7 @@ SpritePose UnitSprites::Pose(u32 unitId) const
         return IdleSpritePose(SpriteFacing::South);
     if (it_->second.m_AttackColumn >= 0)
         return AttackSpritePose(it_->second.m_Facing, it_->second.m_AttackColumn);
-    if (it_->second.m_Walking && it_->second.m_HasWalk)
+    if (it_->second.m_Walking && it_->second.m_HasWalk && !it_->second.m_HoldIdle)
         return WalkSpritePose(it_->second.m_Facing, it_->second.m_WalkFrame);
     return IdleSpritePose(it_->second.m_Facing);
 }
@@ -268,6 +268,8 @@ void UnitSprites::Observe(const SimState& state)
         const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
         if (sprite_ != nullptr) {
             pose_.m_HasWalk = !sprite_->m_Walk.empty();
+            pose_.m_HoldIdle = !sprite_->m_Attack.Enabled() &&
+                               (unit_.m_State == UnitState::Windup || unit_.m_State == UnitState::Attack);
             ApplyAttack(pose_, unit_, state, *sprite_);
         }
         pose_.m_Prev = unit_.m_Position;

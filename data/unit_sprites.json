@@ -70,10 +70,12 @@
     },
     "crown_archer": {
       "idle": "assets/sprites/crown_archer_idle.png",
+      "walk": "assets/sprites/crown_archer_walk.png",
       "characterHeight": 37
     },
     "undead_archer": {
       "idle": "assets/sprites/undead_archer_idle.png",
+      "walk": "assets/sprites/undead_archer_walk.png",
       "characterHeight": 35
     }
   }

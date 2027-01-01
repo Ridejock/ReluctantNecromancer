@@ -37,7 +37,9 @@ enum class CaptureStage : Rn::u8 {
     InfantryWalk,
     InfantryMelee,
     Archer,
-    Lifecycle
+    Lifecycle,
+    ArcherWalk,
+    RaiseV2
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -352,6 +354,21 @@ private:
                 m_StageRiseAt = m_StageTick;
                 m_StageShotAt = m_StageTick + g_RiseShotTicks;
             }
+        } else if (m_Stage == CaptureStage::RaiseV2) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+                const u32 enemy_ = sim_.DebugSpawn("crown_infantry", {448.0f, 360.0f});
+                sim_.DebugDamage(enemy_, 100);
+                m_StageShotAt = g_RiseShotTicks;
+            }
+            if (m_StageTick >= 17 && !sim_.GetState().m_Corpses.empty() && !m_StageRaised) {
+                const Rn::Vec2 corpse_ = sim_.GetState().m_Corpses.front().m_Position;
+                sim_.DebugSetPlayerPosition({corpse_.x - 28.0f, corpse_.y});
+                frame_.m_Raise = true;
+                frame_.m_Aim = corpse_;
+                m_StageRaised = true;
+                m_StageRiseAt = m_StageTick;
+            }
         } else if (m_Stage == CaptureStage::Battle) {
             if (m_StageTick == 0) {
                 sim_.DebugSetPlayerPosition({360.0f, 360.0f});
@@ -459,6 +476,17 @@ private:
             frame_.m_Aim = {700.0f, 300.0f};
             if ((m_StageTick % 12) == 0)
                 frame_.m_Fire = true;
+        } else if (m_Stage == CaptureStage::ArcherWalk) {
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            if (m_StageTick == 0) {
+                const Rn::Vec2 start_{640.0f - dir_.x * 40.0f, 380.0f - dir_.y * 40.0f};
+                sim_.DebugSetPlayerPosition({640.0f + dir_.x * 320.0f, 380.0f + dir_.y * 320.0f});
+                const u32 crown_ = sim_.DebugSpawn("crown_archer", {start_.x, start_.y - 28.0f});
+                const u32 undead_ = sim_.DebugSpawn("undead_archer", {start_.x, start_.y + 28.0f});
+                sim_.DebugForceTarget(crown_, sim_.GetState().m_PlayerId);
+                sim_.DebugForceTarget(undead_, sim_.GetState().m_PlayerId);
+                m_StageShotAt = g_RiseShotTicks > 0 ? g_RiseShotTicks : 24;
+            }
         } else if (m_Stage == CaptureStage::InfantryWalk) {
             const Rn::Vec2 dir_ = FacingDelta(g_Facing);
             if (m_StageTick == 0) {
@@ -1474,6 +1502,8 @@ int main(int argc, char** argv)
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "raise") == 0)
                 g_Stage = CaptureStage::Raise;
+            else if (std::strcmp(name_, "raisev2") == 0)
+                g_Stage = CaptureStage::RaiseV2;
             else if (std::strcmp(name_, "battle") == 0)
                 g_Stage = CaptureStage::Battle;
             else if (std::strcmp(name_, "release") == 0)
@@ -1484,6 +1514,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::Infantry;
             else if (std::strcmp(name_, "infantrywalk") == 0)
                 g_Stage = CaptureStage::InfantryWalk;
+            else if (std::strcmp(name_, "archerwalk") == 0)
+                g_Stage = CaptureStage::ArcherWalk;
             else if (std::strcmp(name_, "infantrymelee") == 0)
                 g_Stage = CaptureStage::InfantryMelee;
             else if (std::strcmp(name_, "archer") == 0)

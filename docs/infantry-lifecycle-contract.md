@@ -2,6 +2,8 @@
 
 **Status:** Concept approved by Game Director. Approved by Ervin for integration (Jan 1, 2027); pending 1x engine check. Gameplay corpse eligibility, resource accounting, ability timing and death/release rules stay exactly as implemented.
 
+The kneel was revised on 2027-01-01 under Ervin's rule, because the head jump popped. The revised kneel faces left like the low pose, and its contact sits on row 39. The low pose, timing, and layout are unchanged.
+
 ## Runtime art
 
 | File | Dimensions | Cells left to right |
