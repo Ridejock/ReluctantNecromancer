@@ -14,10 +14,30 @@ struct PlayerMarkerDef {
     SpriteColor m_Color{0.95f, 0.82f, 0.42f, 0.55f};
 };
 
+struct PlayerHitDef {
+    std::string m_Sprite;
+    i32 m_AnchorX = 0;
+    i32 m_AnchorY = 0;
+    i32 m_RecoilMs = 0;
+    i32 m_RecoverMs = 0;
+};
+
+struct PlayerDeathDef {
+    std::string m_Sprite;
+    i32 m_AnchorX = 0;
+    i32 m_AnchorY = 0;
+    i32 m_FalterMs = 0;
+    i32 m_KneesMs = 0;
+    i32 m_HoldMs = 0;
+    bool m_MirrorEast = false;
+};
+
 struct PlayerSpriteDef {
     std::string m_Idle;
     std::string m_Walk;
     std::string m_Cast;
+    PlayerHitDef m_Hit;
+    PlayerDeathDef m_Death;
     i32 m_CellWidth = 48;
     i32 m_CellHeight = 48;
     i32 m_AnchorX = 24;
@@ -59,6 +79,10 @@ public:
     [[nodiscard]] Vec2 Foot() const { return m_Foot; }
     [[nodiscard]] Vec2 Palm() const;
     [[nodiscard]] SpritePose Pose() const;
+    [[nodiscard]] SpriteCell PoseCell() const;
+    [[nodiscard]] bool Dead() const { return m_Dead; }
+    [[nodiscard]] bool ShowsUnit(const Unit& unit) const;
+    [[nodiscard]] bool DefeatScreenReady() const;
     [[nodiscard]] SpritePoint PalmLocal(SpriteFacing facing) const;
     [[nodiscard]] Vec2 PalmWorld(const Vec2& foot, SpriteFacing facing) const;
 
@@ -70,6 +94,7 @@ public:
 private:
     void ApplyDisplacement(const Vec2& delta);
     void BeginCast(const Vec2& direction);
+    void BeginDeath(const Unit& player);
 
     PlayerSpriteDef m_Def;
     SpriteFacing m_Facing = SpriteFacing::South;
@@ -89,6 +114,17 @@ private:
     i32 m_PrevRaiseCooldown = 0;
     u32 m_PrevNewestBolt = 0;
     i32 m_PrevRising = 0;
+    i32 m_PrevHealth = 0;
+    i32 m_PrevInvuln = 0;
+    bool m_HurtActive = false;
+    bool m_HurtStart = false;
+    i32 m_HurtTicks = 0;
+    bool m_Dead = false;
+    bool m_DeathStart = false;
+    bool m_DeathFlip = false;
+    i32 m_DeathTicks = 0;
+    u32 m_DeadId = 0;
+    Vec2 m_DeathPosition;
 };
 
 } // namespace Rn

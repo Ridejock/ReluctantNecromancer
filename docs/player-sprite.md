@@ -11,6 +11,8 @@ Authoritative art rules are in `docs/necromancer-sprite-contract.md`. Tuning liv
 | `assets/sprites/necromancer_idle.png` | 144×48, South / East / North |
 | `assets/sprites/necromancer_walk.png` | 192×144, 4 columns × South / East / North |
 | `assets/sprites/necromancer_cast.png` | 144×144, 3 columns × South / East / North |
+| `assets/sprites/necromancer_hit.png` | 96×144, recoil / recover × South / East / North |
+| `assets/sprites/necromancer_death.png` | 144×48, falter / knees / collapse; East is mirrored |
 
 West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps.
 
@@ -27,6 +29,15 @@ The player is drawn after every other unit so a packed army cannot hide him. A w
 - Walk advances one of `walkFrames` frames every `walkPixelsPerFrame` (7.5) of **actual** displacement. Blocked or zero movement does not advance. Phase is kept across turns. Idle is shown when stationary.
 - Cast plays once at `castFps` (12, about 83 ms/frame) and does not loop. The soul bolt still resolves on input, so the release frame (column 2) is shown immediately, then recovery. The starting tick does not advance the cast timer, so release and recovery each last about 83 ms. Anticipation is skipped. A shot is detected from the soul-bolt cooldown restarting, so a point-blank bolt that dies in the same step still plays the cast. Casting faces the bolt velocity, or the aim from the pre-move position, then resumes the movement facing.
 - Raise (RMB) reuses the same release/recovery presentation and does not add time, lock movement, or change cooldowns.
+
+## Hit and death
+
+The contract is in `docs/contracts/necromancer-hit-death.md`. Both are presentation only.
+
+- `hit` in `data/player_sprite.json` starts on non-lethal damage, alongside the existing white flash and invulnerability. Recoil lasts `recoilMs` and recovery lasts `recoverMs`; hits rejected during invulnerability do not restart it. Movement and casting continue underneath, and the current state resumes with its walk phase unchanged when the hit animation ends.
+- `death` overrides hit immediately. The retained body plays falter (`falterMs`) and knees (`kneesMs`), then holds the collapse frame. After another `holdMs`, the DEFEAT screen appears over the body. `mirrorEast` mirrors the whole sequence when the necromancer dies facing East.
+- Each sheet has its own anchors. The body remains in the terrain y-sort at the death position until restart or scene change. It is not a corpse and has no raise marker, player ring or health bar.
+- Missing fields, unknown fields and unresolved sprite references in either object fail at load.
 
 ## Palm FX
 
@@ -48,6 +59,13 @@ ReluctantNecromancer --stage player --pose cast --facing w --shot player-cast-w.
 ```
 
 `--facing` also accepts `south`, `east`, `north` and `west`. F2 still draws ranges and targets, plus the collision circle, foot anchor and palm point.
+
+Hit and death captures add `--shot-tick N`:
+
+```text
+ReluctantNecromancer --stage player --pose hit --facing w --shot-tick 14 --shot hit-w.png
+ReluctantNecromancer --stage player --pose death --facing w --shot-tick 55 --shot death-w.png
+```
 
 ## Tests
 

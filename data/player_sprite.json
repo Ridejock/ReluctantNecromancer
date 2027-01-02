@@ -2,6 +2,22 @@
   "idle": "assets/sprites/necromancer_idle.png",
   "walk": "assets/sprites/necromancer_walk.png",
   "cast": "assets/sprites/necromancer_cast.png",
+  "hit": {
+    "sprite": "assets/sprites/necromancer_hit.png",
+    "anchorX": 24,
+    "anchorY": 47,
+    "recoilMs": 80,
+    "recoverMs": 100
+  },
+  "death": {
+    "sprite": "assets/sprites/necromancer_death.png",
+    "anchorX": 24,
+    "anchorY": 39,
+    "falterMs": 180,
+    "kneesMs": 280,
+    "holdMs": 500,
+    "mirrorEast": true
+  },
   "cellWidth": 48,
   "cellHeight": 48,
   "anchorX": 24,

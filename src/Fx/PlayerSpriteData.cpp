@@ -306,7 +306,7 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
     if (!RequireObject(root_, "playerSprite", error))
         return false;
     if (!RejectUnknown(root_,
-                       {"idle", "walk", "cast", "cellWidth", "cellHeight", "anchorX", "anchorY",
+                       {"idle", "walk", "cast", "hit", "death", "cellWidth", "cellHeight", "anchorX", "anchorY",
                         "scale", "characterHeight", "healthBarPad", "walkFrames", "walkPixelsPerFrame",
                         "castFps", "boltDrawDecay", "muzzleOffsetPx", "muzzleRadius", "palm", "marker"},
                        "playerSprite", error))
@@ -416,6 +416,65 @@ bool LoadPlayerSprite(const std::filesystem::path& path, const std::filesystem::
         return false;
     if (!RequireSprite(assetRoot, def.m_Cast, def.m_CellWidth * 3, def.m_CellHeight * 3,
                        "playerSprite.cast", error))
+        return false;
+
+    PlayerHitDef& hit_ = def.m_Hit;
+    if (!RequireField(root_, "hit", "playerSprite", error) ||
+        !RequireObject(root_.at("hit"), "playerSprite.hit", error))
+        return false;
+    const Json& hitJson_ = root_.at("hit");
+    if (!RejectUnknown(hitJson_, {"sprite", "anchorX", "anchorY", "recoilMs", "recoverMs"},
+                       "playerSprite.hit", error) ||
+        !ReadString(hitJson_, "sprite", "playerSprite.hit", hit_.m_Sprite, error) ||
+        !ReadInt(hitJson_, "anchorX", "playerSprite.hit", hit_.m_AnchorX, error) ||
+        !ReadInt(hitJson_, "anchorY", "playerSprite.hit", hit_.m_AnchorY, error) ||
+        !ReadInt(hitJson_, "recoilMs", "playerSprite.hit", hit_.m_RecoilMs, error) ||
+        !ReadInt(hitJson_, "recoverMs", "playerSprite.hit", hit_.m_RecoverMs, error))
+        return false;
+
+    PlayerDeathDef& death_ = def.m_Death;
+    if (!RequireField(root_, "death", "playerSprite", error) ||
+        !RequireObject(root_.at("death"), "playerSprite.death", error))
+        return false;
+    const Json& deathJson_ = root_.at("death");
+    if (!RejectUnknown(deathJson_,
+                       {"sprite", "anchorX", "anchorY", "falterMs", "kneesMs", "holdMs", "mirrorEast"},
+                       "playerSprite.death", error) ||
+        !ReadString(deathJson_, "sprite", "playerSprite.death", death_.m_Sprite, error) ||
+        !ReadInt(deathJson_, "anchorX", "playerSprite.death", death_.m_AnchorX, error) ||
+        !ReadInt(deathJson_, "anchorY", "playerSprite.death", death_.m_AnchorY, error) ||
+        !ReadInt(deathJson_, "falterMs", "playerSprite.death", death_.m_FalterMs, error) ||
+        !ReadInt(deathJson_, "kneesMs", "playerSprite.death", death_.m_KneesMs, error) ||
+        !ReadInt(deathJson_, "holdMs", "playerSprite.death", death_.m_HoldMs, error) ||
+        !ReadBool(deathJson_, "mirrorEast", "playerSprite.death", death_.m_MirrorEast, error))
+        return false;
+
+    struct FieldCheck {
+        const char* m_Path;
+        i32 m_Value;
+        i32 m_Min;
+        i64 m_Max;
+    };
+    constexpr i32 kMaxAnimationMs = 60000;
+    const FieldCheck checks_[] = {
+        {"playerSprite.hit.anchorX", hit_.m_AnchorX, 0, static_cast<i64>(def.m_CellWidth) - 1},
+        {"playerSprite.hit.anchorY", hit_.m_AnchorY, 0, static_cast<i64>(def.m_CellHeight) - 1},
+        {"playerSprite.hit.recoilMs", hit_.m_RecoilMs, 1, kMaxAnimationMs},
+        {"playerSprite.hit.recoverMs", hit_.m_RecoverMs, 1, kMaxAnimationMs},
+        {"playerSprite.death.anchorX", death_.m_AnchorX, 0, static_cast<i64>(def.m_CellWidth) - 1},
+        {"playerSprite.death.anchorY", death_.m_AnchorY, 0, static_cast<i64>(def.m_CellHeight) - 1},
+        {"playerSprite.death.falterMs", death_.m_FalterMs, 1, kMaxAnimationMs},
+        {"playerSprite.death.kneesMs", death_.m_KneesMs, 1, kMaxAnimationMs},
+        {"playerSprite.death.holdMs", death_.m_HoldMs, 0, kMaxAnimationMs},
+    };
+    for (const FieldCheck& check_ : checks_) {
+        if (check_.m_Value < check_.m_Min || check_.m_Value > check_.m_Max)
+            return Fail(error, check_.m_Path, "value is outside the allowed range");
+    }
+    if (!RequireSprite(assetRoot, hit_.m_Sprite, def.m_CellWidth * 2, def.m_CellHeight * 3,
+                       "playerSprite.hit.sprite", error) ||
+        !RequireSprite(assetRoot, death_.m_Sprite, def.m_CellWidth * 3, def.m_CellHeight,
+                       "playerSprite.death.sprite", error))
         return false;
     return true;
 }
