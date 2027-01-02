@@ -468,3 +468,165 @@ TEST(SeveranceChannelSwitchesOnceToBAndHolds)
     sample_.m_SeverancePhase = Rn::SeverancePhase::Recovery;
     CHECK_EQ(Rn::SeveranceSpriteColumn(sample_, severance_, 500), 4);
 }
+
+TEST(SeveranceCasterDefeatWakesUndeadForCurrentArmyCommand)
+{
+    for (const bool recall_ : {false, true}) {
+        Scene scene_;
+        const u32 target_ = scene_.Add("undead_infantry", 0.0f, 40.0f);
+        const u32 second_ = scene_.Add("undead_shieldbearer", 30.0f, 20.0f);
+        // A distant enemy keeps the battle going after the caster is defeated.
+        const u32 idle_ = scene_.Add("still_crown_shieldbearer", 500.0f, 250.0f);
+        scene_.m_Sim.DebugForceTarget(idle_, 0);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Caster, target_);
+        for (int i_ = 0; i_ < 200 && scene_.Caster().m_SeverancePhase != Rn::SeverancePhase::Release; ++i_) {
+            scene_.m_Sim.DebugSetUnitPosition(target_, {kCenter.x, kCenter.y + 40.0f});
+            scene_.m_Sim.DebugSetUnitPosition(second_, {kCenter.x + 30.0f, kCenter.y + 20.0f});
+            scene_.Step();
+        }
+        CHECK(Rn::IsDormant(scene_.Get(target_)));
+        CHECK(Rn::IsDormant(scene_.Get(second_)));
+
+        const Rn::Vec2 assaultPoint_{kCenter.x + 300.0f, kCenter.y + 200.0f};
+        Rn::InputFrame assault_;
+        assault_.m_Assault = true;
+        assault_.m_Aim = assaultPoint_;
+        scene_.Step(assault_);
+        if (recall_) {
+            // The latest command replaces the earlier one.
+            Rn::InputFrame recallInput_;
+            recallInput_.m_Recall = true;
+            scene_.Step(recallInput_);
+        }
+        const Rn::Vec2 destination_ = recall_ ? scene_.m_Sim.Player()->m_Position : assaultPoint_;
+        const Rn::Vec2 firstAt_ = scene_.Get(target_).m_Position;
+        const Rn::Vec2 secondAt_ = scene_.Get(second_).m_Position;
+        CHECK(Rn::IsDormant(scene_.Get(target_)));
+        const int cooldown_ = scene_.Get(target_).m_AttackCooldown;
+
+        // A projectile defeats the caster during an ordinary simulation tick.
+        scene_.m_Sim.DebugDamage(scene_.m_Caster, scene_.Caster().m_Health - 1);
+        scene_.m_Sim.DebugSetProjectile({kCenter.x, kCenter.y - 5.0f}, {0.0f, 600.0f}, 100.0f);
+        scene_.Step();
+        CHECK(!scene_.Caster().m_Alive);
+        CHECK(scene_.m_Sim.GetState().m_Phase == Rn::BattlePhase::Playing);
+        CHECK(!Rn::IsDormant(scene_.Get(target_)));
+        CHECK(!Rn::IsDormant(scene_.Get(second_)));
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
+        CHECK_EQ(scene_.Get(target_).m_AttackCooldown, cooldown_);
+
+        // Deaths resolve after movement, so the woken Undead move on the next tick.
+        scene_.Step();
+        const Rn::UnitState expected_ = recall_ ? Rn::UnitState::Regroup : Rn::UnitState::Seek;
+        CHECK(scene_.Get(target_).m_State == expected_);
+        CHECK(scene_.Get(second_).m_State == expected_);
+        CHECK(Rn::Distance(scene_.Get(target_).m_Position, destination_) <
+              Rn::Distance(firstAt_, destination_));
+        CHECK(Rn::Distance(scene_.Get(second_).m_Position, destination_) <
+              Rn::Distance(secondAt_, destination_));
+    }
+}
+
+TEST(SeveranceCasterDefeatClearsLockForAnotherSpecialAttack)
+{
+    for (const char* other_ : {"sweep_stand_in", "ground_stand_in", kStandIn}) {
+        Scene scene_;
+        const u32 target_ = scene_.Add("still_undead_shieldbearer", 0.0f, 30.0f);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Caster, target_);
+        CHECK(scene_.RunToRelease() > 0);
+        const u32 boss_ = scene_.Add(other_, 10.0f, 40.0f);
+        scene_.m_Sim.DebugForceTarget(boss_, target_);
+        auto started_ = [&]() {
+            const Rn::Unit& unit_ = scene_.Get(boss_);
+            return unit_.m_SweepPhase != Rn::SweepPhase::None ||
+                   unit_.m_CastPhase != Rn::GroundPhase::None ||
+                   unit_.m_SeverancePhase != Rn::SeverancePhase::None;
+        };
+        for (int i_ = 0; i_ < 5; ++i_) {
+            scene_.Step();
+            CHECK(!started_());
+            CHECK(scene_.m_Sim.GetState().m_SpecialLockTicks > 0);
+        }
+        // This boss may now be in its ordinary attack cooldown. A fresh one is ready at once.
+        const u32 ready_ = scene_.Add(other_, -30.0f, 30.0f);
+        scene_.m_Sim.DebugForceTarget(ready_, target_);
+        auto readyStarted_ = [&]() {
+            const Rn::Unit& unit_ = scene_.Get(ready_);
+            return unit_.m_SweepPhase != Rn::SweepPhase::None ||
+                   unit_.m_CastPhase != Rn::GroundPhase::None ||
+                   unit_.m_SeverancePhase != Rn::SeverancePhase::None;
+        };
+        scene_.m_Sim.DebugDamage(scene_.m_Caster, 1000);
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
+        scene_.Step();
+        CHECK(readyStarted_());
+    }
+}
+
+TEST(OtherDeathsLeaveSeveranceStunsAndLockAlone)
+{
+    // Divine Severance is the only stun. Other units dying must not end it, and the
+    // Severance caster dying must leave other bosses' effects alone.
+    Scene scene_;
+    const u32 target_ = scene_.Add("still_undead_shieldbearer", 0.0f, 30.0f);
+    const u32 victim_ = scene_.Add("still_undead_shieldbearer", -30.0f, 20.0f);
+    scene_.m_Sim.DebugForceTarget(scene_.m_Caster, target_);
+
+    // Start a Priestess cast first so its zone is active or pending during the stun.
+    const u32 priestess_ = scene_.Add("ground_stand_in", 0.0f, 30.0f);
+    scene_.m_Sim.DebugForceTarget(priestess_, target_);
+    scene_.m_Sim.DebugForceTarget(scene_.m_Caster, 0);
+    scene_.Step();
+    CHECK(scene_.Get(priestess_).m_CastPhase != Rn::GroundPhase::None);
+    scene_.m_Sim.DebugForceTarget(scene_.m_Caster, target_);
+    CHECK(scene_.RunToRelease() > 0);
+    CHECK(Rn::IsDormant(scene_.Get(target_)));
+
+    const u32 commander_ = scene_.Add("sweep_stand_in", 300.0f, 200.0f);
+    const u32 crown_ = scene_.Add("crown_infantry", 320.0f, 200.0f);
+    for (const u32 other_ : {commander_, crown_, victim_}) {
+        const int stun_ = scene_.Get(target_).m_DormantTicks;
+        const int lock_ = scene_.m_Sim.GetState().m_SpecialLockTicks;
+        scene_.m_Sim.DebugDamage(other_, 1000);
+        CHECK(!scene_.Get(other_).m_Alive);
+        CHECK(stun_ > 0 && lock_ > 0);
+        CHECK_EQ(scene_.Get(target_).m_DormantTicks, stun_);
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, lock_);
+        scene_.Step();
+        CHECK_EQ(scene_.Get(target_).m_DormantTicks, stun_ - 1);
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, lock_ - 1);
+    }
+
+    // The Priestess's own effect survives the Severance caster's defeat.
+    const Rn::Unit priestessBefore_ = scene_.Get(priestess_);
+    CHECK(priestessBefore_.m_ZoneActive || priestessBefore_.m_CastPhase != Rn::GroundPhase::None);
+    scene_.m_Sim.DebugDamage(scene_.m_Caster, 1000);
+    CHECK(!Rn::IsDormant(scene_.Get(target_)));
+    CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
+    CHECK_EQ(scene_.Get(priestess_).m_ZoneActive, priestessBefore_.m_ZoneActive);
+    CHECK_EQ(scene_.Get(priestess_).m_ZoneAge, priestessBefore_.m_ZoneAge);
+    CHECK(scene_.Get(priestess_).m_CastPhase == priestessBefore_.m_CastPhase);
+}
+
+TEST(ShippingEncountersHaveNoPriestessOrPaladin)
+{
+    Rn::Catalog shipping_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, shipping_, error_));
+    CHECK(!shipping_.m_Encounters.empty());
+    for (const Rn::UnitDef& unit_ : shipping_.m_Units) {
+        CHECK(!unit_.m_Ground.has_value());
+        CHECK(!unit_.m_Severance.has_value());
+    }
+    for (const Rn::EncounterDef& encounter_ : shipping_.m_Encounters) {
+        for (const Rn::WaveDef& wave_ : encounter_.m_Waves) {
+            for (const Rn::SpawnDef& spawn_ : wave_.m_Spawns) {
+                const Rn::UnitDef* def_ = shipping_.FindUnit(spawn_.m_Unit);
+                CHECK(def_ != nullptr);
+                CHECK(spawn_.m_Unit != "royal_priestess" && spawn_.m_Unit != "first_paladin");
+                if (def_ != nullptr)
+                    CHECK(!def_->m_Ground.has_value() && !def_->m_Severance.has_value());
+            }
+        }
+    }
+}
