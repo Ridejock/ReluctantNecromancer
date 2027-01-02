@@ -846,6 +846,8 @@ void Sim::FireArrow(Unit& unit, const Unit& target)
     arrow_.m_Kind = ProjectileKind::Arrow;
     arrow_.m_Alive = true;
     m_State.m_Projectiles.push_back(arrow_);
+    unit.m_LastArrowId = arrow_.m_Id;
+    unit.m_LastArrowShooter = unit.m_Position;
 }
 
 void Sim::SetSolidFootprints(std::vector<SolidFootprint> solids)

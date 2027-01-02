@@ -123,14 +123,54 @@
       "idle": "assets/sprites/crown_archer_idle.png",
       "walk": "assets/sprites/crown_archer_walk.png",
       "characterHeight": 37,
-      "death": "assets/sprites/crown_archer_death.png"
+      "death": "assets/sprites/crown_archer_death.png",
+      "attack": {
+        "sprite": "assets/sprites/crown_archer_attack.png",
+        "arrow": {
+          "sprite": "assets/sprites/crown_arrow.png",
+          "cellWidth": 16,
+          "cellHeight": 16,
+          "pivotX": 8,
+          "pivotY": 8
+        },
+        "nockMs": 100,
+        "fullDrawMs": 180,
+        "releaseMs": 80,
+        "recoveryMs": 140,
+        "arrowAlignMs": 100,
+        "releaseAnchors": {
+          "south": { "x": 11, "y": 37 },
+          "east": { "x": 41, "y": 30 },
+          "north": { "x": 36, "y": 27 }
+        }
+      }
     },
     "undead_archer": {
       "idle": "assets/sprites/undead_archer_idle.png",
       "walk": "assets/sprites/undead_archer_walk.png",
       "characterHeight": 35,
       "death": "assets/sprites/undead_archer_death.png",
-      "raise": "assets/sprites/undead_archer_raise.png"
+      "raise": "assets/sprites/undead_archer_raise.png",
+      "attack": {
+        "sprite": "assets/sprites/undead_archer_attack.png",
+        "arrow": {
+          "sprite": "assets/sprites/undead_arrow.png",
+          "cellWidth": 16,
+          "cellHeight": 16,
+          "pivotX": 8,
+          "pivotY": 8
+        },
+        "nockMs": 100,
+        "fullDrawMs": 180,
+        "releaseMs": 80,
+        "recoveryMs": 140,
+        "arrowAlignMs": 100,
+        "releaseAnchors": {
+          "south": { "x": 12, "y": 39 },
+          "east": { "x": 39, "y": 32 },
+          "north": { "x": 35, "y": 29 }
+        }
+      }
     },
     "crown_shieldbearer": {
       "idle": "assets/sprites/crown_shieldbearer_idle.png",

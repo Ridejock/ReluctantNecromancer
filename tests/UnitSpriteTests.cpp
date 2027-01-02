@@ -115,7 +115,8 @@ TEST(UnitSpriteJsonLoads)
     CHECK_EQ(def_.Find("undead_archer")->m_CharacterHeight, 35);
     CHECK(def_.Find("crown_archer")->m_Walk == "assets/sprites/crown_archer_walk.png");
     CHECK(def_.Find("undead_archer")->m_Walk == "assets/sprites/undead_archer_walk.png");
-    CHECK(!def_.Find("crown_archer")->m_Attack.Enabled());
+    CHECK(def_.Find("crown_archer")->m_RangedAttack.Enabled());
+    CHECK(def_.Find("undead_archer")->m_RangedAttack.Enabled());
     CHECK(def_.Find("crown_shieldbearer") != nullptr);
     CHECK(def_.Find("undead_shieldbearer") != nullptr);
     CHECK_EQ(def_.Find("crown_shieldbearer")->m_CharacterHeight, 38);
@@ -236,14 +237,13 @@ TEST(UnitSpriteJsonMissingInfantryFails)
                       "      }\n"
                       "    },\n",
                       ""));
-    CHECK(ReplaceOnce(text_,
-                      "    \"crown_archer\": {\n"
-                      "      \"idle\": \"assets/sprites/crown_archer_idle.png\",\n"
-                      "      \"walk\": \"assets/sprites/crown_archer_walk.png\",\n"
-                      "      \"characterHeight\": 37,\n"
-                      "      \"death\": \"assets/sprites/crown_archer_death.png\"\n"
-                      "    },\n",
-                      ""));
+    {
+        const auto begin_ = text_.find("    \"crown_archer\": {");
+        const auto end_ = text_.find("    \"undead_archer\": {");
+        CHECK(begin_ != std::string::npos && end_ != std::string::npos && begin_ < end_);
+        if (begin_ != std::string::npos && end_ != std::string::npos && begin_ < end_)
+            text_.erase(begin_, end_ - begin_);
+    }
     WriteFile(dir_ / "unit_sprites.json", text_);
     Rn::UnitSpriteAtlasDef def_;
     std::string error_;
@@ -286,46 +286,13 @@ TEST(UnitSpriteJsonOptionalShieldbearerOmittedLoads)
     const auto dir_ = std::filesystem::temp_directory_path() / "rn-unit-sprite-validate";
     std::filesystem::create_directories(dir_);
     std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
-    CHECK(ReplaceOnce(text_,
-                      "    \"undead_archer\": {\n"
-                      "      \"idle\": \"assets/sprites/undead_archer_idle.png\",\n"
-                      "      \"walk\": \"assets/sprites/undead_archer_walk.png\",\n"
-                      "      \"characterHeight\": 35,\n"
-                      "      \"death\": \"assets/sprites/undead_archer_death.png\",\n"
-                      "      \"raise\": \"assets/sprites/undead_archer_raise.png\"\n"
-                      "    },\n"
-                      "    \"crown_shieldbearer\": {\n"
-                      "      \"idle\": \"assets/sprites/crown_shieldbearer_idle.png\",\n"
-                      "      \"walk\": \"assets/sprites/crown_shieldbearer_walk.png\",\n"
-                      "      \"characterHeight\": 38,\n"
-                      "      \"death\": \"assets/sprites/crown_shieldbearer_death.png\",\n"
-                      "      \"attack\": {\n"
-                      "        \"sprite\": \"assets/sprites/crown_shieldbearer_attack.png\",\n"
-                      "        \"windupMs\": 90,\n"
-                      "        \"strikeMs\": 80,\n"
-                      "        \"recoveryMs\": 120\n"
-                      "      }\n"
-                      "    },\n"
-                      "    \"undead_shieldbearer\": {\n"
-                      "      \"idle\": \"assets/sprites/undead_shieldbearer_idle.png\",\n"
-                      "      \"walk\": \"assets/sprites/undead_shieldbearer_walk.png\",\n"
-                      "      \"characterHeight\": 36,\n"
-                      "      \"death\": \"assets/sprites/undead_shieldbearer_death.png\",\n"
-                      "      \"raise\": \"assets/sprites/undead_shieldbearer_raise.png\",\n"
-                      "      \"attack\": {\n"
-                      "        \"sprite\": \"assets/sprites/undead_shieldbearer_attack.png\",\n"
-                      "        \"windupMs\": 260,\n"
-                      "        \"strikeMs\": 140,\n"
-                      "        \"recoveryMs\": 220\n"
-                      "      }\n"
-                      "    }\n",
-                      "    \"undead_archer\": {\n"
-                      "      \"idle\": \"assets/sprites/undead_archer_idle.png\",\n"
-                      "      \"walk\": \"assets/sprites/undead_archer_walk.png\",\n"
-                      "      \"characterHeight\": 35,\n"
-                      "      \"death\": \"assets/sprites/undead_archer_death.png\",\n"
-                      "      \"raise\": \"assets/sprites/undead_archer_raise.png\"\n"
-                      "    }\n"));
+    {
+        const auto begin_ = text_.find(",\n    \"crown_shieldbearer\": {");
+        const auto end_ = text_.find("\n  },\n  \"bossDefeats\"");
+        CHECK(begin_ != std::string::npos && end_ != std::string::npos && begin_ < end_);
+        if (begin_ != std::string::npos && end_ != std::string::npos && begin_ < end_)
+            text_.erase(begin_, end_ - begin_);
+    }
     WriteFile(dir_ / "unit_sprites.json", text_);
     Rn::UnitSpriteAtlasDef def_;
     std::string error_;
@@ -1475,7 +1442,10 @@ TEST(ArcherShowsIdleAndFacesTargetWhileFiring)
     std::string error_;
     CHECK(sim_.Start(LoadCatalogOrDie(), error_));
     Rn::UnitSprites sprites_;
-    sprites_.Start(LoadUnitSpritesOrDie());
+    Rn::UnitSpriteAtlasDef fallback_ = LoadUnitSpritesOrDie();
+    for (Rn::UnitSpriteDef& sprite_ : fallback_.m_Units)
+        sprite_.m_RangedAttack = {};
+    sprites_.Start(fallback_);
     sim_.DebugSetPlayerPosition({200.0f, 200.0f});
     const u32 west_ = sim_.DebugSpawn("crown_shieldbearer", {500.0f, 360.0f});
     const u32 north_ = sim_.DebugSpawn("crown_shieldbearer", {620.0f, 250.0f});
@@ -1630,7 +1600,10 @@ TEST(ArcherWindupKeepsIdleFacingTarget)
     std::string error_;
     CHECK(sim_.Start(LoadCatalogOrDie(), error_));
     Rn::UnitSprites sprites_;
-    sprites_.Start(LoadUnitSpritesOrDie());
+    Rn::UnitSpriteAtlasDef fallback_ = LoadUnitSpritesOrDie();
+    for (Rn::UnitSpriteDef& sprite_ : fallback_.m_Units)
+        sprite_.m_RangedAttack = {};
+    sprites_.Start(fallback_);
     sim_.DebugSetPlayerPosition({200.0f, 200.0f});
     const u32 foe_ = sim_.DebugSpawn("crown_shieldbearer", {500.0f, 360.0f});
     const u32 crown_ = sim_.DebugSpawn("crown_archer", {620.0f, 360.0f});

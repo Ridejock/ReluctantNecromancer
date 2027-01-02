@@ -401,8 +401,14 @@ void Effects::Snapshot(const SimState& state)
             if (it_ != m_BoltDrawOffset.end())
                 trailFrom_ = bolt_.m_Position + it_->second;
         }
+        const auto arrow_ = m_ArrowDrawOffsets.find(bolt_.m_Id);
+        if (bolt_.m_Kind == ProjectileKind::Arrow && arrow_ != m_ArrowDrawOffsets.end())
+            trailFrom_ = bolt_.m_Position + arrow_->second;
         m_PrevProjectiles.push_back({bolt_.m_Id, bolt_.m_Position, bolt_.m_Velocity, trailFrom_,
-                                     bolt_.m_RemainingRange, bolt_.m_Kind, bolt_.m_Faction});
+                                     bolt_.m_RemainingRange, bolt_.m_Kind, bolt_.m_Faction, false});
+        // Mark arrows whose next segment must also start from their visual position.
+        m_PrevProjectiles.back().m_VisualArrow =
+            bolt_.m_Kind == ProjectileKind::Arrow && arrow_ != m_ArrowDrawOffsets.end();
     }
     m_PrevCorpses.clear();
     m_GlowCorpses.clear();
@@ -507,6 +513,12 @@ void Effects::DetectShots(const SimState& state)
         const bool soul_ = prev_.m_Kind == ProjectileKind::SoulBolt;
         TrailPoint trail_;
         trail_.m_Position = soul_ ? SoulBoltDrawPosition(prev_.m_Id, now_) : now_;
+        const bool visualArrow_ = prev_.m_VisualArrow;
+        if (visualArrow_) {
+            const auto offset_ = m_ArrowDrawOffsets.find(prev_.m_Id);
+            trail_.m_Position = !alive_ ? prev_.m_TrailFrom
+                               : (offset_ != m_ArrowDrawOffsets.end() ? now_ + offset_->second : now_);
+        }
         trail_.m_Life = soul_ ? m_Def.m_SoulBolt.m_TrailLife : m_Def.m_Arrows.m_TrailLife;
         trail_.m_MaxLife = trail_.m_Life;
         trail_.m_Width = soul_ ? m_Def.m_SoulBolt.m_TrailWidth : m_Def.m_Arrows.m_TrailWidth;
@@ -518,7 +530,7 @@ void Effects::DetectShots(const SimState& state)
                                                               : m_Def.m_Arrows.m_AllyColor;
         m_Trails.push_back(trail_);
         TrailPoint tail_ = trail_;
-        tail_.m_Position = soul_ ? prev_.m_TrailFrom : prev_.m_Position;
+        tail_.m_Position = soul_ || visualArrow_ ? prev_.m_TrailFrom : prev_.m_Position;
         m_Trails.push_back(tail_);
 
         if (alive_)

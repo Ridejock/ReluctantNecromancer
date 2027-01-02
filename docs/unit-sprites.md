@@ -18,6 +18,8 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-
 | `assets/sprites/undead_archer_idle.png` | 144×48, South / East / North | 35 px |
 | `assets/sprites/crown_archer_walk.png` | 192×144, 4 columns × South / East / North | 37 px contact, 38 px passing |
 | `assets/sprites/undead_archer_walk.png` | 192×144, 4 columns × South / East / North | 35 px contact, 36 px passing |
+| `assets/sprites/crown_archer_attack.png` | 192×144, nock / full draw / release / recovery × South / East / North | 37 px |
+| `assets/sprites/undead_archer_attack.png` | 192×144, nock / full draw / release / recovery × South / East / North | 35 px |
 | `assets/sprites/crown_shieldbearer_idle.png` | 144×48, South / East / North | 38 px |
 | `assets/sprites/undead_shieldbearer_idle.png` | 144×48, South / East / North | 36 px |
 | `assets/sprites/crown_shieldbearer_walk.png` | 192×144, 4 columns × South / East / North | 38 px contact, 39 px passing |
@@ -126,7 +128,7 @@ Movement facing uses that smoothing. `facingAxisRatio` (0.55) stays the nominal 
 Combat facing (wind-up, strike, recovery and the gaps between swings) adds a hysteresis band around the diagonal, `combatAxisBandLow` to `combatAxisBandHigh` (0.37 to 0.8). A combat facing is valid when it is the facing the 0.55 rule requires for the current target, or when the target's axis ratio `|dx| / |dy|` lies inside the band and the held facing still points toward the target on its own axis (East needs `dx > 0`, West `dx < 0`, South `dy > 0`, North `dy < 0`). While the current facing is valid, the unit keeps it.
 
 - Strike: every strike frame faces the current target, but only turns when the held facing is not valid under the band. A strike that starts without a wind-up aims the same way.
-- Wind-up: at wind-up start the unit aims at the target unless the held facing is already valid, or it still points toward the target, or the turn would undo a facing change from fewer than 10 ticks earlier. During wind-up, a facing that is not valid is corrected after `combatFacingConfirmTicks`, or after 8 ticks when the held facing still points toward the target. Units without an attack sheet (archers) aim at wind-up start as before.
+- Wind-up: at wind-up start the unit aims at the target unless the held facing is already valid, or it still points toward the target, or the turn would undo a facing change from fewer than 10 ticks earlier. During wind-up, a facing that is not valid is corrected after `combatFacingConfirmTicks`, or after 8 ticks when the held facing still points toward the target. Units without a melee attack sheet, including archers, aim at wind-up start as before.
 - Recovery and between swings: a facing that is not valid is corrected after `combatFacingConfirmTicks`, unless that turn would undo a facing change from fewer than 10 ticks earlier.
 - A one-tick drop out of Attack or Wind-up (Seek/Regroup retarget flicker) keeps the combat facing.
 - When combat facing ends, the unit keeps that facing and movement must pass the normal hold and confirm before turning. Facing is kept when stopped. The player keeps instant input facing.
@@ -169,6 +171,39 @@ ReluctantNecromancer --stage shieldbearerlife --life raise --shot shieldbearer-r
 ReluctantNecromancer --stage shieldbearerlife --life crowd --shot shieldbearer-life-crowd.png
 ReluctantNecromancer --stage archerlife --life raise --shot archer-raise.png
 ReluctantNecromancer --stage archerlife --life crowd --shot archer-life-crowd.png
+```
+
+## Archer attacks
+
+Both archer factions use optional four-column `attack` sheets in `data/unit_sprites.json`: nock, full draw, release and recovery, in South / East / North rows. West mirrors East. The 48×48 cells use foot anchor (24, 47). See `docs/contracts/archer-attack.md`.
+
+The first two poses divide the simulation's existing wind-up in the ratio `nockMs` : `fullDrawMs` (100 : 180). Release begins on the simulation's projectile-spawn signal and lasts `releaseMs` (80), followed by `recoveryMs` (140). Movement cuts release or recovery to walking. A cancelled wind-up does not play a release. Death, raising and a new wind-up supersede the cosmetic animation. Existing archer aiming and facing rules are unchanged.
+
+The arrow and its trail first appear at `releaseAnchors` for the facing shown at release, drawn above the shooter while they leave the bow. They then converge linearly on the unchanged simulation projectile over `arrowAlignMs` (100). The simulation still spawns arrows at the archer's feet plus `radius + 2` along the shot direction.
+
+| Faction | Facing | Visual cell | Visual offset from feet | Simulation offset from feet | Visual minus simulation |
+|---|---|---|---|---|---|
+| Crown | S | (11, 37) | (-13, -10) | (0, 13) | (-13, -23), 26.42 px |
+| Crown | E | (41, 30) | (17, -17) | (13, 0) | (4, -17), 17.46 px |
+| Crown | N | (36, 27) | (12, -20) | (0, -13) | (12, -7), 13.89 px |
+| Crown | W | (6, 30) | (-18, -17) | (-13, 0) | (-5, -17), 17.72 px |
+| Undead | S | (12, 39) | (-12, -8) | (0, 13) | (-12, -21), 24.19 px |
+| Undead | E | (39, 32) | (15, -15) | (13, 0) | (2, -15), 15.13 px |
+| Undead | N | (35, 29) | (11, -18) | (0, -13) | (11, -5), 12.08 px |
+| Undead | W | (8, 32) | (-16, -15) | (-13, 0) | (-3, -15), 15.30 px |
+
+## Arrow projectiles
+
+Each archer's optional `attack.arrow` in `data/unit_sprites.json` defines `sprite`, `cellWidth`, `cellHeight`, `pivotX` and `pivotY`. Both approved sheets are 128×16 px with eight 16×16 cells ordered E, NE, N, NW, W, SW, S, SE, and pivot (8, 8). Crown archers fire `assets/sprites/crown_arrow.png`; Undead archers fire `assets/sprites/undead_arrow.png`. The arrow retains its firing unit's art if that unit dies. Arrows without a recorded firing unit use the configured arrow for their faction.
+
+The nearest of the eight cells is chosen from the actual travel vector. Screen +y is down, so north is negative y. Exact boundaries between sectors choose the next direction counterclockwise; a zero vector keeps the previous direction. Cells are drawn directly, nearest-neighbour and snapped to pixels. The existing additive trail is unchanged. Without configured arrow art, the previous line drawing remains as a fallback. See [`contracts/arrow.md`](contracts/arrow.md).
+
+Capture at 1×:
+
+```text
+ReluctantNecromancer --stage archer --life archer-attack --facing w --hold --hide-hud --capture archer-west --capture-fps 60 --frames 34
+ReluctantNecromancer --stage archer --life arrow-flight-crown --hold --hide-hud --capture arrow-flight-crown --capture-fps 60 --frames 30
+ReluctantNecromancer --stage archer --life arrow-flight-undead --hold --hide-hud --capture arrow-flight-undead --capture-fps 60 --frames 30
 ```
 
 ## Tests

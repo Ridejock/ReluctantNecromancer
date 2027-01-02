@@ -510,6 +510,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                         "sprite is only defined for infantry, archers and shieldbearers");
         UnitSpriteDef unit_;
         unit_.m_Id = it_.key();
+        if (catalogUnit_ != nullptr)
+            unit_.m_Faction = catalogUnit_->m_Faction;
         if (!ReadString(it_.value(), "idle", unitPath_, unit_.m_Idle, error))
             return false;
         if (it_.value().contains("walk") &&
@@ -684,7 +686,80 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             !RequireSprite(assetRoot, unit_.m_Raise, sheetWidth_(SpriteSheet::Raise, 2), cellFor_(SpriteSheet::Raise).m_Height,
                            unitPath_ + ".raise", error))
             return false;
-        if (it_.value().contains("attack")) {
+        if (it_.value().contains("attack") && catalogUnit_ != nullptr &&
+            catalogUnit_->m_Role == UnitRole::Archer) {
+            const std::string attackPath_ = unitPath_ + ".attack";
+            if (!RequireObject(it_.value().at("attack"), attackPath_, error))
+                return false;
+            const Json& attack_ = it_.value().at("attack");
+            if (!RejectUnknown(attack_,
+                               {"sprite", "nockMs", "fullDrawMs", "releaseMs", "recoveryMs",
+                                "arrowAlignMs", "releaseAnchors", "arrow"},
+                               attackPath_, error))
+                return false;
+            UnitRangedAttackDef& ranged_ = unit_.m_RangedAttack;
+            if (!ReadString(attack_, "sprite", attackPath_, ranged_.m_Sprite, error))
+                return false;
+            const std::array<std::pair<const char*, i32*>, 5> timings_{{{"nockMs", &ranged_.m_NockMs},
+                                                                       {"fullDrawMs", &ranged_.m_FullDrawMs},
+                                                                       {"releaseMs", &ranged_.m_ReleaseMs},
+                                                                       {"recoveryMs", &ranged_.m_RecoveryMs},
+                                                                       {"arrowAlignMs", &ranged_.m_ArrowAlignMs}}};
+            for (const auto& [key_, value_] : timings_) {
+                if (!ReadInt(attack_, key_, attackPath_, *value_, error))
+                    return false;
+                if (*value_ < 1 || *value_ > 2000)
+                    return Fail(error, attackPath_ + "." + key_, "must be an integer from 1 to 2000 ms");
+            }
+            const std::string anchorsPath_ = attackPath_ + ".releaseAnchors";
+            if (!RequireField(attack_, "releaseAnchors", attackPath_, error) ||
+                !RequireObject(attack_.at("releaseAnchors"), anchorsPath_, error) ||
+                !RejectUnknown(attack_.at("releaseAnchors"), {"south", "east", "north"}, anchorsPath_, error))
+                return false;
+            const Json& anchors_ = attack_.at("releaseAnchors");
+            const SpriteCell& cell_ = cellFor_(SpriteSheet::Attack);
+            constexpr std::array<const char*, 3> directions_{"south", "east", "north"};
+            for (usize i_ = 0; i_ < directions_.size(); ++i_) {
+                const char* direction_ = directions_[i_];
+                const std::string path_ = anchorsPath_ + "." + direction_;
+                SpritePoint& point_ = ranged_.m_ReleaseAnchors[i_];
+                if (!RequireField(anchors_, direction_, anchorsPath_, error) ||
+                    !RequireObject(anchors_.at(direction_), path_, error) ||
+                    !RejectUnknown(anchors_.at(direction_), {"x", "y"}, path_, error) ||
+                    !ReadInt(anchors_.at(direction_), "x", path_, point_.m_X, error) ||
+                    !ReadInt(anchors_.at(direction_), "y", path_, point_.m_Y, error))
+                    return false;
+                if (point_.m_X < 0 || point_.m_X >= cell_.m_Width || point_.m_Y < 0 ||
+                    point_.m_Y >= cell_.m_Height)
+                    return Fail(error, path_, "must lie inside the cell");
+            }
+            if (!RequireSprite(assetRoot, ranged_.m_Sprite, sheetWidth_(SpriteSheet::Attack, 4),
+                               static_cast<i64>(cell_.m_Height) * 3, attackPath_ + ".sprite", error))
+                return false;
+            if (attack_.contains("arrow")) {
+                const std::string arrowPath_ = attackPath_ + ".arrow";
+                const Json& arrow_ = attack_.at("arrow");
+                ArrowSpriteDef& out_ = ranged_.m_Arrow;
+                if (!RequireObject(arrow_, arrowPath_, error) ||
+                    !RejectUnknown(arrow_, {"sprite", "cellWidth", "cellHeight", "pivotX", "pivotY"}, arrowPath_,
+                                   error) ||
+                    !ReadString(arrow_, "sprite", arrowPath_, out_.m_Sprite, error) ||
+                    !ReadInt(arrow_, "cellWidth", arrowPath_, out_.m_CellWidth, error) ||
+                    !ReadInt(arrow_, "cellHeight", arrowPath_, out_.m_CellHeight, error) ||
+                    !ReadInt(arrow_, "pivotX", arrowPath_, out_.m_PivotX, error) ||
+                    !ReadInt(arrow_, "pivotY", arrowPath_, out_.m_PivotY, error))
+                    return false;
+                if (out_.m_CellWidth < 1 || out_.m_CellWidth > 256 || out_.m_CellHeight < 1 ||
+                    out_.m_CellHeight > 256)
+                    return Fail(error, arrowPath_, "cell size must be from 1 to 256");
+                if (out_.m_PivotX < 0 || out_.m_PivotX > out_.m_CellWidth || out_.m_PivotY < 0 ||
+                    out_.m_PivotY > out_.m_CellHeight)
+                    return Fail(error, arrowPath_, "pivot must lie within the cell");
+                if (!RequireSprite(assetRoot, out_.m_Sprite, static_cast<i64>(out_.m_CellWidth) * kArrowDirections,
+                                   out_.m_CellHeight, arrowPath_ + ".sprite", error))
+                    return false;
+            }
+        } else if (it_.value().contains("attack")) {
             const std::string attackPath_ = unitPath_ + ".attack";
             if (!RequireObject(it_.value().at("attack"), attackPath_, error))
                 return false;

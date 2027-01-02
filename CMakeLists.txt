@@ -91,6 +91,7 @@ add_executable(ReluctantNecromancerTests
     tests/TutorialTests.cpp
     tests/CampaignSoakTests.cpp
     tests/M2BotTableTests.cpp
+    tests/ArcherAttackTests.cpp
     src/Ui/Tutorial.cpp
     src/Ui/TutorialData.cpp)
 target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim ReluctantNecromancerFx
