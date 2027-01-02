@@ -1948,6 +1948,12 @@ private:
                                        static_cast<Rn::i32>(i_), order_++});
             }
         }
+        // Fallen boss bodies sort with the living units and props by their unchanged ground position.
+        const std::vector<Rn::BossDefeatBody>& bossBodies_ = m_UnitSprites.BossBodies();
+        for (Rn::usize i_ = 0; i_ < bossBodies_.size(); ++i_) {
+            m_DrawItems.push_back({bossBodies_[i_].m_Position.y, Rn::DrawKind::BossBody,
+                                   static_cast<Rn::i32>(i_), order_++});
+        }
         std::vector<Rn::u32> deathIds_;
         m_UnitSprites.CollectUndeadDeaths(deathIds_);
         std::sort(deathIds_.begin(), deathIds_.end());
@@ -1987,6 +1993,8 @@ private:
                 DrawSortedParticle(renderer, m_Effects.Particles()[static_cast<Rn::usize>(item_.m_Index)]);
             } else if (item_.m_Kind == Rn::DrawKind::Death) {
                 DrawUndeadDeath(renderer, static_cast<Rn::u32>(item_.m_Index));
+            } else if (item_.m_Kind == Rn::DrawKind::BossBody) {
+                DrawBossDefeat(renderer, bossBodies_[static_cast<Rn::usize>(item_.m_Index)]);
             } else {
                 DrawUnit(renderer, state.m_Units[static_cast<Rn::usize>(item_.m_Index)]);
             }

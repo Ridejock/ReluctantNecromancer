@@ -65,7 +65,7 @@ struct TerrainCollision {
     f32 m_H = 0.0f;
 };
 
-enum class DrawKind : u8 { Prop, Corpse, Unit, Player, Fx, Death };
+enum class DrawKind : u8 { Prop, Corpse, Unit, Player, Fx, Death, BossBody };
 
 struct DrawItem {
     f32 m_BaseLine = 0.0f;

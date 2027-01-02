@@ -1013,7 +1013,21 @@ bool LoadCatalogFromFiles(const std::filesystem::path& unitsPath,
         return false;
     if (!LoadCombat(combat_, catalog, error))
         return false;
-    if (!LoadEncounter(encounter_, catalog, error, CatalogContentRoot(unitsPath)))
+    // Fixture catalogs sometimes copy units.json into a temp folder while the
+    // encounter stays in the shipped data directory. Resolve terrain from the
+    // units root when that root has the map, otherwise from the encounter file.
+    std::filesystem::path terrainRoot_ = CatalogContentRoot(unitsPath);
+    const std::filesystem::path encounterRoot_ = CatalogContentRoot(encounterPath);
+    if (encounter_.is_object() && encounter_.contains("terrain") && encounter_["terrain"].is_string()) {
+        const std::string terrain_ = encounter_["terrain"].get<std::string>();
+        const auto hasMap_ = [&](const std::filesystem::path& root) {
+            return std::filesystem::exists(root / terrain_) ||
+                   std::filesystem::exists(root.parent_path() / terrain_);
+        };
+        if (!hasMap_(terrainRoot_) && hasMap_(encounterRoot_))
+            terrainRoot_ = encounterRoot_;
+    }
+    if (!LoadEncounter(encounter_, catalog, error, terrainRoot_))
         return false;
     catalog.m_Encounters = {catalog.m_Encounter};
     return ResolveReferences(catalog, error);
