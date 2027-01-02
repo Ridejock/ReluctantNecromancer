@@ -1,5 +1,7 @@
 #include "UnitSprite.h"
 
+#include <cmath>
+
 namespace Rn {
 
 const UnitSpriteDef* UnitSpriteAtlasDef::Find(const std::string& id) const
@@ -242,7 +244,43 @@ const Unit* UnitSprites::FindUnit(const SimState& state, u32 id) const
     return nullptr;
 }
 
-void UnitSprites::Observe(const SimState& state)
+i32 SweepSpriteColumn(const Unit& unit, const SweepDef& sweep, i32 frameMs)
+{
+    switch (unit.m_SweepPhase) {
+    case SweepPhase::Brace:
+        return 0;
+    case SweepPhase::Windup: {
+        const i64 elapsed_ = MaxI(0, sweep.m_WindupTicks - unit.m_SweepTicks);
+        const i64 period_ = static_cast<i64>(kSimHz) * MaxI(1, frameMs);
+        return (elapsed_ * 1000 / period_) % 2 == 0 ? 1 : 2;
+    }
+    case SweepPhase::Sweep:
+        return 3;
+    case SweepPhase::Recovery:
+        return 4;
+    case SweepPhase::None:
+        break;
+    }
+    return -1;
+}
+
+SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool reduced)
+{
+    f32 t_ = 0.0f;
+    if (unit.m_SweepPhase == SweepPhase::Windup) {
+        // The last wind-up tick is full strength, just before the strike.
+        const i32 elapsed_ = sweep.m_WindupTicks - unit.m_SweepTicks;
+        t_ = sweep.m_WindupTicks > 1
+                 ? Clamp(static_cast<f32>(elapsed_) / static_cast<f32>(sweep.m_WindupTicks - 1), 0.0f,
+                         1.0f)
+                 : 1.0f;
+    }
+    const f32 reduce_ = reduced ? 0.7f : 1.0f;
+    return {SweepSector{unit.m_Position, unit.m_SweepDirection, sweep.m_Radius, sweep.m_ArcDegrees},
+            std::lerp(0.7f, 0.95f, t_) * reduce_, std::lerp(0.12f, 0.22f, t_) * reduce_};
+}
+
+void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
 {
     std::unordered_map<u32, PoseState> next_;
     next_.reserve(state.m_Units.size());
@@ -266,7 +304,10 @@ void UnitSprites::Observe(const SimState& state)
         }
         pose_.m_SweepColumn = -1;
         if (sprite_ != nullptr && !sprite_->m_Sweep.empty() && unit_.m_SweepPhase != SweepPhase::None) {
-            pose_.m_SweepColumn = static_cast<i32>(unit_.m_SweepPhase) - 1;
+            const UnitDef* def_ = catalog != nullptr ? catalog->FindUnit(unit_.m_DefId) : nullptr;
+            const SweepDef fallback_;
+            const SweepDef& sweep_ = def_ != nullptr && def_->m_Sweep ? *def_->m_Sweep : fallback_;
+            pose_.m_SweepColumn = SweepSpriteColumn(unit_, sweep_, sprite_->m_SweepWindupFrameMs);
             // Face the locked sector, so the pose and the hit area always agree.
             const Vec2 dir_ = unit_.m_SweepDirection;
             pose_.m_Facing = std::abs(dir_.x) > std::abs(dir_.y)

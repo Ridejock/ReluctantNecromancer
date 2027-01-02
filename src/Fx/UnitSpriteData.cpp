@@ -474,7 +474,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RejectUnknown(it_.value(),
                            {"idle", "walk", "death", "raise", "characterHeight", "attack",
                             "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
-                            "previewOnly", "sweep", "walkPixelsPerFrame", "note"},
+                            "previewOnly", "sweep", "sweepWindupFrameMs", "walkPixelsPerFrame", "note"},
                            unitPath_, error))
             return false;
         bool previewOnly_ = false;
@@ -499,6 +499,12 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (it_.value().contains("sweep") &&
             !ReadString(it_.value(), "sweep", unitPath_, unit_.m_Sweep, error))
             return false;
+        if (it_.value().contains("sweepWindupFrameMs")) {
+            if (!ReadInt(it_.value(), "sweepWindupFrameMs", unitPath_, unit_.m_SweepWindupFrameMs, error))
+                return false;
+            if (unit_.m_SweepWindupFrameMs <= 0)
+                return Fail(error, unitPath_ + ".sweepWindupFrameMs", "must be positive");
+        }
         if (it_.value().contains("death") &&
             !ReadString(it_.value(), "death", unitPath_, unit_.m_Death, error))
             return false;
@@ -607,7 +613,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             !RequireSprite(assetRoot, unit_.m_Walk, sheetWidth_(SpriteSheet::Walk, def.m_WalkFrames), static_cast<i64>(cellFor_(SpriteSheet::Walk).m_Height) * 3, unitPath_ + ".walk", error))
             return false;
         if (!unit_.m_Sweep.empty() &&
-            !RequireSprite(assetRoot, unit_.m_Sweep, sheetWidth_(SpriteSheet::Sweep, 4),
+            !RequireSprite(assetRoot, unit_.m_Sweep, sheetWidth_(SpriteSheet::Sweep, 5),
                            static_cast<i64>(cellFor_(SpriteSheet::Sweep).m_Height) * 3,
                            unitPath_ + ".sweep", error))
             return false;

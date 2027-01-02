@@ -284,7 +284,7 @@ protected:
         m_Sprite.Start(m_SpriteDef);
         m_Sprite.Observe(m_Campaign.GetSim().GetState(), m_Aim);
         m_UnitSprites.Start(m_UnitSpriteDef);
-        m_UnitSprites.Observe(m_Campaign.GetSim().GetState());
+        m_UnitSprites.Observe(m_Campaign.GetSim().GetState(), &m_Campaign.GetSim().GetCatalog());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Stage = g_Stage;
@@ -371,7 +371,7 @@ protected:
                     m_Campaign.GetSim().DebugForceTarget(id_, 0);
             }
         }
-        m_UnitSprites.Observe(m_Campaign.GetSim().GetState());
+        m_UnitSprites.Observe(m_Campaign.GetSim().GetState(), &m_Campaign.GetSim().GetCatalog());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Effects.Tick();
@@ -1309,14 +1309,13 @@ private:
             if (def_ == nullptr || !def_->m_Sweep)
                 continue;
             const Rn::SweepDef& sweep_ = *def_->m_Sweep;
-            const Rn::SweepSector sector_{unit_.m_Position, unit_.m_SweepDirection, sweep_.m_Radius,
-                                          sweep_.m_ArcDegrees};
+            const Rn::SweepTelegraph telegraph_ = Rn::GetSweepTelegraph(unit_, sweep_, m_ReduceFx);
+            const Rn::SweepSector& sector_ = telegraph_.m_Sector;
             const f32 reduce_ = m_ReduceFx ? 0.7f : 1.0f;
             if (unit_.m_SweepPhase == Rn::SweepPhase::Brace ||
                 unit_.m_SweepPhase == Rn::SweepPhase::Windup) {
-                const bool windup_ = unit_.m_SweepPhase == Rn::SweepPhase::Windup;
-                DrawSweepSector(renderer, sector_, {0.96f, 0.93f, 0.82f, (windup_ ? 0.95f : 0.7f) * reduce_},
-                                {0.95f, 0.72f, 0.30f, (windup_ ? 0.22f : 0.12f) * reduce_});
+                DrawSweepSector(renderer, sector_, {0.96f, 0.93f, 0.82f, telegraph_.m_EdgeAlpha},
+                                {0.95f, 0.72f, 0.30f, telegraph_.m_FillAlpha});
             } else if (unit_.m_SweepPhase == Rn::SweepPhase::Sweep) {
                 const f32 total_ = static_cast<f32>(std::max(1, sweep_.m_SweepTicks));
                 const f32 t_ = std::clamp(1.0f - static_cast<f32>(unit_.m_SweepTicks) / total_, 0.0f, 1.0f);

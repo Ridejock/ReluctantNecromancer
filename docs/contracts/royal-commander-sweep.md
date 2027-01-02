@@ -45,3 +45,34 @@ Runtime file: royal_commander_sweep.png (replaces the candidate name). Verified:
 Timing confirmed by Ervin: brace 180 ms, full wind-up 470 ms, sweep 120 ms, recovery 700 ms (650 ms warning, 1470 ms total).
 Initial playtest values approved by Ervin: 54 px radius, 180° frontal sector, 18 damage per opposing unit hit (once per swing), minor knockback on survivors (suggested up to 6–8 px if safe; effect-only otherwise). Still subject to his playtest.
 1× watch items (not blockers): (1) the sweep is a single 120 ms frame, so the arc FX and telegraph must sell the 180° width (East pose reads more like a thrust on its own); (2) the 470 ms wind-up is one held frame, so check it doesn't look frozen (a 1 px tremble frame is the cheap fallback); (3) frame 0 widens the stance, so check the idle-to-brace foot shift has no hop.
+
+## v2 wind-up tension (approved by Ervin Jan 1 2027)
+
+This section supersedes the four-column layout and the held single-frame wind-up above. Previous sheet and contract: `_superseded_commander_sweep_v1/` (previous sheet SHA-256 `e2017388618fd2a667d23da4238f0475d2ff8116307bb1b61a2b5f2cda4291d8`).
+
+Runtime file: `royal_commander_sweep.png`, **320×192** transparent RGBA atlas, fifteen 64×64 cells. Rows remain South, East, North; West mirrors East. Anchor (32,63), nearest-neighbor, no trimming, binary alpha, existing palette only.
+
+| Column | Frame | Timing |
+|---|---|---|
+| 0 | Brace | 180 ms |
+| 1 | Wind-up A | Start of the 470 ms wind-up; alternates with wind-up B |
+| 2 | Wind-up B | Alternates with wind-up A during the same 470 ms wind-up |
+| 3 | Sweep | 120 ms |
+| 4 | Recovery | 700 ms |
+
+Columns 0, 1, 3 and 4 are pixel-identical to previous columns 0, 1, 2 and 3. Wind-up B shows the sword arm tensing under the weight: the raised outer sword arm, hand and sword dip 1 px downward, while the upper plume sways 1 px toward its trailing side. The shoulder joints are cleaned up; the head/helmet, torso, cape, legs and boots remain planted.
+
+**Wind-up alternation:** the wind-up phase stays **470 ms total**. Rendering alternates A/B every **120 ms**, starting on A, relative to the start of the wind-up phase:
+
+| Time within wind-up | Frame | Duration |
+|---|---|---|
+| [0, 120) ms | A, column 1 | 120 ms |
+| [120, 240) ms | B, column 2 | 120 ms |
+| [240, 360) ms | A, column 1 | 120 ms |
+| [360, 470) ms | B, column 2 | 110 ms |
+
+This alternation is purely visual. The authoritative attack state still drives the phase. At 470 ms of wind-up, enter the sweep (column 3). Warning remains 650 ms total and the full animation remains 1470 ms; damage and gameplay timing are unchanged.
+
+**Telegraph:** gradually intensify through the wind-up with an **unchanged footprint**. Keep the existing amber/ivory colour, outline, position, orientation and 180° sector; do not inherit sprite motion. South, East, North and mirrored West use the same schedule.
+
+New SHA-256: `9135d848f64072b6b6ae3481b372960db7bfcf6f4bdd6d5d6836ef8e645778d0`.

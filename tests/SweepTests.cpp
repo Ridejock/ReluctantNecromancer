@@ -1,8 +1,10 @@
 #include "Test.h"
 
+#include "Fx/UnitSpriteData.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -420,4 +422,217 @@ TEST(SweepTelegraphGeometryEqualsHitGeometry)
     }
     CHECK(hits_ > 0);
     CHECK(misses_ > 0);
+}
+
+TEST(SweepWindupSpriteAlternatesFromSimulationTicks)
+{
+    const Rn::Catalog catalog_ = Fixture();
+    const Rn::SweepDef& sweep_ = *catalog_.FindUnit(kStandIn)->m_Sweep;
+    Rn::UnitSpriteAtlasDef def_;
+    std::string error_;
+    Rn::Catalog shipping_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, shipping_, error_));
+    const bool loaded_ = Rn::LoadUnitSprites(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json",
+                                             RN_ROOT_DIR, shipping_, def_, error_);
+    if (!loaded_)
+        std::printf("    sprite load error: %s\n", error_.c_str());
+    CHECK(loaded_);
+    const Rn::UnitSpriteDef* commander_ = def_.Find("royal_commander");
+    CHECK(commander_ != nullptr);
+    if (!loaded_ || commander_ == nullptr)
+        return;
+    CHECK_EQ(commander_->m_SweepWindupFrameMs, 120);
+    Rn::UnitSpriteDef standIn_ = *commander_;
+    standIn_.m_Id = kStandIn;
+    def_.m_Units.push_back(standIn_);
+
+    struct Boundary {
+        int m_Elapsed;
+        int m_Column;
+    };
+    // 60 Hz ticks either side of 120, 240 and 360 ms.
+    constexpr std::array<Boundary, 8> boundaries_{{{0, 1},
+                                                    {7, 1},
+                                                    {8, 2},
+                                                    {14, 2},
+                                                    {15, 1},
+                                                    {21, 1},
+                                                    {22, 2},
+                                                    {27, 2}}};
+    Rn::Unit sample_;
+    sample_.m_SweepPhase = Rn::SweepPhase::Windup;
+    for (const Boundary& b_ : boundaries_) {
+        sample_.m_SweepTicks = sweep_.m_WindupTicks - b_.m_Elapsed;
+        CHECK_EQ(Rn::SweepSpriteColumn(sample_, sweep_, commander_->m_SweepWindupFrameMs), b_.m_Column);
+    }
+    // A 100 ms period lands exactly on ticks: switch on the boundary tick itself.
+    for (const Boundary& b_ : std::array<Boundary, 6>{{{5, 1}, {6, 2}, {11, 2}, {12, 1}, {17, 1}, {18, 2}}}) {
+        sample_.m_SweepTicks = sweep_.m_WindupTicks - b_.m_Elapsed;
+        CHECK_EQ(Rn::SweepSpriteColumn(sample_, sweep_, 100), b_.m_Column);
+    }
+
+    constexpr std::array<Rn::Vec2, 4> directions_{
+        {{0.0f, 40.0f}, {40.0f, 0.0f}, {0.0f, -40.0f}, {-40.0f, 0.0f}}};
+    for (usize d_ = 0; d_ < directions_.size(); ++d_) {
+        Scene scene_(catalog_);
+        const u32 target_ = scene_.Add("still_undead_shieldbearer", directions_[d_].x, directions_[d_].y);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Boss, target_);
+        Rn::UnitSprites sprites_;
+        sprites_.Start(def_);
+        int windup_ = 0;
+        std::array<int, 5> seen_{};
+        for (int t_ = 0; t_ < 100; ++t_) {
+            scene_.Step();
+            const u64 before_ = scene_.m_Sim.Hash();
+            sprites_.Observe(scene_.m_Sim.GetState(), &scene_.m_Sim.GetCatalog());
+            const Rn::SpritePose pose_ = sprites_.Pose(scene_.m_Boss);
+            CHECK_EQ(scene_.m_Sim.Hash(), before_);
+            const Rn::Unit& boss_ = scene_.Boss();
+            if (boss_.m_SweepPhase == Rn::SweepPhase::None)
+                break;
+            CHECK(pose_.m_Sheet == Rn::SpriteSheet::Sweep);
+            CHECK_EQ(pose_.m_FlipX, d_ == 3);
+            CHECK_EQ(pose_.m_Row, d_ == 3 ? 1 : static_cast<int>(d_));
+            int expected_ = 0;
+            switch (boss_.m_SweepPhase) {
+            case Rn::SweepPhase::Brace:
+                expected_ = 0;
+                break;
+            case Rn::SweepPhase::Windup: {
+                const double ms_ = static_cast<double>(windup_) * 1000.0 / 60.0;
+                expected_ = (ms_ < 120.0 || (ms_ >= 240.0 && ms_ < 360.0)) ? 1 : 2;
+                CHECK_EQ(scene_.Health(target_), 36);
+                ++windup_;
+                break;
+            }
+            case Rn::SweepPhase::Sweep:
+                expected_ = 3;
+                CHECK_EQ(scene_.Health(target_), 36 - 18);
+                break;
+            case Rn::SweepPhase::Recovery:
+                expected_ = 4;
+                break;
+            case Rn::SweepPhase::None:
+                break;
+            }
+            CHECK_EQ(pose_.m_Column, expected_);
+            if (pose_.m_Column >= 0 && pose_.m_Column < 5)
+                ++seen_[static_cast<usize>(pose_.m_Column)];
+        }
+        CHECK_EQ(windup_, 28);
+        CHECK_EQ(seen_[0], 11);
+        CHECK_EQ(seen_[1], 8 + 7);
+        CHECK_EQ(seen_[2], 7 + 6);
+        CHECK_EQ(seen_[3], 7);
+        CHECK_EQ(seen_[4], 42);
+        CHECK(sprites_.Pose(scene_.m_Boss).m_Sheet != Rn::SpriteSheet::Sweep);
+    }
+}
+
+TEST(SweepWindupFramePeriodRejectsInvalidData)
+{
+    Rn::Catalog catalog_;
+    std::string loadError_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, loadError_));
+    const std::string text_ = ReadText(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    const std::string field_ = "\"sweepWindupFrameMs\": 120";
+    const usize at_ = text_.find(field_);
+    CHECK(at_ != std::string::npos);
+    if (at_ == std::string::npos)
+        return;
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-sweep-windup-period";
+    std::filesystem::create_directories(dir_);
+    for (const char* value_ : {"0", "-1", "1.5", "\"fast\"", "100"}) {
+        std::string changed_ = text_;
+        changed_.replace(at_, field_.size(), std::string("\"sweepWindupFrameMs\": ") + value_);
+        {
+            std::ofstream out_(dir_ / "unit_sprites.json");
+            out_ << changed_;
+        }
+        Rn::UnitSpriteAtlasDef def_;
+        std::string error_;
+        const bool ok_ = Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, catalog_, def_, error_);
+        const bool valid_ = std::string(value_) == "100";
+        CHECK_EQ(ok_, valid_);
+        if (ok_ && def_.Find("royal_commander") != nullptr)
+            CHECK_EQ(def_.Find("royal_commander")->m_SweepWindupFrameMs, 100);
+        else
+            CHECK(error_.find("sweepWindupFrameMs") != std::string::npos);
+    }
+    std::filesystem::remove_all(dir_);
+}
+
+TEST(SweepTelegraphIntensifiesWithoutChangingFootprint)
+{
+    const Rn::Catalog catalog_ = Fixture();
+    const Rn::SweepDef& sweep_ = *catalog_.FindUnit(kStandIn)->m_Sweep;
+    constexpr std::array<Rn::Vec2, 4> directions_{
+        {{0.0f, 40.0f}, {40.0f, 0.0f}, {0.0f, -40.0f}, {-40.0f, 0.0f}}};
+    for (const Rn::Vec2& direction_ : directions_) {
+        Scene scene_(catalog_);
+        const u32 target_ = scene_.Add("still_undead_shieldbearer", direction_.x, direction_.y);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Boss, target_);
+        scene_.Step();
+        CHECK(scene_.Boss().m_SweepPhase == Rn::SweepPhase::Brace);
+        const Rn::SweepSector initial_ = Rn::GetSweepTelegraph(scene_.Boss(), sweep_, false).m_Sector;
+        Rn::SweepTelegraph previous_;
+        bool first_ = true;
+        int windup_ = 0;
+        int increases_ = 0;
+        for (int t_ = 0; t_ < 100; ++t_) {
+            const Rn::Unit& boss_ = scene_.Boss();
+            if (boss_.m_SweepPhase == Rn::SweepPhase::Sweep) {
+                for (int y_ = -60; y_ <= 60; y_ += 6) {
+                    for (int x_ = -60; x_ <= 60; x_ += 6) {
+                        const Rn::Vec2 point_{kCenter.x + static_cast<f32>(x_),
+                                              kCenter.y + static_cast<f32>(y_)};
+                        const Rn::SweepSector hit_{boss_.m_Position, boss_.m_SweepDirection,
+                                                   sweep_.m_Radius, sweep_.m_ArcDegrees};
+                        CHECK_EQ(Rn::InSweepSector(initial_, point_), Rn::InSweepSector(hit_, point_));
+                    }
+                }
+                break;
+            }
+            const u64 before_ = scene_.m_Sim.Hash();
+            const Rn::SweepTelegraph normal_ = Rn::GetSweepTelegraph(boss_, sweep_, false);
+            const Rn::SweepTelegraph reduced_ = Rn::GetSweepTelegraph(boss_, sweep_, true);
+            CHECK_EQ(scene_.m_Sim.Hash(), before_);
+            for (const Rn::SweepTelegraph* telegraph_ : {&normal_, &reduced_}) {
+                const Rn::SweepSector& sector_ = telegraph_->m_Sector;
+                CHECK(sector_.m_Origin.x == initial_.m_Origin.x);
+                CHECK(sector_.m_Origin.y == initial_.m_Origin.y);
+                CHECK(sector_.m_Direction.x == initial_.m_Direction.x);
+                CHECK(sector_.m_Direction.y == initial_.m_Direction.y);
+                CHECK(sector_.m_Radius == 54.0f);
+                CHECK(sector_.m_ArcDegrees == 180.0f);
+            }
+            CHECK(std::abs(reduced_.m_EdgeAlpha - normal_.m_EdgeAlpha * 0.7f) < 0.0001f);
+            CHECK(std::abs(reduced_.m_FillAlpha - normal_.m_FillAlpha * 0.7f) < 0.0001f);
+
+            if (boss_.m_SweepPhase == Rn::SweepPhase::Brace) {
+                CHECK(std::abs(normal_.m_EdgeAlpha - 0.7f) < 0.0001f);
+                CHECK(std::abs(normal_.m_FillAlpha - 0.12f) < 0.0001f);
+            } else if (boss_.m_SweepPhase == Rn::SweepPhase::Windup) {
+                ++windup_;
+                if (!first_) {
+                    CHECK(normal_.m_EdgeAlpha >= previous_.m_EdgeAlpha);
+                    CHECK(normal_.m_FillAlpha >= previous_.m_FillAlpha);
+                    if (normal_.m_EdgeAlpha > previous_.m_EdgeAlpha &&
+                        normal_.m_FillAlpha > previous_.m_FillAlpha)
+                        ++increases_;
+                    // No single step jumps to full brightness.
+                    CHECK(normal_.m_EdgeAlpha - previous_.m_EdgeAlpha < 0.02f);
+                    CHECK(normal_.m_FillAlpha - previous_.m_FillAlpha < 0.02f);
+                }
+            }
+            first_ = false;
+            previous_ = normal_;
+            scene_.Step();
+        }
+        CHECK(scene_.Boss().m_SweepPhase == Rn::SweepPhase::Sweep);
+        CHECK_EQ(windup_, 28);
+        CHECK_EQ(increases_, 27);
+        CHECK(std::abs(previous_.m_EdgeAlpha - 0.95f) < 0.0001f);
+        CHECK(std::abs(previous_.m_FillAlpha - 0.22f) < 0.0001f);
+    }
 }
