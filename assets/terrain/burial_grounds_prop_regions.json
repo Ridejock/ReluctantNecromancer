@@ -1,0 +1,307 @@
+{
+  "grid": 16,
+  "atlas": "burial_grounds_atlas.png",
+  "size": [
+    128,
+    128
+  ],
+  "margin": 0,
+  "spacing": 0,
+  "groundTiles": [
+    {
+      "id": 0,
+      "rect": [
+        0,
+        0,
+        16,
+        16
+      ]
+    },
+    {
+      "id": 1,
+      "rect": [
+        16,
+        0,
+        16,
+        16
+      ]
+    },
+    {
+      "id": 2,
+      "rect": [
+        32,
+        0,
+        16,
+        16
+      ]
+    },
+    {
+      "id": 3,
+      "rect": [
+        48,
+        0,
+        16,
+        16
+      ]
+    }
+  ],
+  "overlays": [
+    {
+      "id": "paving",
+      "rect": [
+        0,
+        16,
+        32,
+        32
+      ]
+    },
+    {
+      "id": "paving_cracked",
+      "rect": [
+        32,
+        16,
+        32,
+        32
+      ]
+    },
+    {
+      "id": "paving_edge",
+      "rect": [
+        64,
+        16,
+        32,
+        32
+      ]
+    },
+    {
+      "id": "packed_earth",
+      "rect": [
+        96,
+        16,
+        32,
+        32
+      ]
+    },
+    {
+      "id": "debris_single",
+      "rect": [
+        64,
+        0,
+        16,
+        16
+      ]
+    },
+    {
+      "id": "debris_chips",
+      "rect": [
+        80,
+        0,
+        16,
+        16
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "headstone_round",
+      "w": 16,
+      "h": 32,
+      "x": 0,
+      "y": 48,
+      "anchor": [
+        8,
+        31
+      ],
+      "baseLine": 31,
+      "footprintRect": [
+        2,
+        26,
+        12,
+        6
+      ],
+      "rect": [
+        0,
+        48,
+        16,
+        32
+      ],
+      "solid": false
+    },
+    {
+      "id": "headstone_cross",
+      "w": 16,
+      "h": 32,
+      "x": 16,
+      "y": 48,
+      "anchor": [
+        8,
+        31
+      ],
+      "baseLine": 31,
+      "footprintRect": [
+        2,
+        25,
+        12,
+        7
+      ],
+      "rect": [
+        16,
+        48,
+        16,
+        32
+      ],
+      "solid": false
+    },
+    {
+      "id": "headstone_broken",
+      "w": 16,
+      "h": 32,
+      "x": 32,
+      "y": 48,
+      "anchor": [
+        8,
+        31
+      ],
+      "baseLine": 31,
+      "footprintRect": [
+        2,
+        26,
+        12,
+        6
+      ],
+      "rect": [
+        32,
+        48,
+        16,
+        32
+      ],
+      "solid": false
+    },
+    {
+      "id": "grave_slab",
+      "w": 32,
+      "h": 16,
+      "x": 0,
+      "y": 80,
+      "anchor": [
+        16,
+        15
+      ],
+      "baseLine": 15,
+      "footprintRect": [
+        3,
+        6,
+        26,
+        10
+      ],
+      "rect": [
+        0,
+        80,
+        32,
+        16
+      ],
+      "solid": false
+    },
+    {
+      "id": "wall_low",
+      "w": 32,
+      "h": 32,
+      "x": 32,
+      "y": 80,
+      "anchor": [
+        16,
+        31
+      ],
+      "baseLine": 31,
+      "footprintRect": [
+        0,
+        25,
+        32,
+        7
+      ],
+      "rect": [
+        32,
+        80,
+        32,
+        32
+      ],
+      "solid": true
+    },
+    {
+      "id": "wall_end",
+      "w": 32,
+      "h": 32,
+      "x": 0,
+      "y": 96,
+      "anchor": [
+        16,
+        31
+      ],
+      "baseLine": 31,
+      "footprintRect": [
+        1,
+        24,
+        30,
+        8
+      ],
+      "rect": [
+        0,
+        96,
+        32,
+        32
+      ],
+      "solid": true
+    },
+    {
+      "id": "pillar",
+      "w": 16,
+      "h": 32,
+      "x": 48,
+      "y": 48,
+      "anchor": [
+        8,
+        31
+      ],
+      "baseLine": 31,
+      "footprintRect": [
+        2,
+        24,
+        12,
+        8
+      ],
+      "rect": [
+        48,
+        48,
+        16,
+        32
+      ],
+      "solid": true
+    },
+    {
+      "id": "mausoleum",
+      "w": 48,
+      "h": 64,
+      "x": 64,
+      "y": 48,
+      "anchor": [
+        24,
+        63
+      ],
+      "baseLine": 63,
+      "footprintRect": [
+        4,
+        46,
+        40,
+        18
+      ],
+      "rect": [
+        64,
+        48,
+        48,
+        64
+      ],
+      "solid": true
+    }
+  ],
+  "notes": "Collision footprints are proposed art metadata; enable only after Director playtest/sign-off. solid marks props that block movement when the --terrain-collision playtest switch is on; collision uses footprintRect, the ground footprint, not the sprite height. Y-sort by baseline; at a tie draw prop first."
+}

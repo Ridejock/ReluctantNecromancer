@@ -11,7 +11,7 @@ Developer: Ervin Ashley
 ## AI tools
 
 - Grok Bot: prepared the generic build, packaging and continuous integration setup.
-- Code for M0, M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass and the shieldbearer sprite pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
+- Code for M0, M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass, the shieldbearer sprite pass and the Act I tilemap pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
 
 ## Assets and other reused material
 
@@ -39,4 +39,5 @@ Developer: Ervin Ashley
 - First Paladin walk sheet (`assets/sprites/first_paladin_walk.png`) was made by Dot from the approved First Paladin idle master through native pixel-art pose construction with Node.js and ImageMagick. No third-party art. Approved by Ervin on 2027-01-01. Preview-only, distance-driven at 14.7 px/frame. SHA-256 `ca393ab3fcf0d62ac7435bc874f1bc9eea6cdb3879aac82cd3d2731fb6c41b00`.
 - First Paladin Divine Severance sheet (`assets/sprites/first_paladin_severance.png`) was articulated by Dot at native 96 px resolution from the approved First Paladin idle master with Node.js and ImageMagick. Sword and arms were reposed and obscured armor and cloth re-exposed using only existing palette colors. Three pinholes were filled with outline #291615. No third-party art. Approved by Ervin on 2027-01-01. SHA-256 `07ea4f6ce2f24431b54063fd7d6ab1c6af276dd4d7b48efeee3b538fddb8f27c`.
 - Boss defeat sheets (`assets/sprites/royal_commander_defeat.png`, `assets/sprites/royal_priestess_defeat.png`, `assets/sprites/first_paladin_defeat.png`) were rebuilt by Dot, ChatGPT ("Sol"), at native pixel scale from the team's own approved idle masters using Node.js and ImageMagick, with rigid integer translations, mirrors and quarter-turns and pose-specific joints in the master palettes. The earlier ImageGen concept was a pose reference only; no concept pixels were sampled. The First Paladin final pose is Dot's bowed-helmet revision, chosen by Ervin to keep the crest exact. No third-party art. Approved by Ervin on 2027-01-01. SHA-256 `9b67e8e1680a5f4845708000c9f602ea0bea033dc46ab90a5eb00da4a4f36a14`, `46877383789ab3b2abc5d84d57354cd4b763b86c4412c3e0be5d0f4f2ce05865`, `2fc3e39eb8a6cd2d6a61dfbd978ab2b277158178539833886095e8234022993a`.
-- No CC0 asset packs are used in M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass or the shieldbearer sprite pass.
+- Act I burial-ground terrain (`assets/terrain/burial_grounds_atlas.png`, prop region metadata and the art-test map) is original ImageGen (ChatGPT) concept art by Dot (ChatGPT "Sol", the AI lead designer), packed natively. No third-party assets.
+- No CC0 asset packs are used in M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass, the shieldbearer sprite pass or the Act I tilemap pass.

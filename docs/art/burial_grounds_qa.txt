@@ -1,0 +1,15 @@
+floor 0 255/256 exact base pixels, opaque, all four edges identical
+floor 1 228/256 exact base pixels, opaque, all four edges identical
+floor 2 236/256 exact base pixels, opaque, all four edges identical
+floor 3 226/256 exact base pixels, opaque, all four edges identical
+headstone_round 16x32 art height 22 baseLine 31 footprint 2,26,12,6
+headstone_cross 16x32 art height 26 baseLine 31 footprint 2,25,12,7
+headstone_broken 16x32 art height 20 baseLine 31 footprint 2,26,12,6
+grave_slab 32x16 art height 12 baseLine 15 footprint 3,6,26,10
+wall_low 32x32 art height 15 baseLine 31 footprint 0,25,32,7
+wall_end 32x32 art height 21 baseLine 31 footprint 1,24,30,8
+pillar 16x32 art height 27 baseLine 31 footprint 2,24,12,8
+mausoleum 48x64 art height 49 baseLine 63 footprint 4,46,40,18
+Wall joins itself and end with exact alpha/RGBA edge match
+Map grid, gids, prop dimensions, separate hidden candidate collision layer validated. Tiled/engine not run.
+Atlas color count: 21 all binary alpha, regions on 16px grid, no reserved green

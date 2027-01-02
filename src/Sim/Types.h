@@ -282,6 +282,7 @@ struct EncounterDef {
     std::string m_PlayerUnit;
     Vec2 m_PlayerPosition;
     i32 m_BindingSlots = 3;
+    std::string m_Terrain;
     std::vector<WaveDef> m_Waves;
 };
 
@@ -301,6 +302,15 @@ struct Catalog {
         }
         return nullptr;
     }
+};
+
+// Axis-aligned solid ground footprint, in world pixels. Supplied by the game when the
+// terrain-collision playtest switch is on.
+struct SolidFootprint {
+    f32 m_X = 0.0f;
+    f32 m_Y = 0.0f;
+    f32 m_W = 0.0f;
+    f32 m_H = 0.0f;
 };
 
 struct InputFrame {

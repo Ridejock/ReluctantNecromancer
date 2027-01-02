@@ -827,6 +827,139 @@ void Sim::FireArrow(Unit& unit, const Unit& target)
     m_State.m_Projectiles.push_back(arrow_);
 }
 
+void Sim::SetSolidFootprints(std::vector<SolidFootprint> solids)
+{
+    m_Solids = std::move(solids);
+    ResolveSolids();
+}
+
+bool Sim::HitsSolid(const Vec2& position, f32 radius) const
+{
+    for (const SolidFootprint& solid_ : m_Solids) {
+        const f32 closestX_ = Clamp(position.x, solid_.m_X, solid_.m_X + solid_.m_W);
+        const f32 closestY_ = Clamp(position.y, solid_.m_Y, solid_.m_Y + solid_.m_H);
+        const f32 dx_ = position.x - closestX_;
+        const f32 dy_ = position.y - closestY_;
+        if (dx_ * dx_ + dy_ * dy_ < radius * radius - 0.001f)
+            return true;
+    }
+    return false;
+}
+
+void Sim::PushOutOfSolids(Unit& unit)
+{
+    for (i32 pass_ = 0; pass_ < 4; ++pass_) {
+        bool moved_ = false;
+        for (const SolidFootprint& solid_ : m_Solids) {
+            const f32 left_ = solid_.m_X;
+            const f32 right_ = solid_.m_X + solid_.m_W;
+            const f32 top_ = solid_.m_Y;
+            const f32 bottom_ = solid_.m_Y + solid_.m_H;
+            const f32 closestX_ = Clamp(unit.m_Position.x, left_, right_);
+            const f32 closestY_ = Clamp(unit.m_Position.y, top_, bottom_);
+            const f32 dx_ = unit.m_Position.x - closestX_;
+            const f32 dy_ = unit.m_Position.y - closestY_;
+            const f32 distSq_ = dx_ * dx_ + dy_ * dy_;
+            const bool inside_ = dx_ == 0.0f && dy_ == 0.0f;
+            if (!inside_ && distSq_ >= unit.m_Radius * unit.m_Radius - 0.001f)
+                continue;
+            if (inside_) {
+                const f32 toLeft_ = unit.m_Position.x - left_;
+                const f32 toRight_ = right_ - unit.m_Position.x;
+                const f32 toTop_ = unit.m_Position.y - top_;
+                const f32 toBottom_ = bottom_ - unit.m_Position.y;
+                const f32 nearest_ = std::min(std::min(toLeft_, toRight_), std::min(toTop_, toBottom_));
+                if (nearest_ == toTop_)
+                    unit.m_Position.y = top_ - unit.m_Radius;
+                else if (nearest_ == toBottom_)
+                    unit.m_Position.y = bottom_ + unit.m_Radius;
+                else if (nearest_ == toLeft_)
+                    unit.m_Position.x = left_ - unit.m_Radius;
+                else
+                    unit.m_Position.x = right_ + unit.m_Radius;
+            } else {
+                const f32 dist_ = std::sqrt(distSq_);
+                const f32 push_ = unit.m_Radius - dist_;
+                unit.m_Position.x += dx_ / dist_ * push_;
+                unit.m_Position.y += dy_ / dist_ * push_;
+            }
+            moved_ = true;
+        }
+        unit.m_Position = ClampToArena(unit.m_Position, unit.m_Radius);
+        if (!moved_)
+            break;
+    }
+}
+
+void Sim::MoveAgainstSolids(Unit& unit, const Vec2& start)
+{
+    const Vec2 proposed_ = unit.m_Position;
+    if (!HitsSolid(proposed_, unit.m_Radius)) {
+        PushOutOfSolids(unit);
+        return;
+    }
+    const Vec2 delta_ = proposed_ - start;
+    Vec2 slid_ = start;
+    const Vec2 tryX_{start.x + delta_.x, start.y};
+    if (!HitsSolid(tryX_, unit.m_Radius))
+        slid_.x = tryX_.x;
+    const Vec2 tryY_{slid_.x, start.y + delta_.y};
+    if (!HitsSolid(tryY_, unit.m_Radius))
+        slid_.y = tryY_.y;
+
+    const f32 wanted_ = Length(delta_);
+    if (wanted_ > 0.001f && Length(slid_ - start) < wanted_ * 0.5f) {
+        // Head-on into a footprint: walk along it toward the nearer side.
+        const SolidFootprint* hit_ = nullptr;
+        for (const SolidFootprint& solid_ : m_Solids) {
+            const f32 closestX_ = Clamp(proposed_.x, solid_.m_X, solid_.m_X + solid_.m_W);
+            const f32 closestY_ = Clamp(proposed_.y, solid_.m_Y, solid_.m_Y + solid_.m_H);
+            const f32 dx_ = proposed_.x - closestX_;
+            const f32 dy_ = proposed_.y - closestY_;
+            if (dx_ * dx_ + dy_ * dy_ < unit.m_Radius * unit.m_Radius - 0.001f) {
+                hit_ = &solid_;
+                break;
+            }
+        }
+        if (hit_ != nullptr) {
+            Vec2 tangent_{};
+            if (std::fabs(delta_.y) >= std::fabs(delta_.x)) {
+                const f32 centerX_ = hit_->m_X + hit_->m_W * 0.5f;
+                f32 side_ = start.x < centerX_ ? -1.0f : 1.0f;
+                if (start.x == centerX_)
+                    side_ = (unit.m_Id % 2 == 0) ? -1.0f : 1.0f;
+                tangent_ = {side_, 0.0f};
+            } else {
+                const f32 centerY_ = hit_->m_Y + hit_->m_H * 0.5f;
+                f32 side_ = start.y < centerY_ ? -1.0f : 1.0f;
+                if (start.y == centerY_)
+                    side_ = (unit.m_Id % 2 == 0) ? -1.0f : 1.0f;
+                tangent_ = {0.0f, side_};
+            }
+            for (i32 attempt_ = 0; attempt_ < 2; ++attempt_) {
+                const Vec2 steered_ = ClampToArena(start + tangent_ * wanted_, unit.m_Radius);
+                if (!HitsSolid(steered_, unit.m_Radius)) {
+                    slid_ = steered_;
+                    break;
+                }
+                tangent_ = tangent_ * -1.0f;
+            }
+        }
+    }
+    unit.m_Position = ClampToArena(slid_, unit.m_Radius);
+    PushOutOfSolids(unit);
+}
+
+void Sim::ResolveSolids()
+{
+    if (m_Solids.empty())
+        return;
+    for (Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Alive)
+            PushOutOfSolids(unit_);
+    }
+}
+
 void Sim::MoveUnits()
 {
     const bool presence_ = std::ranges::any_of(
@@ -841,8 +974,11 @@ void Sim::MoveUnits()
     for (Unit& unit_ : m_State.m_Units) {
         if (!unit_.m_Alive)
             continue;
+        const Vec2 start_ = unit_.m_Position;
         unit_.m_Position += unit_.m_Velocity * kSimDt;
         unit_.m_Position = ClampToArena(unit_.m_Position, unit_.m_Radius);
+        if (!m_Solids.empty())
+            MoveAgainstSolids(unit_, start_);
     }
 }
 
@@ -1010,6 +1146,7 @@ void Sim::SeparateUnits()
     SoftPushAlliesFromPlayer();
     if (presence_)
         LimitPresenceMovement();
+    ResolveSolids();
 }
 
 void Sim::SoftPushAlliesFromPlayer()
@@ -1168,6 +1305,8 @@ void Sim::KnockBack(Unit& victim, const Vec2& direction, f32 distance)
             if (after_ < minDist_ && after_ < before_)
                 return;
         }
+        if (!m_Solids.empty() && HitsSolid(next_, victim.m_Radius))
+            return;
         victim.m_Position = next_;
         moved_ += step_;
     }
@@ -1538,6 +1677,8 @@ u32 Sim::SpawnUnit(const UnitDef& def, const Vec2& position, Faction faction, u3
     unit_.m_Alive = true;
     unit_.m_State = UnitState::Idle;
     m_State.m_Units.push_back(unit_);
+    if (!m_Solids.empty())
+        PushOutOfSolids(m_State.m_Units.back());
     RecountSlots();
     return unit_.m_Id;
 }

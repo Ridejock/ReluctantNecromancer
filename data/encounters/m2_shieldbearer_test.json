@@ -10,6 +10,7 @@
     "y": 360
   },
   "bindingSlots": 7,
+  "terrain": "assets/terrain/burial_grounds_art_test.tmj",
   "waves": [
     {
       "delay": 1.0,

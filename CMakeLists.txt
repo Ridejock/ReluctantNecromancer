@@ -42,7 +42,8 @@ target_include_directories(ReluctantNecromancerSim PUBLIC ${CMAKE_CURRENT_SOURCE
 target_link_libraries(ReluctantNecromancerSim PRIVATE nlohmann_json::nlohmann_json)
 emerald_set_warnings(ReluctantNecromancerSim)
 
-# Presentation effects: observes sim snapshots, never writes sim state. JSON stays in EffectsData.cpp.
+# Presentation effects: observes sim snapshots, never writes sim state. JSON stays in EffectsData.cpp
+# and TerrainData.cpp.
 add_library(ReluctantNecromancerFx STATIC
     src/Fx/Effects.cpp
     src/Fx/EffectsData.cpp
@@ -50,7 +51,9 @@ add_library(ReluctantNecromancerFx STATIC
     src/Fx/PlayerSpriteData.cpp
     src/Fx/SpriteAtlas.cpp
     src/Fx/UnitSprite.cpp
-    src/Fx/UnitSpriteData.cpp)
+    src/Fx/UnitSpriteData.cpp
+    src/Fx/Terrain.cpp
+    src/Fx/TerrainData.cpp)
 target_include_directories(ReluctantNecromancerFx PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ReluctantNecromancerFx PUBLIC ReluctantNecromancerSim)
 target_link_libraries(ReluctantNecromancerFx PRIVATE nlohmann_json::nlohmann_json)
@@ -82,13 +85,19 @@ add_executable(ReluctantNecromancerTests
     tests/BossDefeatTests.cpp
     tests/EffectsTests.cpp
     tests/PlayerSpriteTests.cpp
-    tests/UnitSpriteTests.cpp)
+    tests/UnitSpriteTests.cpp
+    tests/TerrainTests.cpp)
 target_link_libraries(ReluctantNecromancerTests PRIVATE ReluctantNecromancerSim ReluctantNecromancerFx)
 target_compile_definitions(ReluctantNecromancerTests PRIVATE
     RN_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     RN_ROOT_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 emerald_set_warnings(ReluctantNecromancerTests)
 add_test(NAME ReluctantNecromancerTests COMMAND ReluctantNecromancerTests)
+
+add_test(NAME SimHasNoTerrainIncludes
+    COMMAND ${CMAKE_COMMAND}
+            -DSIM_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/Sim
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckSimNoTerrain.cmake)
 
 include(cmake/Packaging.cmake)
 
