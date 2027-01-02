@@ -26,8 +26,8 @@ Ervin's call: Coder's 1× test decides whether the S/N strides (contact frames d
 
 Ervin approved both repacked sheets. They are staged unchanged. The earlier candidate status is superseded. Both entries remain preview-only.
 
-- `assets/sprites/royal_commander_walk.png`: SHA-256 `558515c783852427651e2b2976d2170dc8353f8106a88b1ab6c72b28be50eede`.
-- `assets/sprites/royal_priestess_walk.png`: SHA-256 `35efd99c956da69e55f27acea234d9621f1ee7a23b39772b3ed60a5d7a6099f1`.
+- `assets/sprites/royal_commander_walk.png`: SHA-256 `d50504a83c67832df1f14db36d12e7bf5fa913c1183566f97d92a2e4002c8a0f`.
+- `assets/sprites/royal_priestess_walk.png`: SHA-256 `9e9c07fa1900feadd756abb9f8ff9c9d23c09a2ad5c7b25280388318fe09f3a2`.
 
 Comparison with the merged idle sheets: none of the twelve contact frames is identical to its idle over the whole cell. The Commander plume (rows 6–13) and the Priestess sun-ring (rows 16–24) are pixel-identical to the merged idles in all contact frames. Commander differences are confined to the legs and feet. Priestess differences are at the feet, robe hem and hands or staff.
 
@@ -35,11 +35,31 @@ Comparison with the merged idle sheets: none of the twelve contact frames is ide
 |---|---|---|---|
 | Royal Commander | S | 87 | 84 |
 | Royal Commander | E | 84 | 87 |
-| Royal Commander | N | 40 | 43 |
+| Royal Commander | N | 32 | 34 |
 | Royal Priestess | S | 24 | 30 |
 | Royal Priestess | E | 43 | 42 |
-| Royal Priestess | N | 27 | 24 |
+| Royal Priestess | N | 24 | 22 |
 
 The approved art was left unchanged.
 
 Preview tuning uses the Crown infantry stand-in speed of 105 px/s: Royal Commander 12.6 px/frame (120 ms), Royal Priestess 8.4 px/frame (80 ms). Retune both to the real speeds when the bosses become gameplay units.
+
+## v3 North heel peeks (approved by Ervin, Jan 1 2027)
+
+Only the North contact frames (sheet row index 2, columns 0 and 2) were edited. Each adds a 2 px trailing heel below the existing cape, robe or partially visible boot on the mostly hidden opposite foot; the planted foot remains unchanged. Column 0 adds the screen-right heel and column 2 adds the screen-left heel. The added heel pixels in the two contact frames are exact horizontal mirrors: Commander x' = 64 − x; Priestess x' = 63 − x.
+All changes are additions into previously transparent pixels. Outline #291615 surrounds boot colours #5b3432 and #834c48. The upper poses, passing frames, South/East rows, plume, staff/sun-ring, anchors and timing are unchanged.
+
+Changed pixels use zero-based coordinates local to each cell, as (x,y):
+
+- **Commander** (royal_commander_walk.png): 24 px changed.
+  - North column 0: 12 px — y=62: x=37, 38, 39, 40, 41, 42; y=63: x=37, 38, 39, 40, 41, 42.
+  - North column 2: 12 px — y=62: x=22, 23, 24, 25, 26, 27; y=63: x=22, 23, 24, 25, 26, 27.
+  - Previous sha256: 558515c783852427651e2b2976d2170dc8353f8106a88b1ab6c72b28be50eede
+  - New sha256: d50504a83c67832df1f14db36d12e7bf5fa913c1183566f97d92a2e4002c8a0f
+- **Priestess** (royal_priestess_walk.png): 16 px changed.
+  - North column 0: 8 px — y=61: x=34, 35, 36, 37; y=62: x=34, 35, 36, 37.
+  - North column 2: 8 px — y=61: x=26, 27, 28, 29; y=62: x=26, 27, 28, 29.
+  - Previous sha256: 35efd99c956da69e55f27acea234d9621f1ee7a23b39772b3ed60a5d7a6099f1
+  - New sha256: 9e9c07fa1900feadd756abb9f8ff9c9d23c09a2ad5c7b25280388318fe09f3a2
+
+QA: original palettes only, binary alpha, one 4-connected shape per cell, nothing beyond the anchor row 63. Preview: boss_walk_review/north_heels_x6.png; animations: boss_walk_review/north_heels_1x.gif and per-boss boss_walk_review/north_heels_<boss>_1x.gif.
