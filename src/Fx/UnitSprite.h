@@ -28,6 +28,8 @@ struct UnitSpriteDef {
     std::string m_Raise;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
+    // Per-unit override; empty uses the atlas default.
+    std::optional<f32> m_WalkPixelsPerFrame;
     // Resolved presentation geometry, indexed by SpriteSheet. Empty means use the atlas defaults.
     std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Raise) + 1> m_SheetCells{};
 };
@@ -131,6 +133,7 @@ private:
         i32 m_PendingTicks = 0;
         i32 m_HoldTicks = 0;
         i32 m_WalkFrame = 0;
+        std::optional<f32> m_WalkPixelsPerFrame;
         f32 m_WalkDistance = 0.0f;
         bool m_Walking = false;
         bool m_HasWalk = false;
