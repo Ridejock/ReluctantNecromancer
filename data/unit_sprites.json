@@ -85,6 +85,7 @@
       "walk": "assets/sprites/first_paladin_walk.png",
       "severance": "assets/sprites/first_paladin_severance.png",
       "severanceChannelFrameMs": 500,
+      "topClearance": 96,
       "walkPixelsPerFrame": 14.7,
       "note": "Preview tuning only: 14.7 px/frame = 105 px/s (Crown infantry stand-in) x 0.140 s. Retune when the First Paladin becomes a gameplay unit.",
       "characterHeight": 72,

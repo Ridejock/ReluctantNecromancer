@@ -322,8 +322,8 @@ protected:
         }
 
         const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
-        m_Camera.SetViewSize({encounter_.m_ArenaWidth, encounter_.m_ArenaHeight});
-        m_Camera.SetPosition({encounter_.m_ArenaWidth * 0.5f, encounter_.m_ArenaHeight * 0.5f});
+        const f32 extra_ = ApplyTopClearance();
+        m_Camera.SetPosition({encounter_.m_ArenaWidth * 0.5f, (encounter_.m_ArenaHeight - extra_) * 0.5f});
         m_Camera.GetShakeParams().MaxOffset = m_EffectsDef.m_Camera.m_ShakeMaxOffset;
         m_Camera.GetShakeParams().MaxAngle = m_EffectsDef.m_Camera.m_ShakeMaxAngle;
         m_Camera.GetShakeParams().Decay = m_EffectsDef.m_Camera.m_ShakeDecay;
@@ -1320,12 +1320,30 @@ private:
             m_QuitAfterShot = 3;
     }
 
+    // Presentation only: world px to show above the arena top so every live unit keeps its
+    // sheet's topClearance above its ground anchor. The view grows upward by that much and is
+    // letterboxed at the sides to keep pixels square. Reads the simulation, never writes it.
+    f32 ApplyTopClearance()
+    {
+        const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
+        f32 extra_ = 0.0f;
+        for (const Rn::Unit& unit_ : m_Campaign.GetSim().GetState().m_Units) {
+            const Rn::UnitSpriteDef* sprite_ = unit_.m_Alive ? m_UnitSpriteDef.Find(unit_.m_DefId) : nullptr;
+            if (sprite_ != nullptr && sprite_->m_TopClearance > 0)
+                extra_ = std::max(extra_, static_cast<f32>(sprite_->m_TopClearance) - unit_.m_Position.y);
+        }
+        extra_ = std::ceil(std::max(0.0f, extra_));
+        m_Camera.SetViewSize({encounter_.m_ArenaWidth, encounter_.m_ArenaHeight + extra_});
+        return extra_;
+    }
+
     void ApplyCameraFeel(f32 dt)
     {
         const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
         const Rn::HudJuice& hud_ = m_Effects.Hud();
+        const f32 extra_ = ApplyTopClearance();
         m_Camera.SetPosition({encounter_.m_ArenaWidth * 0.5f + hud_.m_CameraKickX,
-                              encounter_.m_ArenaHeight * 0.5f + hud_.m_CameraKickY});
+                              (encounter_.m_ArenaHeight - extra_) * 0.5f + hud_.m_CameraKickY});
         if (m_ShakeOn && !m_ReduceFx && hud_.m_Trauma > m_LastTrauma)
             m_Camera.AddTrauma(hud_.m_Trauma);
         m_LastTrauma = hud_.m_Trauma;
