@@ -18,6 +18,7 @@
 #include "Ui/TutorialDraw.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -285,6 +286,16 @@ protected:
                     return;
                 }
                 m_UnitAttackTex[unit_.m_Id] = attack_;
+            }
+            if (unit_.m_RangedAttack.m_Arrow.Enabled()) {
+                const std::string& arrowSprite_ = unit_.m_RangedAttack.m_Arrow.m_Sprite;
+                Emerald::AssetHandle<Emerald::Texture> arrow_ = GetAssets().Load<Emerald::Texture>(arrowSprite_, texOpts_);
+                if (!arrow_) {
+                    EM_ERROR("Failed to load unit texture {}", arrowSprite_);
+                    Quit();
+                    return;
+                }
+                m_ArrowTex[unit_.m_Id] = arrow_;
             }
             if (!unit_.m_Sweep.empty()) {
                 Emerald::AssetHandle<Emerald::Texture> sweep_ =
@@ -997,6 +1008,29 @@ private:
                 frame_.m_Raise = true;
                 frame_.m_Aim = corpse_;
                 m_StageRaised = true;
+            }
+        } else if (m_Stage == CaptureStage::Archer &&
+                   (g_LifeShot == "arrow-flight-crown" || g_LifeShot == "arrow-flight-undead")) {
+            if (m_StageTick == 0) {
+                constexpr std::array<Rn::Vec2, 8> directions_{{Rn::Vec2{1.0f, 0.0f}, Rn::Vec2{1.0f, -1.0f},
+                    Rn::Vec2{0.0f, -1.0f}, Rn::Vec2{-1.0f, -1.0f}, Rn::Vec2{-1.0f, 0.0f},
+                    Rn::Vec2{-1.0f, 1.0f}, Rn::Vec2{0.0f, 1.0f}, Rn::Vec2{1.0f, 1.0f}}};
+                const bool undead_ = g_LifeShot == "arrow-flight-undead";
+                sim_.DebugSetPlayerPosition({640.0f, 445.0f});
+                frame_.m_Assault = true;
+                frame_.m_Aim = {640.0f, 445.0f};
+                for (i32 i_ = 0; i_ < 8; ++i_) {
+                    const Rn::Vec2 center_{160.0f + static_cast<f32>(i_ % 4) * 320.0f,
+                                           280.0f + static_cast<f32>(i_ / 4) * 290.0f};
+                    const Rn::Vec2 dir_ = Rn::Normalize(directions_[static_cast<Rn::usize>(i_)]);
+                    const u32 archer_ = sim_.DebugSpawn(undead_ ? "undead_archer" : "crown_archer",
+                                                        center_ - dir_ * 65.0f);
+                    const u32 target_ = sim_.DebugSpawn(undead_ ? "crown_shieldbearer" : "undead_shieldbearer",
+                                                        center_ + dir_ * 85.0f);
+                    sim_.DebugForceTarget(archer_, target_);
+                    sim_.DebugForceTarget(target_, 0);
+                }
+                m_StageShotAt = 25;
             }
         } else if (m_Stage == CaptureStage::Archer && g_LifeShot == "archer-attack") {
             // Each faction gets its own straight firing lane.
@@ -2128,14 +2162,34 @@ private:
     {
         for (const Rn::Projectile& bolt_ : state.m_Projectiles) {
             if (bolt_.m_Kind == Rn::ProjectileKind::Arrow) {
-                const Emerald::Vec2 p_ = ToEmerald(m_UnitSprites.ArrowDrawPosition(bolt_));
-                const Emerald::Vec2 dir_ = Emerald::Vec2{bolt_.m_Velocity.x, bolt_.m_Velocity.y};
-                const f32 len_ = std::sqrt(dir_.x * dir_.x + dir_.y * dir_.y);
-                const Emerald::Vec2 n_ = len_ > 0.0f ? dir_ * (1.0f / len_) : Emerald::Vec2{1.0f, 0.0f};
-                const Emerald::Vec4 color_ = Paint(bolt_.m_Faction == Rn::Faction::Enemy
-                                                       ? Emerald::Vec4{0.95f, 0.78f, 0.32f, 1.0f}
-                                                       : Emerald::Vec4{0.55f, 0.95f, 0.78f, 1.0f});
-                renderer.DrawLine(p_ - n_ * 8.0f, p_ + n_ * 8.0f, color_);
+                const Rn::UnitSpriteDef* source_ = m_UnitSprites.ArrowSource(bolt_);
+                if (source_ != nullptr) {
+                    const auto tex_ = m_ArrowTex.find(source_->m_Id);
+                    if (tex_ == m_ArrowTex.end() || !tex_->second)
+                        continue;
+                    const Rn::ArrowSpriteDef& arrow_ = source_->m_RangedAttack.m_Arrow;
+                    const f32 w_ = static_cast<f32>(arrow_.m_CellWidth);
+                    const f32 h_ = static_cast<f32>(arrow_.m_CellHeight);
+                    const f32 scale_ = static_cast<f32>(m_UnitSpriteDef.m_Scale);
+                    const Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*tex_->second).Crop(
+                        {static_cast<f32>(m_UnitSprites.ArrowColumn(bolt_)) * w_, 0.0f}, {w_, h_});
+                    Emerald::SpriteOptions options_{};
+                    options_.Scale = {scale_, scale_};
+                    options_.Origin = {static_cast<f32>(arrow_.m_PivotX) / w_,
+                                       static_cast<f32>(arrow_.m_PivotY) / h_};
+                    options_.PixelSnap = true;
+                    renderer.DrawSprite(sprite_, ToEmerald(m_UnitSprites.ArrowDrawPosition(bolt_)), options_);
+                } else {
+                    // Fallback for units or factions without configured arrow art.
+                    const Emerald::Vec2 p_ = ToEmerald(m_UnitSprites.ArrowDrawPosition(bolt_));
+                    const Emerald::Vec2 dir_ = Emerald::Vec2{bolt_.m_Velocity.x, bolt_.m_Velocity.y};
+                    const f32 len_ = std::sqrt(dir_.x * dir_.x + dir_.y * dir_.y);
+                    const Emerald::Vec2 n_ = len_ > 0.0f ? dir_ * (1.0f / len_) : Emerald::Vec2{1.0f, 0.0f};
+                    const Emerald::Vec4 color_ = Paint(bolt_.m_Faction == Rn::Faction::Enemy
+                                                           ? Emerald::Vec4{0.95f, 0.78f, 0.32f, 1.0f}
+                                                           : Emerald::Vec4{0.55f, 0.95f, 0.78f, 1.0f});
+                    renderer.DrawLine(p_ - n_ * 8.0f, p_ + n_ * 8.0f, color_);
+                }
             } else {
                 const Rn::Vec2 drawn_ = m_Effects.SoulBoltDrawPosition(bolt_.m_Id, bolt_.m_Position);
                 renderer.FillRect(ToEmerald(drawn_) + Emerald::Vec2{-5.0f, -5.0f}, {10.0f, 10.0f},
@@ -3149,6 +3203,7 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitWalkTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitAttackTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_ArrowTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitSweepTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitGroundCastTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitSeveranceTex;

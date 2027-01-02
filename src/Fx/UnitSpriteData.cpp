@@ -510,6 +510,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                         "sprite is only defined for infantry, archers and shieldbearers");
         UnitSpriteDef unit_;
         unit_.m_Id = it_.key();
+        if (catalogUnit_ != nullptr)
+            unit_.m_Faction = catalogUnit_->m_Faction;
         if (!ReadString(it_.value(), "idle", unitPath_, unit_.m_Idle, error))
             return false;
         if (it_.value().contains("walk") &&
@@ -692,7 +694,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             const Json& attack_ = it_.value().at("attack");
             if (!RejectUnknown(attack_,
                                {"sprite", "nockMs", "fullDrawMs", "releaseMs", "recoveryMs",
-                                "arrowAlignMs", "releaseAnchors"},
+                                "arrowAlignMs", "releaseAnchors", "arrow"},
                                attackPath_, error))
                 return false;
             UnitRangedAttackDef& ranged_ = unit_.m_RangedAttack;
@@ -734,6 +736,29 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             if (!RequireSprite(assetRoot, ranged_.m_Sprite, sheetWidth_(SpriteSheet::Attack, 4),
                                static_cast<i64>(cell_.m_Height) * 3, attackPath_ + ".sprite", error))
                 return false;
+            if (attack_.contains("arrow")) {
+                const std::string arrowPath_ = attackPath_ + ".arrow";
+                const Json& arrow_ = attack_.at("arrow");
+                ArrowSpriteDef& out_ = ranged_.m_Arrow;
+                if (!RequireObject(arrow_, arrowPath_, error) ||
+                    !RejectUnknown(arrow_, {"sprite", "cellWidth", "cellHeight", "pivotX", "pivotY"}, arrowPath_,
+                                   error) ||
+                    !ReadString(arrow_, "sprite", arrowPath_, out_.m_Sprite, error) ||
+                    !ReadInt(arrow_, "cellWidth", arrowPath_, out_.m_CellWidth, error) ||
+                    !ReadInt(arrow_, "cellHeight", arrowPath_, out_.m_CellHeight, error) ||
+                    !ReadInt(arrow_, "pivotX", arrowPath_, out_.m_PivotX, error) ||
+                    !ReadInt(arrow_, "pivotY", arrowPath_, out_.m_PivotY, error))
+                    return false;
+                if (out_.m_CellWidth < 1 || out_.m_CellWidth > 256 || out_.m_CellHeight < 1 ||
+                    out_.m_CellHeight > 256)
+                    return Fail(error, arrowPath_, "cell size must be from 1 to 256");
+                if (out_.m_PivotX < 0 || out_.m_PivotX > out_.m_CellWidth || out_.m_PivotY < 0 ||
+                    out_.m_PivotY > out_.m_CellHeight)
+                    return Fail(error, arrowPath_, "pivot must lie within the cell");
+                if (!RequireSprite(assetRoot, out_.m_Sprite, static_cast<i64>(out_.m_CellWidth) * kArrowDirections,
+                                   out_.m_CellHeight, arrowPath_ + ".sprite", error))
+                    return false;
+            }
         } else if (it_.value().contains("attack")) {
             const std::string attackPath_ = unitPath_ + ".attack";
             if (!RequireObject(it_.value().at("attack"), attackPath_, error))

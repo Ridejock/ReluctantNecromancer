@@ -7,9 +7,11 @@
 #include "Sim/Data.h"
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <string>
 
 using Rn::f32;
@@ -234,7 +236,7 @@ TEST(ArcherAttackDirectionsMirrorWestAndAlignArrows)
                 CHECK(arrow_ != nullptr);
                 if (arrow_ == nullptr)
                     break;
-                if (tick_ >= 8)
+                if (tick_ >= 6)
                     CHECK(Near(fight_.m_Sprites.ArrowDrawPosition(*arrow_), arrow_->m_Position));
             }
         }
@@ -346,5 +348,132 @@ TEST(ArcherAttackDataRejectsInvalidFields)
         error_.clear();
         CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, catalog_, def_, error_));
         CHECK(!error_.empty());
+    }
+}
+
+TEST(ArrowSpriteDirectionSelectsNearestSector)
+{
+    constexpr std::array<Rn::Vec2, 8> flight_{{Rn::Vec2{1.0f, 0.0f}, Rn::Vec2{1.0f, -1.0f},
+        Rn::Vec2{0.0f, -1.0f}, Rn::Vec2{-1.0f, -1.0f}, Rn::Vec2{-1.0f, 0.0f},
+        Rn::Vec2{-1.0f, 1.0f}, Rn::Vec2{0.0f, 1.0f}, Rn::Vec2{1.0f, 1.0f}}};
+    auto at_ = [](double degrees) {
+        const double radians_ = degrees * std::numbers::pi / 180.0;
+        return Rn::Vec2{static_cast<f32>(std::cos(radians_)), static_cast<f32>(-std::sin(radians_))};
+    };
+    for (i32 i_ = 0; i_ < 8; ++i_) {
+        const i32 next_ = (i_ + 1) % 8;
+        CHECK_EQ(Rn::ArrowDirectionColumn(flight_[static_cast<Rn::usize>(i_)], -1), i_);
+        CHECK_EQ(Rn::ArrowDirectionColumn(flight_[static_cast<Rn::usize>(i_)] * 320.0f, -1), i_);
+        const double boundary_ = static_cast<double>(i_) * 45.0 + 22.5;
+        CHECK_EQ(Rn::ArrowDirectionColumn(at_(boundary_ - 0.5), -1), i_);
+        // Float components rarely represent 22.5 degrees exactly; classify the represented angle.
+        const Rn::Vec2 edge_ = at_(boundary_);
+        double actual_ = std::atan2(-static_cast<double>(edge_.y), static_cast<double>(edge_.x)) * 180.0 /
+                         std::numbers::pi;
+        if (actual_ < 0.0)
+            actual_ += 360.0;
+        CHECK(std::abs(actual_ - boundary_) < 0.001);
+        CHECK_EQ(Rn::ArrowDirectionColumn(edge_, -1), actual_ >= boundary_ ? next_ : i_);
+        CHECK_EQ(Rn::ArrowDirectionColumn(at_(boundary_ + 0.5), -1), next_);
+    }
+    CHECK_EQ(Rn::ArrowDirectionColumn({0.0f, 0.0f}, 5), 5);
+}
+
+TEST(ArrowSpriteSelectionFollowsShooterAndFaction)
+{
+    for (const bool undead_ : {false, true}) {
+        Fight fight_(undead_, kDirections[2]);
+        fight_.UntilShot();
+        const u32 id_ = fight_.Archer().m_LastArrowId;
+        const Rn::Projectile* arrow_ = nullptr;
+        for (const Rn::Projectile& p_ : fight_.m_Sim.GetState().m_Projectiles) {
+            if (p_.m_Id == id_)
+                arrow_ = &p_;
+        }
+        CHECK(arrow_ != nullptr);
+        if (arrow_ == nullptr)
+            continue;
+        const std::string expected_ =
+            undead_ ? "assets/sprites/undead_arrow.png" : "assets/sprites/crown_arrow.png";
+        const Rn::UnitSpriteDef* source_ = fight_.m_Sprites.ArrowSource(*arrow_);
+        CHECK(source_ != nullptr);
+        if (source_ != nullptr)
+            CHECK(source_->m_RangedAttack.m_Arrow.m_Sprite == expected_);
+        CHECK_EQ(fight_.m_Sprites.ArrowColumn(*arrow_), 2);
+
+        // The fired arrow keeps its source art after the shooter dies.
+        Rn::SimState state_ = fight_.m_Sim.GetState();
+        for (Rn::Unit& unit_ : state_.m_Units) {
+            if (unit_.m_Id == fight_.m_Archer)
+                unit_.m_Alive = false;
+        }
+        for (Rn::Projectile& p_ : state_.m_Projectiles) {
+            if (p_.m_Id == id_)
+                p_.m_Velocity = {};
+        }
+        ++state_.m_Tick;
+        fight_.m_Sprites.Observe(state_);
+        Rn::Projectile stopped_ = *arrow_;
+        stopped_.m_Velocity = {};
+        source_ = fight_.m_Sprites.ArrowSource(stopped_);
+        CHECK(source_ != nullptr && source_->m_Id == fight_.m_Id);
+        CHECK_EQ(fight_.m_Sprites.ArrowColumn(stopped_), 2);
+
+        state_.m_Projectiles.clear();
+        ++state_.m_Tick;
+        fight_.m_Sprites.Observe(state_);
+    }
+
+    Rn::UnitSprites sprites_;
+    Rn::Catalog catalog_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, error_));
+    Rn::UnitSpriteAtlasDef def_;
+    CHECK(Rn::LoadUnitSprites(SpritePath(), RN_ROOT_DIR, catalog_, def_, error_));
+    sprites_.Start(def_);
+    Rn::Projectile debug_;
+    debug_.m_Kind = Rn::ProjectileKind::Arrow;
+    debug_.m_Id = 1000;
+    debug_.m_Faction = Rn::Faction::Enemy;
+    const Rn::UnitSpriteDef* crown_ = sprites_.ArrowSource(debug_);
+    CHECK(crown_ != nullptr && crown_->m_RangedAttack.m_Arrow.m_Sprite == "assets/sprites/crown_arrow.png");
+    debug_.m_Faction = Rn::Faction::Ally;
+    const Rn::UnitSpriteDef* undeadArrow_ = sprites_.ArrowSource(debug_);
+    CHECK(undeadArrow_ != nullptr &&
+          undeadArrow_->m_RangedAttack.m_Arrow.m_Sprite == "assets/sprites/undead_arrow.png");
+    debug_.m_Kind = Rn::ProjectileKind::SoulBolt;
+    CHECK(sprites_.ArrowSource(debug_) == nullptr);
+}
+
+TEST(ArrowSpriteDataRejectsInvalidFields)
+{
+    Rn::Catalog catalog_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, error_));
+    std::ifstream in_(SpritePath());
+    const std::string original_((std::istreambuf_iterator<char>(in_)), std::istreambuf_iterator<char>());
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-arrow-sprite-validate";
+    std::filesystem::create_directories(dir_);
+    const std::array<std::array<const char*, 2>, 4> cases_{{
+        {{"\"pivotX\": 8", "\"pivotX\": 8, \"extra\": 1"}},
+        {{"\"pivotY\": 8", "\"pivotY\": 17"}},
+        {{"\"cellWidth\": 16", "\"cellWidth\": 0"}},
+        {{"assets/sprites/crown_arrow.png", "assets/sprites/missing_arrow.png"}},
+    }};
+    for (const auto& [from_, to_] : cases_) {
+        std::string text_ = original_;
+        const auto pos_ = text_.find(from_);
+        CHECK(pos_ != std::string::npos);
+        if (pos_ == std::string::npos)
+            continue;
+        text_.replace(pos_, std::string(from_).size(), to_);
+        {
+            std::ofstream out_(dir_ / "unit_sprites.json");
+            out_ << text_;
+        }
+        Rn::UnitSpriteAtlasDef def_;
+        error_.clear();
+        CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, catalog_, def_, error_));
+        CHECK(error_.find("attack.arrow") != std::string::npos);
     }
 }

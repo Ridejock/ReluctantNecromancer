@@ -20,6 +20,21 @@ struct UnitAttackDef {
     [[nodiscard]] bool Enabled() const { return !m_Sprite.empty(); }
 };
 
+// Eight horizontal cells: E, NE, N, NW, W, SW, S, SE.
+inline constexpr i32 kArrowDirections = 8;
+struct ArrowSpriteDef {
+    std::string m_Sprite;
+    i32 m_CellWidth = 16;
+    i32 m_CellHeight = 16;
+    i32 m_PivotX = 8;
+    i32 m_PivotY = 8;
+
+    [[nodiscard]] bool Enabled() const { return !m_Sprite.empty(); }
+};
+
+// Screen space has +y downward. Exact sector boundaries go to the next cell counterclockwise.
+[[nodiscard]] i32 ArrowDirectionColumn(const Vec2& velocity, i32 fallback);
+
 // Four-column ranged attack: nock, full draw, release, recovery. West mirrors East.
 struct UnitRangedAttackDef {
     std::string m_Sprite;
@@ -30,12 +45,14 @@ struct UnitRangedAttackDef {
     i32 m_ArrowAlignMs = 0;
     // South, East, North local cells.
     std::array<SpritePoint, 3> m_ReleaseAnchors{};
+    ArrowSpriteDef m_Arrow;
 
     [[nodiscard]] bool Enabled() const { return !m_Sprite.empty(); }
 };
 
 struct UnitSpriteDef {
     std::string m_Id;
+    Faction m_Faction = Faction::Enemy;
     std::string m_Idle;
     std::string m_Walk;
     std::string m_Death;
@@ -206,6 +223,9 @@ public:
     [[nodiscard]] i32 AttackColumn(u32 unitId) const;
     // Visual arrow position: starts at the bow and converges on the unchanged simulation path.
     [[nodiscard]] Vec2 ArrowDrawPosition(const Projectile& arrow) const;
+    // Selects the firing unit's arrow; arrows without a firing unit use the faction's arrow.
+    [[nodiscard]] const UnitSpriteDef* ArrowSource(const Projectile& arrow) const;
+    [[nodiscard]] i32 ArrowColumn(const Projectile& arrow) const;
     [[nodiscard]] const std::unordered_map<u32, Vec2>& ArrowDrawOffsets() const { return m_ArrowDrawOffsets; }
     [[nodiscard]] RisePresentation Rise(const Unit& unit, i32 riseDuration) const;
     [[nodiscard]] const std::vector<BossDefeatBody>& BossBodies() const { return m_BossBodies; }
@@ -273,6 +293,12 @@ private:
         i32 m_AlignTicks = 1;
     };
 
+    struct ArrowFlight {
+        std::string m_DefId;
+        Vec2 m_Velocity;
+        i32 m_Column = 0;
+    };
+
     struct FallState {
         i32 m_StartTick = 0;
         Vec2 m_Position;
@@ -307,6 +333,7 @@ private:
     std::unordered_map<u32, PoseState> m_Poses;
     std::unordered_map<u32, ArrowVisual> m_ArrowVisuals;
     std::unordered_map<u32, Vec2> m_ArrowDrawOffsets;
+    std::unordered_map<u32, ArrowFlight> m_ArrowFlights;
     std::unordered_map<u32, FallState> m_Falls;
     std::unordered_map<u32, DeathState> m_UndeadDeaths;
     std::unordered_map<u32, LiveUndead> m_PrevUndead;

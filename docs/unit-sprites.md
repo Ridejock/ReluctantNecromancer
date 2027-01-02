@@ -179,7 +179,7 @@ Both archer factions use optional four-column `attack` sheets in `data/unit_spri
 
 The first two poses divide the simulation's existing wind-up in the ratio `nockMs` : `fullDrawMs` (100 : 180). Release begins on the simulation's projectile-spawn signal and lasts `releaseMs` (80), followed by `recoveryMs` (140). Movement cuts release or recovery to walking. A cancelled wind-up does not play a release. Death, raising and a new wind-up supersede the cosmetic animation. Existing archer aiming and facing rules are unchanged.
 
-The arrow and its trail first appear at `releaseAnchors` for the facing shown at release, drawn above the shooter while they leave the bow. They then converge linearly on the unchanged simulation projectile over `arrowAlignMs` (140). The simulation still spawns arrows at the archer's feet plus `radius + 2` along the shot direction.
+The arrow and its trail first appear at `releaseAnchors` for the facing shown at release, drawn above the shooter while they leave the bow. They then converge linearly on the unchanged simulation projectile over `arrowAlignMs` (100). The simulation still spawns arrows at the archer's feet plus `radius + 2` along the shot direction.
 
 | Faction | Facing | Visual cell | Visual offset from feet | Simulation offset from feet | Visual minus simulation |
 |---|---|---|---|---|---|
@@ -192,10 +192,18 @@ The arrow and its trail first appear at `releaseAnchors` for the facing shown at
 | Undead | N | (35, 29) | (11, -18) | (0, -13) | (11, -5), 12.08 px |
 | Undead | W | (8, 32) | (-16, -15) | (-13, 0) | (-3, -15), 15.30 px |
 
+## Arrow projectiles
+
+Each archer's optional `attack.arrow` in `data/unit_sprites.json` defines `sprite`, `cellWidth`, `cellHeight`, `pivotX` and `pivotY`. Both approved sheets are 128×16 px with eight 16×16 cells ordered E, NE, N, NW, W, SW, S, SE, and pivot (8, 8). Crown archers fire `assets/sprites/crown_arrow.png`; Undead archers fire `assets/sprites/undead_arrow.png`. The arrow retains its firing unit's art if that unit dies. Arrows without a recorded firing unit use the configured arrow for their faction.
+
+The nearest of the eight cells is chosen from the actual travel vector. Screen +y is down, so north is negative y. Exact boundaries between sectors choose the next direction counterclockwise; a zero vector keeps the previous direction. Cells are drawn directly, nearest-neighbour and snapped to pixels. The existing additive trail is unchanged. Without configured arrow art, the previous line drawing remains as a fallback. See [`contracts/arrow.md`](contracts/arrow.md).
+
 Capture at 1×:
 
 ```text
 ReluctantNecromancer --stage archer --life archer-attack --facing w --hold --hide-hud --capture archer-west --capture-fps 60 --frames 34
+ReluctantNecromancer --stage archer --life arrow-flight-crown --hold --hide-hud --capture arrow-flight-crown --capture-fps 60 --frames 30
+ReluctantNecromancer --stage archer --life arrow-flight-undead --hold --hide-hud --capture arrow-flight-undead --capture-fps 60 --frames 30
 ```
 
 ## Tests

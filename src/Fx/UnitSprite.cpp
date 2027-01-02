@@ -1,6 +1,7 @@
 #include "UnitSprite.h"
 
 #include <cmath>
+#include <numbers>
 
 namespace Rn {
 
@@ -84,6 +85,7 @@ void UnitSprites::Reset()
     m_Poses.clear();
     m_ArrowVisuals.clear();
     m_ArrowDrawOffsets.clear();
+    m_ArrowFlights.clear();
     m_Falls.clear();
     m_UndeadDeaths.clear();
     m_PrevUndead.clear();
@@ -315,6 +317,44 @@ SpritePoint RangedReleaseAnchor(const UnitSpriteAtlasDef& atlas, const UnitSprit
     return point_;
 }
 
+i32 ArrowDirectionColumn(const Vec2& velocity, i32 fallback)
+{
+    if (velocity.x == 0.0f && velocity.y == 0.0f)
+        return fallback;
+    constexpr f64 kSector = 360.0 / static_cast<f64>(kArrowDirections);
+    f64 degrees_ = std::atan2(-static_cast<f64>(velocity.y), static_cast<f64>(velocity.x)) * 180.0 /
+                   std::numbers::pi;
+    if (degrees_ < 0.0)
+        degrees_ += 360.0;
+    return static_cast<i32>(std::floor((degrees_ + kSector * 0.5) / kSector)) % kArrowDirections;
+}
+
+const UnitSpriteDef* UnitSprites::ArrowSource(const Projectile& arrow) const
+{
+    if (arrow.m_Kind != ProjectileKind::Arrow)
+        return nullptr;
+    const auto flight_ = m_ArrowFlights.find(arrow.m_Id);
+    if (flight_ != m_ArrowFlights.end() && !flight_->second.m_DefId.empty()) {
+        const UnitSpriteDef* source_ = m_Def.Find(flight_->second.m_DefId);
+        return source_ != nullptr && source_->m_RangedAttack.m_Arrow.Enabled() ? source_ : nullptr;
+    }
+    for (const UnitSpriteDef& unit_ : m_Def.m_Units) {
+        if (unit_.m_RangedAttack.m_Arrow.Enabled() && unit_.m_Faction == arrow.m_Faction)
+            return &unit_;
+    }
+    return nullptr;
+}
+
+i32 UnitSprites::ArrowColumn(const Projectile& arrow) const
+{
+    const auto flight_ = m_ArrowFlights.find(arrow.m_Id);
+    if (flight_ == m_ArrowFlights.end())
+        return ArrowDirectionColumn(arrow.m_Velocity, 0);
+    if (arrow.m_Velocity.x == flight_->second.m_Velocity.x && arrow.m_Velocity.y == flight_->second.m_Velocity.y)
+        return flight_->second.m_Column;
+    return ArrowDirectionColumn(arrow.m_Velocity, flight_->second.m_Column);
+}
+
 Vec2 UnitSprites::ArrowDrawPosition(const Projectile& arrow) const
 {
     const auto it_ = m_ArrowDrawOffsets.find(arrow.m_Id);
@@ -344,8 +384,19 @@ void UnitSprites::ApplyRangedAttack(PoseState& pose, const Unit& unit, const Sim
         const Vec2 top_ = SpriteCellTopLeft(unit.m_LastArrowShooter, cell_);
         origin_ = {std::round(top_.x) + static_cast<f32>(anchor_.m_X) * scale_,
                    std::round(top_.y) + static_cast<f32>(anchor_.m_Y) * scale_};
+        ArrowFlight flight_;
+        flight_.m_DefId = unit.m_DefId;
+        switch (pose.m_Facing) {
+        case SpriteFacing::South: flight_.m_Column = 6; break;
+        case SpriteFacing::East: flight_.m_Column = 0; break;
+        case SpriteFacing::North: flight_.m_Column = 2; break;
+        case SpriteFacing::West: flight_.m_Column = 4; break;
+        }
         for (const Projectile& arrow_ : state.m_Projectiles) {
             if (arrow_.m_Id == unit.m_LastArrowId) {
+                flight_.m_Velocity = arrow_.m_Velocity;
+                flight_.m_Column = ArrowDirectionColumn(arrow_.m_Velocity, flight_.m_Column);
+                m_ArrowFlights[arrow_.m_Id] = flight_;
                 m_ArrowVisuals[arrow_.m_Id] = {origin_ - arrow_.m_Position, state.m_Tick,
                                                MaxI(1, TicksFromMs(ranged_.m_ArrowAlignMs))};
                 break;
@@ -754,6 +805,22 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
         arrows_.insert(*it_);
     }
     m_ArrowVisuals.swap(arrows_);
+    std::unordered_map<u32, ArrowFlight> flights_;
+    for (const Projectile& arrow_ : state.m_Projectiles) {
+        if (arrow_.m_Kind != ProjectileKind::Arrow || !arrow_.m_Alive)
+            continue;
+        ArrowFlight flight_;
+        const auto it_ = m_ArrowFlights.find(arrow_.m_Id);
+        if (it_ != m_ArrowFlights.end())
+            flight_ = it_->second;
+        if (it_ == m_ArrowFlights.end() || flight_.m_Velocity.x != arrow_.m_Velocity.x ||
+            flight_.m_Velocity.y != arrow_.m_Velocity.y) {
+            flight_.m_Column = ArrowDirectionColumn(arrow_.m_Velocity, flight_.m_Column);
+            flight_.m_Velocity = arrow_.m_Velocity;
+        }
+        flights_.emplace(arrow_.m_Id, std::move(flight_));
+    }
+    m_ArrowFlights.swap(flights_);
     ObserveLifecycle(state);
     ObserveBossDefeats(state);
 }
