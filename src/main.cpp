@@ -325,6 +325,11 @@ protected:
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),
                          m_Stage != CaptureStage::None ? frame_.m_Aim : aim_);
         m_Sprite.Tick();
+        if (m_Stage == CaptureStage::Commander) {
+            // Keep the capture preview at its authored positions despite crowd separation.
+            for (const auto& [id_, position_] : m_StagePositions)
+                m_Campaign.GetSim().DebugSetUnitPosition(id_, position_);
+        }
         m_UnitSprites.Observe(m_Campaign.GetSim().GetState());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
