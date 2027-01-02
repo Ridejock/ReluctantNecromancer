@@ -1580,6 +1580,14 @@ void Sim::KillUnit(Unit& unit)
         unit.m_CastPhase = GroundPhase::None;
         unit.m_CastTicks = 0;
         unit.m_ZoneActive = false;
+        // Cancel pending Divine Severance immediately. Stuns already applied to Undead
+        // belong to those units and run out on their own timers.
+        unit.m_SeverancePhase = SeverancePhase::None;
+        unit.m_SeveranceTicks = 0;
+        unit.m_SeveranceCenter = {};
+        unit.m_SeveranceDirection = {0.0f, 1.0f};
+        unit.m_SeveranceCooldown = 0;
+        unit.m_SeveranceSerial = 0;
         unit.m_WindupTicks = 0;
         unit.m_TargetId = 0;
         return;

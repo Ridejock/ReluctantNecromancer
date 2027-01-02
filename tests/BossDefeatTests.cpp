@@ -59,7 +59,7 @@ bool LoadFixture(Rn::Catalog& catalog, std::string& error, const std::string& un
         const char* m_Type;
     };
     for (const StandIn& standIn_ : {StandIn{"royal_commander", ""}, StandIn{"royal_priestess", "royal_sweep"},
-                                   StandIn{"first_paladin", "sanctified_ground"}}) {
+                                   StandIn{"first_paladin", "sanctified_ground"}, StandIn{"boss_severance", "divine_severance"}}) {
         std::string copy_ = ObjectWithId(units_, "crown_infantry");
         copy_.replace(copy_.find("crown_infantry"), std::string("crown_infantry").size(), standIn_.m_Id);
         std::string extra_ = "\"bossDefeat\": true,";
@@ -581,4 +581,54 @@ TEST(BossDefeatIsDeterministic)
         return hashes_;
     };
     CHECK(run_() == run_());
+}
+
+TEST(BossDefeatClearsSeveranceAndKeepsAppliedStuns)
+{
+    for (const Rn::SeverancePhase phase_ :
+         {Rn::SeverancePhase::Gather, Rn::SeverancePhase::Channel, Rn::SeverancePhase::Release}) {
+        const bool released_ = phase_ == Rn::SeverancePhase::Release;
+        Scene scene_("boss_severance");
+        const u32 target_ = scene_.Add("still_undead_shieldbearer", 0.0f, 30.0f);
+        scene_.Add("crown_infantry", 300.0f, 200.0f);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Boss, target_);
+        for (int i_ = 0; i_ < 150 && scene_.Boss().m_SeverancePhase != phase_; ++i_)
+            scene_.Step();
+        CHECK(scene_.Boss().m_SeverancePhase == phase_);
+        if (phase_ == Rn::SeverancePhase::Channel) {
+            for (int i_ = 0; i_ < 35; ++i_)
+                scene_.Step();
+            CHECK(scene_.Boss().m_SeverancePhase == Rn::SeverancePhase::Channel);
+        }
+        const Rn::Unit* beforeTarget_ = scene_.m_Sim.FindUnit(target_);
+        CHECK(beforeTarget_ != nullptr);
+        const int stun_ = beforeTarget_->m_DormantTicks;
+        CHECK_EQ(stun_ > 0, released_);
+        const int lock_ = scene_.m_Sim.GetState().m_SpecialLockTicks;
+
+        scene_.m_Sim.DebugDamage(scene_.m_Boss, 1000);
+        const auto cleared_ = [&]() {
+            const Rn::Unit& boss_ = scene_.Boss();
+            CHECK(!boss_.m_Alive);
+            CHECK(boss_.m_SeverancePhase == Rn::SeverancePhase::None);
+            CHECK_EQ(boss_.m_SeveranceTicks, 0);
+            CHECK(boss_.m_SeveranceCenter.x == 0.0f && boss_.m_SeveranceCenter.y == 0.0f);
+            CHECK(boss_.m_SeveranceDirection.x == 0.0f && boss_.m_SeveranceDirection.y == 1.0f);
+            CHECK_EQ(boss_.m_SeveranceCooldown, 0);
+            CHECK_EQ(boss_.m_SeveranceSerial, u32{0});
+        };
+        cleared_();
+        CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, stun_);
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, lock_);
+
+        for (int i_ = 1; i_ <= 150; ++i_) {
+            scene_.Step();
+            cleared_();
+            const int remaining_ = stun_ > i_ ? stun_ - i_ : 0;
+            CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, remaining_);
+        }
+        CHECK(scene_.m_Sim.GetState().m_Corpses.empty());
+        if (!released_)
+            CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
+    }
 }
