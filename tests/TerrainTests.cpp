@@ -683,3 +683,184 @@ TEST(SimSourcesDoNotIncludeTerrain)
         CHECK(text_.find("Fx/Terrain") == std::string::npos);
     }
 }
+
+TEST(PropSolidFlagsAreSelective)
+{
+    const Rn::TerrainAtlas atlas_ = LoadAtlasOrDie();
+    struct Expected {
+        const char* m_Id;
+        bool m_Solid;
+    };
+    for (const Expected& expected_ : {Expected{"mausoleum", true}, Expected{"pillar", true},
+                                     Expected{"wall_low", true}, Expected{"wall_end", true},
+                                     Expected{"headstone_round", false},
+                                     Expected{"headstone_cross", false},
+                                     Expected{"headstone_broken", false},
+                                     Expected{"grave_slab", false}}) {
+        const Rn::TerrainPropDef* def_ = atlas_.FindProp(expected_.m_Id);
+        CHECK(def_ != nullptr);
+        if (def_ != nullptr)
+            CHECK_EQ(def_->m_Solid, expected_.m_Solid);
+    }
+    const Rn::TerrainPropDef* mausoleum_ = atlas_.FindProp("mausoleum");
+    CHECK(mausoleum_ != nullptr);
+    if (mausoleum_ != nullptr) {
+        CHECK_EQ(mausoleum_->m_Footprint.m_W, 40);
+        CHECK_EQ(mausoleum_->m_Footprint.m_H, 18);
+    }
+
+    Rn::TerrainMap map_;
+    std::string error_;
+    CHECK(Rn::LoadTerrainMap(TerrainDir() / "burial_grounds_art_test.tmj", atlas_, map_, error_));
+    Rn::usize solid_ = 0;
+    for (const Rn::TerrainProp& prop_ : map_.m_Props) {
+        if (!prop_.m_Solid)
+            continue;
+        ++solid_;
+        const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+        CHECK(footprint_.m_H <= 18.0f);
+        CHECK(footprint_.m_H < prop_.m_Height);
+    }
+    CHECK_EQ(solid_, static_cast<Rn::usize>(45));
+}
+
+TEST(PropSolidFieldRequiredAndBoolean)
+{
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-terrain-solid";
+    CopyTerrainPack(dir_);
+    std::string text_ = ReadAll(dir_ / "burial_grounds_prop_regions.json");
+    const auto pos_ = text_.find("\"solid\": true");
+    CHECK(pos_ != std::string::npos);
+    std::string missing_ = text_;
+    missing_.replace(pos_, std::string("\"solid\": true").size(), "\"solidMissing\": true");
+    WriteFile(dir_ / "burial_grounds_prop_regions.json", missing_);
+    Rn::TerrainAtlas atlas_;
+    std::string error_;
+    CHECK(!Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    CHECK(error_.find("solid") != std::string::npos || error_.find("unknown field") != std::string::npos);
+
+    std::string bad_ = text_;
+    bad_.replace(pos_, std::string("\"solid\": true").size(), "\"solid\": 1");
+    WriteFile(dir_ / "burial_grounds_prop_regions.json", bad_);
+    error_.clear();
+    CHECK(!Rn::LoadTerrainAtlas(dir_ / "burial_grounds_prop_regions.json", atlas_, error_));
+    CHECK(error_.find("boolean") != std::string::npos);
+}
+
+namespace {
+
+Rn::SolidFootprint FootprintOf(const Rn::TerrainMap& map, const std::string& asset, Rn::usize occurrence = 0)
+{
+    Rn::usize seen_ = 0;
+    for (const Rn::TerrainProp& prop_ : map.m_Props) {
+        if (prop_.m_Asset != asset || !prop_.m_Solid)
+            continue;
+        if (seen_++ != occurrence)
+            continue;
+        const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+        return {footprint_.m_X, footprint_.m_Y, footprint_.m_W, footprint_.m_H};
+    }
+    return {};
+}
+
+bool OverlapsFootprint(const Rn::Vec2& position, Rn::f32 radius, const Rn::SolidFootprint& solid)
+{
+    const Rn::f32 closestX_ = Rn::Clamp(position.x, solid.m_X, solid.m_X + solid.m_W);
+    const Rn::f32 closestY_ = Rn::Clamp(position.y, solid.m_Y, solid.m_Y + solid.m_H);
+    const Rn::f32 dx_ = position.x - closestX_;
+    const Rn::f32 dy_ = position.y - closestY_;
+    return dx_ * dx_ + dy_ * dy_ < radius * radius - 0.01f;
+}
+
+} // namespace
+
+TEST(TerrainCollisionOffByDefaultAndBlocksWhenEnabled)
+{
+    Rn::Catalog catalog_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, error_));
+    const Rn::TerrainAtlas atlas_ = LoadAtlasOrDie();
+    Rn::TerrainMap map_;
+    CHECK(Rn::LoadTerrainMap(TerrainDir() / "burial_grounds_art_test.tmj", atlas_, map_, error_));
+    const Rn::SolidFootprint mausoleum_ = FootprintOf(map_, "mausoleum");
+    CHECK(mausoleum_.m_W == 40.0f);
+    CHECK(mausoleum_.m_H == 18.0f);
+
+    const Rn::Vec2 inside_{mausoleum_.m_X + mausoleum_.m_W * 0.5f,
+                           mausoleum_.m_Y + mausoleum_.m_H * 0.5f};
+
+    Rn::Sim off_;
+    CHECK(off_.Start(catalog_, error_));
+    CHECK(off_.SolidFootprints().empty());
+    off_.DebugSetPlayerPosition(inside_);
+    CHECK(Rn::Distance(off_.Player()->m_Position, inside_) < 0.01f);
+
+    Rn::Sim on_;
+    CHECK(on_.Start(catalog_, error_));
+    std::vector<Rn::SolidFootprint> solids_;
+    for (const Rn::TerrainProp& prop_ : map_.m_Props) {
+        if (!prop_.m_Solid)
+            continue;
+        const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+        solids_.push_back({footprint_.m_X, footprint_.m_Y, footprint_.m_W, footprint_.m_H});
+    }
+    on_.SetSolidFootprints(solids_);
+    CHECK(!OverlapsFootprint(on_.Player()->m_Position, on_.Player()->m_Radius, mausoleum_));
+    on_.DebugSetPlayerPosition(inside_);
+    // Debug placement is not movement; stepping resolves overlap.
+    on_.Step({});
+    CHECK(!OverlapsFootprint(on_.Player()->m_Position, on_.Player()->m_Radius, mausoleum_));
+}
+
+TEST(UnitsSteerAroundMausoleumWhenCollisionEnabled)
+{
+    Rn::Catalog catalog_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, error_));
+    catalog_.m_Encounter.m_Waves.clear();
+    const Rn::TerrainAtlas atlas_ = LoadAtlasOrDie();
+    Rn::TerrainMap map_;
+    CHECK(Rn::LoadTerrainMap(TerrainDir() / "burial_grounds_art_test.tmj", atlas_, map_, error_));
+    const Rn::SolidFootprint mausoleum_ = FootprintOf(map_, "mausoleum");
+
+    Rn::Sim sim_;
+    CHECK(sim_.Start(catalog_, error_));
+    std::vector<Rn::SolidFootprint> solids_;
+    for (const Rn::TerrainProp& prop_ : map_.m_Props) {
+        if (!prop_.m_Solid)
+            continue;
+        const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+        solids_.push_back({footprint_.m_X, footprint_.m_Y, footprint_.m_W, footprint_.m_H});
+    }
+    sim_.SetSolidFootprints(solids_);
+
+    const Rn::f32 centerX_ = mausoleum_.m_X + mausoleum_.m_W * 0.5f;
+    sim_.DebugSetPlayerPosition({centerX_, mausoleum_.m_Y + mausoleum_.m_H + 90.0f});
+    std::vector<Rn::u32> crowd_;
+    for (Rn::i32 i_ = 0; i_ < 8; ++i_) {
+        const Rn::f32 x_ = centerX_ - 28.0f + static_cast<Rn::f32>(i_) * 8.0f;
+        crowd_.push_back(sim_.DebugSpawn("crown_infantry", {x_, mausoleum_.m_Y - 70.0f}));
+    }
+    Rn::i32 overlaps_ = 0;
+    for (Rn::i32 tick_ = 0; tick_ < 900; ++tick_) {
+        sim_.Step({});
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            if (!unit_.m_Alive)
+                continue;
+            for (const Rn::SolidFootprint& solid_ : solids_) {
+                if (OverlapsFootprint(unit_.m_Position, unit_.m_Radius, solid_))
+                    ++overlaps_;
+            }
+        }
+    }
+    CHECK_EQ(overlaps_, 0);
+    Rn::i32 crossed_ = 0;
+    for (Rn::u32 id_ : crowd_) {
+        const Rn::Unit* unit_ = sim_.FindUnit(id_);
+        CHECK(unit_ != nullptr);
+        if (unit_ != nullptr && unit_->m_Position.y > mausoleum_.m_Y + mausoleum_.m_H)
+            ++crossed_;
+    }
+    std::printf("    mausoleum crowd crossed=%d/%zu\n", crossed_, crowd_.size());
+    CHECK(crossed_ >= 6);
+}

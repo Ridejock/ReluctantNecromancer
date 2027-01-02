@@ -58,7 +58,7 @@ The Windows executable uses the static C/C++ runtime.
 | F7 | Reduce effects |
 | F8 | Toggle ambient motes, fog and vignette |
 
-The arena floor is the Act I burial-ground art-test map. Props y-sort with units and corpses. Candidate collision stays off until playtest sign-off.
+The arena floor is the Act I burial-ground art-test map. Props y-sort with units and corpses. Terrain collision stays off in normal play. Start with --terrain-collision to try the selective playtest collision; F2 shows the solid ground footprints.
 
 ## Continuous integration
 

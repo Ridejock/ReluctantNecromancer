@@ -72,6 +72,7 @@ bool g_HoldStage = false;
 bool g_FacingSpecified = false;
 bool g_Grayscale = false;
 bool g_HideHud = false;
+bool g_TerrainCollision = false;
 
 Rn::Vec2 FacingDelta(CaptureFacing facing)
 {
@@ -665,7 +666,22 @@ private:
             error = "failed to build grayscale textures";
             return false;
         }
+        ApplyTerrainCollision();
         return true;
+    }
+
+    void ApplyTerrainCollision()
+    {
+        std::vector<Rn::SolidFootprint> solids_;
+        if (g_TerrainCollision) {
+            for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
+                if (!prop_.m_Solid)
+                    continue;
+                const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+                solids_.push_back({footprint_.m_X, footprint_.m_Y, footprint_.m_W, footprint_.m_H});
+            }
+        }
+        m_Campaign.GetSim().SetSolidFootprints(std::move(solids_));
     }
 
     bool MakeGrayUnitTextures(const std::filesystem::path& assetRoot)
@@ -2829,9 +2845,22 @@ private:
             renderer.DrawLine(ToEmerald(unit_.m_Position), ToEmerald(target_->m_Position),
                               {0.95f, 0.95f, 0.55f, 0.85f});
         }
-        for (const Rn::TerrainCollision& collision_ : m_TerrainMap.m_CollisionCandidates) {
-            renderer.DrawRect({collision_.m_X, collision_.m_Y}, {collision_.m_W, collision_.m_H},
-                              {0.95f, 0.35f, 0.25f, 0.85f});
+        for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
+            if (!prop_.m_Solid)
+                continue;
+            const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+            renderer.DrawRect({footprint_.m_X, footprint_.m_Y}, {footprint_.m_W, footprint_.m_H},
+                              {0.95f, 0.35f, 0.25f, 0.95f});
+        }
+        if (!g_TerrainCollision) {
+            // Collision is off in normal play: show the non-solid candidate footprints faintly.
+            for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
+                if (prop_.m_Solid)
+                    continue;
+                const Rn::TerrainCollision footprint_ = Rn::PropWorldFootprint(prop_);
+                renderer.DrawRect({footprint_.m_X, footprint_.m_Y}, {footprint_.m_W, footprint_.m_H},
+                                  {0.55f, 0.55f, 0.60f, 0.45f});
+            }
         }
         for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
             renderer.DrawLine({prop_.m_Left, prop_.m_BaseLine},
@@ -3181,6 +3210,8 @@ int main(int argc, char** argv)
             g_Grayscale = true;
         } else if (std::strcmp(argv[i_], "--hide-hud") == 0) {
             g_HideHud = true;
+        } else if (std::strcmp(argv[i_], "--terrain-collision") == 0) {
+            g_TerrainCollision = true;
         }
     }
 

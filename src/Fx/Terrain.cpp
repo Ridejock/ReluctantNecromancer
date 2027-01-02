@@ -49,6 +49,22 @@ Vec2 PropDrawOrigin(const TerrainProp& prop)
     return {prop.m_Left, prop.m_Top};
 }
 
+TerrainCollision PropWorldFootprint(const TerrainProp& prop)
+{
+    const i32 footX_ = prop.m_FlipX ? static_cast<i32>(prop.m_Width) - prop.m_Footprint.m_X -
+                                          prop.m_Footprint.m_W
+                                    : prop.m_Footprint.m_X;
+    TerrainCollision footprint_;
+    footprint_.m_ObjectId = prop.m_ObjectId;
+    footprint_.m_PropObjectId = prop.m_ObjectId;
+    footprint_.m_Name = prop.m_Asset;
+    footprint_.m_X = prop.m_Left + static_cast<f32>(footX_);
+    footprint_.m_Y = prop.m_Top + static_cast<f32>(prop.m_Footprint.m_Y);
+    footprint_.m_W = static_cast<f32>(prop.m_Footprint.m_W);
+    footprint_.m_H = static_cast<f32>(prop.m_Footprint.m_H);
+    return footprint_;
+}
+
 void SortDrawItems(std::vector<DrawItem>& items)
 {
     std::ranges::sort(items, [](const DrawItem& a, const DrawItem& b) {

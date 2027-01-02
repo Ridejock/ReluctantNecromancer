@@ -154,6 +154,11 @@ public:
     void DebugSetUnitIdentity(u32 id, u32 identity);
     void DebugSetLastProjectileFaction(Faction faction);
 
+    // Opt-in terrain collision for playtests. Empty (the default) leaves movement unchanged.
+    // Kept across Start/Retry because it is configuration, not battle state.
+    void SetSolidFootprints(std::vector<SolidFootprint> solids);
+    [[nodiscard]] const std::vector<SolidFootprint>& SolidFootprints() const { return m_Solids; }
+
 private:
     void SetFeedback(std::string text);
     void TickTimers();
@@ -194,6 +199,10 @@ private:
     [[nodiscard]] Unit* FindPlayerMut();
     [[nodiscard]] bool WaveCleared() const;
     [[nodiscard]] Vec2 ClampToArena(const Vec2& position, f32 radius) const;
+    [[nodiscard]] bool HitsSolid(const Vec2& position, f32 radius) const;
+    void PushOutOfSolids(Unit& unit);
+    void MoveAgainstSolids(Unit& unit, const Vec2& start);
+    void ResolveSolids();
     [[nodiscard]] u32 PickEnemyTarget(const Unit& unit) const;
     [[nodiscard]] u32 PickAllyTarget(const Unit& unit) const;
 
@@ -204,6 +213,7 @@ private:
     // Scratch data for the separation step; only used when a unit definition has presence.
     std::vector<Vec2> m_MoveStarts;
     std::vector<bool> m_PresenceActive;
+    std::vector<SolidFootprint> m_Solids;
 };
 
 } // namespace Rn

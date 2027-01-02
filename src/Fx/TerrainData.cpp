@@ -532,7 +532,8 @@ bool LoadAtlasRegions(const Json& root, TerrainAtlas& atlas, std::string& error)
         if (!RequireObject(item_, itemPath_, error))
             return false;
         if (!RejectUnknown(item_,
-                           {"id", "w", "h", "x", "y", "anchor", "baseLine", "footprintRect", "rect"},
+                           {"id", "w", "h", "x", "y", "anchor", "baseLine", "footprintRect", "rect",
+                            "solid"},
                            itemPath_, error))
             return false;
         TerrainPropDef prop_;
@@ -575,6 +576,8 @@ bool LoadAtlasRegions(const Json& root, TerrainAtlas& atlas, std::string& error)
             return Fail(error, itemPath_ + ".anchor", "anchor must sit on the base line");
         if (!FootprintInsideCell(prop_.m_Footprint, w_, h_))
             return Fail(error, itemPath_ + ".footprintRect", "footprint must lie inside the cell");
+        if (!ReadBool(item_, "solid", itemPath_, prop_.m_Solid, error))
+            return false;
         prop_.m_AnchorX = anchorX_;
         atlas.m_Props.push_back(prop_);
         ++index_;
@@ -963,6 +966,7 @@ bool LoadPropLayer(const Json& layer, const PropTileset& tileset, const TerrainA
         prop_.m_Asset = def_->m_Id;
         prop_.m_Atlas = def_->m_Rect;
         prop_.m_Footprint = def_->m_Footprint;
+        prop_.m_Solid = def_->m_Solid;
         if (object_.contains("properties")) {
             if (!object_.at("properties").is_array())
                 return Fail(error, objectPath_ + ".properties", "expected array");

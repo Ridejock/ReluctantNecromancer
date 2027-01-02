@@ -30,6 +30,7 @@ struct TerrainPropDef {
     i32 m_AnchorX = 0;
     i32 m_BaseLine = 0;
     TerrainRect m_Footprint;
+    bool m_Solid = false;
 };
 
 struct TerrainTile {
@@ -51,6 +52,7 @@ struct TerrainProp {
     f32 m_BaseLine = 0.0f;
     TerrainRect m_Atlas;
     TerrainRect m_Footprint;
+    bool m_Solid = false;
     bool m_FlipX = false;
     bool m_FlipY = false;
 };
@@ -120,6 +122,8 @@ struct TerrainMap {
 
 [[nodiscard]] f32 PropWorldBaseLine(const TerrainProp& prop, const TerrainPropDef& def);
 [[nodiscard]] Vec2 PropDrawOrigin(const TerrainProp& prop);
+// World-space ground footprint of a placed prop, honouring horizontal flips.
+[[nodiscard]] TerrainCollision PropWorldFootprint(const TerrainProp& prop);
 
 void SortDrawItems(std::vector<DrawItem>& items);
 

@@ -124,7 +124,8 @@
         48,
         16,
         32
-      ]
+      ],
+      "solid": false
     },
     {
       "id": "headstone_cross",
@@ -148,7 +149,8 @@
         48,
         16,
         32
-      ]
+      ],
+      "solid": false
     },
     {
       "id": "headstone_broken",
@@ -172,7 +174,8 @@
         48,
         16,
         32
-      ]
+      ],
+      "solid": false
     },
     {
       "id": "grave_slab",
@@ -196,7 +199,8 @@
         80,
         32,
         16
-      ]
+      ],
+      "solid": false
     },
     {
       "id": "wall_low",
@@ -220,7 +224,8 @@
         80,
         32,
         32
-      ]
+      ],
+      "solid": true
     },
     {
       "id": "wall_end",
@@ -244,7 +249,8 @@
         96,
         32,
         32
-      ]
+      ],
+      "solid": true
     },
     {
       "id": "pillar",
@@ -268,7 +274,8 @@
         48,
         16,
         32
-      ]
+      ],
+      "solid": true
     },
     {
       "id": "mausoleum",
@@ -292,8 +299,9 @@
         48,
         48,
         64
-      ]
+      ],
+      "solid": true
     }
   ],
-  "notes": "Collision footprints are proposed art metadata; enable only after Director playtest/sign-off. Y-sort by baseline; at a tie draw prop first."
+  "notes": "Collision footprints are proposed art metadata; enable only after Director playtest/sign-off. solid marks props that block movement when the --terrain-collision playtest switch is on; collision uses footprintRect, the ground footprint, not the sprite height. Y-sort by baseline; at a tie draw prop first."
 }
