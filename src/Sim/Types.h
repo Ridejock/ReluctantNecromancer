@@ -316,7 +316,7 @@ struct Catalog {
 };
 
 // Axis-aligned solid ground footprint, in world pixels. Supplied by the game when the
-// terrain-collision playtest switch is on.
+// terrain collision is enabled.
 struct SolidFootprint {
     f32 m_X = 0.0f;
     f32 m_Y = 0.0f;

@@ -78,7 +78,7 @@ bool g_HoldStage = false;
 bool g_FacingSpecified = false;
 bool g_Grayscale = false;
 bool g_HideHud = false;
-bool g_TerrainCollision = false;
+bool g_TerrainCollision = true;
 
 Rn::Vec2 FacingDelta(CaptureFacing facing)
 {
@@ -2993,7 +2993,7 @@ private:
                               {0.95f, 0.35f, 0.25f, 0.95f});
         }
         if (!g_TerrainCollision) {
-            // Collision is off in normal play: show the non-solid candidate footprints faintly.
+            // Collision was turned off: show the non-solid candidate footprints faintly.
             for (const Rn::TerrainProp& prop_ : m_TerrainMap.m_Props) {
                 if (prop_.m_Solid)
                     continue;
@@ -3367,8 +3367,8 @@ int main(int argc, char** argv)
             g_Grayscale = true;
         } else if (std::strcmp(argv[i_], "--hide-hud") == 0) {
             g_HideHud = true;
-        } else if (std::strcmp(argv[i_], "--terrain-collision") == 0) {
-            g_TerrainCollision = true;
+        } else if (std::strcmp(argv[i_], "--no-terrain-collision") == 0) {
+            g_TerrainCollision = false;
         }
     }
 
