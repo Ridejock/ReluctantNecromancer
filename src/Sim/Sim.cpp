@@ -1288,7 +1288,7 @@ void Sim::UpdateSeverances()
     for (const SweepOrder& item_ : order_) {
         Unit& unit_ = m_State.m_Units[item_.m_Index];
         if (!unit_.m_Alive || unit_.m_Health <= 0) {
-            // Death before release cancels the pending pulse; a released stun keeps its own timer.
+            // Death before release cancels the pending pulse.
             unit_.m_SeverancePhase = SeverancePhase::None;
             unit_.m_SeveranceTicks = 0;
             continue;
@@ -1573,6 +1573,13 @@ void Sim::KillUnit(Unit& unit)
     unit.m_State = UnitState::Dead;
     unit.m_Velocity = {};
     const UnitDef* def_ = m_Catalog.FindUnit(unit.m_DefId);
+    if (def_ != nullptr && def_->m_Severance) {
+        // Defeating a Divine Severance caster ends every active Severance stun and the
+        // special-attack lock at once. Woken Undead follow the current army command.
+        for (Unit& other_ : m_State.m_Units)
+            other_.m_DormantTicks = 0;
+        m_State.m_SpecialLockTicks = 0;
+    }
     if (def_ != nullptr && def_->m_BossDefeat) {
         // A defeated boss leaves no corpse and stops every attack, telegraph and zone at once.
         unit.m_SweepPhase = SweepPhase::None;
@@ -1580,8 +1587,7 @@ void Sim::KillUnit(Unit& unit)
         unit.m_CastPhase = GroundPhase::None;
         unit.m_CastTicks = 0;
         unit.m_ZoneActive = false;
-        // Cancel pending Divine Severance immediately. Stuns already applied to Undead
-        // belong to those units and run out on their own timers.
+        // Cancel pending Divine Severance immediately.
         unit.m_SeverancePhase = SeverancePhase::None;
         unit.m_SeveranceTicks = 0;
         unit.m_SeveranceCenter = {};

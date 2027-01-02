@@ -583,7 +583,7 @@ TEST(BossDefeatIsDeterministic)
     CHECK(run_() == run_());
 }
 
-TEST(BossDefeatClearsSeveranceAndKeepsAppliedStuns)
+TEST(BossDefeatClearsSeveranceAndActiveStuns)
 {
     for (const Rn::SeverancePhase phase_ :
          {Rn::SeverancePhase::Gather, Rn::SeverancePhase::Channel, Rn::SeverancePhase::Release}) {
@@ -603,9 +603,16 @@ TEST(BossDefeatClearsSeveranceAndKeepsAppliedStuns)
         const Rn::Unit* beforeTarget_ = scene_.m_Sim.FindUnit(target_);
         CHECK(beforeTarget_ != nullptr);
         const int stun_ = beforeTarget_->m_DormantTicks;
+        const int lockBefore_ = scene_.m_Sim.GetState().m_SpecialLockTicks;
         CHECK_EQ(stun_ > 0, released_);
-        const int lock_ = scene_.m_Sim.GetState().m_SpecialLockTicks;
-
+        // Defeating other bosses leaves Divine Severance stuns and the lock alone.
+        for (const char* other_ : {"royal_commander", "royal_priestess"}) {
+            const u32 id_ = scene_.Add(other_, -300.0f, 200.0f);
+            scene_.m_Sim.DebugDamage(id_, 1000);
+            CHECK(!scene_.m_Sim.FindUnit(id_)->m_Alive);
+            CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, stun_);
+            CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, lockBefore_);
+        }
         scene_.m_Sim.DebugDamage(scene_.m_Boss, 1000);
         const auto cleared_ = [&]() {
             const Rn::Unit& boss_ = scene_.Boss();
@@ -618,17 +625,15 @@ TEST(BossDefeatClearsSeveranceAndKeepsAppliedStuns)
             CHECK_EQ(boss_.m_SeveranceSerial, u32{0});
         };
         cleared_();
-        CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, stun_);
-        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, lock_);
+        CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, 0);
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
 
         for (int i_ = 1; i_ <= 150; ++i_) {
             scene_.Step();
             cleared_();
-            const int remaining_ = stun_ > i_ ? stun_ - i_ : 0;
-            CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, remaining_);
+            CHECK_EQ(scene_.m_Sim.FindUnit(target_)->m_DormantTicks, 0);
         }
         CHECK(scene_.m_Sim.GetState().m_Corpses.empty());
-        if (!released_)
-            CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
+        CHECK_EQ(scene_.m_Sim.GetState().m_SpecialLockTicks, 0);
     }
 }
