@@ -359,6 +359,8 @@ void Sim::TickTimers()
     for (Unit& unit_ : m_State.m_Units) {
         if (unit_.m_AttackCooldown > 0)
             --unit_.m_AttackCooldown;
+        if (unit_.m_SweepPhase != SweepPhase::None && unit_.m_SweepTicks > 0)
+            --unit_.m_SweepTicks;
         if (unit_.m_Alive && unit_.m_State == UnitState::Rising) {
             if (unit_.m_RiseTicks > 0)
                 --unit_.m_RiseTicks;
@@ -545,6 +547,11 @@ void Sim::UpdateAi()
             unit_.m_TargetId = 0;
             continue;
         }
+        if (unit_.m_SweepPhase != SweepPhase::None) {
+            // Committed: planted, and the aim stays locked.
+            unit_.m_Velocity = {};
+            continue;
+        }
 
         if (unit_.m_DebugLockTarget) {
             // Test hook: keep a forced target so friendly-fire guards can be asserted.
@@ -562,7 +569,18 @@ void Sim::UpdateAi()
         const Unit* target_ = unit_.m_TargetId != 0 ? FindUnit(unit_.m_TargetId) : nullptr;
         if (target_ != nullptr && target_->m_Alive) {
             const f32 dist_ = Distance(unit_.m_Position, target_->m_Position);
-            if (dist_ <= unit_.m_AttackRange + target_->m_Radius) {
+            const UnitDef* def_ = m_Catalog.FindUnit(unit_.m_DefId);
+            if (def_ != nullptr && def_->m_Sweep && unit_.m_AttackCooldown == 0 &&
+                dist_ <= def_->m_Sweep->m_Radius + target_->m_Radius) {
+                const Vec2 aim_ = target_->m_Position - unit_.m_Position;
+                unit_.m_SweepDirection = Length(aim_) > 0.0001f ? Normalize(aim_) : Vec2{0.0f, 1.0f};
+                unit_.m_SweepPhase = SweepPhase::Brace;
+                unit_.m_SweepTicks = def_->m_Sweep->m_BraceTicks;
+                unit_.m_SweepStruck = false;
+                ++unit_.m_SweepSerial;
+                unit_.m_State = UnitState::Attack;
+                unit_.m_Velocity = {};
+            } else if (dist_ <= unit_.m_AttackRange + target_->m_Radius) {
                 unit_.m_State = UnitState::Attack;
                 unit_.m_Velocity = {};
             } else {
@@ -907,6 +925,18 @@ void Sim::SeparateUnits()
             }
             const Vec2 push_ = delta_ * ((minDist_ - dist_) * 0.5f / dist_);
             const f32 pass_ = m_Catalog.m_Combat.m_Crowd.m_PlayerPassPush;
+            // A committed sweep stays planted; the other unit takes the full push.
+            const bool pinA_ = a_.m_SweepPhase != SweepPhase::None;
+            const bool pinB_ = b_.m_SweepPhase != SweepPhase::None;
+            if (pinA_ != pinB_) {
+                if (pinA_)
+                    b_.m_Position += push_ * 2.0f;
+                else
+                    a_.m_Position -= push_ * 2.0f;
+                a_.m_Position = ClampToArena(a_.m_Position, a_.m_Radius);
+                b_.m_Position = ClampToArena(b_.m_Position, b_.m_Radius);
+                continue;
+            }
             // Allies yield to the player so they never trap the necromancer.
             if (a_.m_Faction == Faction::Player) {
                 b_.m_Position += push_ * (2.0f * pass_);
@@ -949,12 +979,150 @@ void Sim::SoftPushAlliesFromPlayer()
     }
 }
 
+namespace {
+
+struct SweepOrder {
+    usize m_Index = 0;
+    Vec2 m_Position;
+    std::string_view m_DefId;
+    u32 m_Identity = 0;
+    u32 m_Id = 0;
+};
+
+// Position first, then identity, so ordering never depends on spawn order alone.
+bool Before(const SweepOrder& a, const SweepOrder& b)
+{
+    return std::tuple(a.m_Position.x, a.m_Position.y, a.m_DefId, a.m_Identity, a.m_Id) <
+           std::tuple(b.m_Position.x, b.m_Position.y, b.m_DefId, b.m_Identity, b.m_Id);
+}
+
+SweepOrder OrderOf(const std::vector<Unit>& units, usize index)
+{
+    const Unit& unit_ = units[index];
+    return {index, unit_.m_Position, unit_.m_DefId, unit_.m_Identity, unit_.m_Id};
+}
+
+} // namespace
+
+void Sim::UpdateSweeps()
+{
+    std::vector<SweepOrder> order_;
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        if (m_State.m_Units[i_].m_SweepPhase != SweepPhase::None)
+            order_.push_back(OrderOf(m_State.m_Units, i_));
+    }
+    std::ranges::sort(order_, Before);
+    for (const SweepOrder& item_ : order_) {
+        Unit& unit_ = m_State.m_Units[item_.m_Index];
+        if (!unit_.m_Alive) {
+            unit_.m_SweepPhase = SweepPhase::None;
+            unit_.m_SweepTicks = 0;
+            continue;
+        }
+        if (unit_.m_SweepTicks > 0)
+            continue;
+        const UnitDef* def_ = m_Catalog.FindUnit(unit_.m_DefId);
+        if (def_ == nullptr || !def_->m_Sweep) {
+            unit_.m_SweepPhase = SweepPhase::None;
+            continue;
+        }
+        const SweepDef& sweep_ = *def_->m_Sweep;
+        switch (unit_.m_SweepPhase) {
+        case SweepPhase::Brace:
+            unit_.m_SweepPhase = SweepPhase::Windup;
+            unit_.m_SweepTicks = sweep_.m_WindupTicks;
+            break;
+        case SweepPhase::Windup:
+            unit_.m_SweepPhase = SweepPhase::Sweep;
+            unit_.m_SweepTicks = sweep_.m_SweepTicks;
+            StrikeSweep(unit_, sweep_);
+            break;
+        case SweepPhase::Sweep:
+            unit_.m_SweepPhase = SweepPhase::Recovery;
+            unit_.m_SweepTicks = sweep_.m_RecoveryTicks;
+            break;
+        case SweepPhase::Recovery:
+            unit_.m_SweepPhase = SweepPhase::None;
+            unit_.m_AttackCooldown = unit_.m_AttackIntervalTicks;
+            break;
+        case SweepPhase::None:
+            break;
+        }
+    }
+}
+
+void Sim::StrikeSweep(Unit& unit, const SweepDef& sweep)
+{
+    if (unit.m_SweepStruck)
+        return;
+    unit.m_SweepStruck = true;
+    unit.m_LastHitTick = m_State.m_Tick;
+    const SweepSector sector_{unit.m_Position, unit.m_SweepDirection, sweep.m_Radius,
+                              sweep.m_ArcDegrees};
+
+    std::vector<SweepOrder> victims_;
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        const Unit& other_ = m_State.m_Units[i_];
+        if (!other_.m_Alive || other_.m_Id == unit.m_Id || other_.m_Faction == unit.m_Faction)
+            continue;
+        if (unit.m_Faction == Faction::Enemy && other_.m_Faction == Faction::Enemy)
+            continue;
+        if (other_.m_State == UnitState::Rising)
+            continue;
+        if (!InSweepSector(sector_, other_.m_Position))
+            continue;
+        victims_.push_back(OrderOf(m_State.m_Units, i_));
+    }
+    std::ranges::sort(victims_, Before);
+
+    for (const SweepOrder& item_ : victims_) {
+        Unit& victim_ = m_State.m_Units[item_.m_Index];
+        if (victim_.m_Faction == Faction::Player && m_State.m_PlayerInvuln > 0)
+            continue;
+        victim_.m_Health -= sweep.m_Damage;
+        if (victim_.m_Faction == Faction::Player)
+            m_State.m_PlayerInvuln = m_Catalog.m_Combat.m_Player.m_HitInvulnTicks;
+        if (victim_.m_Health > 0 && victim_.m_Faction == Faction::Ally && sweep.m_Knockback > 0.0f) {
+            Vec2 away_ = victim_.m_Position - unit.m_Position;
+            away_ = Length(away_) > 0.0001f ? Normalize(away_) : unit.m_SweepDirection;
+            KnockBack(victim_, away_, sweep.m_Knockback);
+        }
+    }
+}
+
+void Sim::KnockBack(Unit& victim, const Vec2& direction, f32 distance)
+{
+    // Move in small steps and stop at the first blocked step, so the victim never passes
+    // through another unit or leaves the arena.
+    constexpr f32 kStep = 0.5f;
+    f32 moved_ = 0.0f;
+    while (moved_ < distance) {
+        const f32 step_ = std::min(kStep, distance - moved_);
+        const Vec2 next_ = victim.m_Position + direction * step_;
+        const Vec2 clamped_ = ClampToArena(next_, victim.m_Radius);
+        if (Distance(clamped_, next_) > 0.0001f)
+            return;
+        for (const Unit& other_ : m_State.m_Units) {
+            if (!other_.m_Alive || other_.m_Id == victim.m_Id)
+                continue;
+            const f32 minDist_ = victim.m_Radius + other_.m_Radius;
+            const f32 before_ = Distance(victim.m_Position, other_.m_Position);
+            const f32 after_ = Distance(next_, other_.m_Position);
+            if (after_ < minDist_ && after_ < before_)
+                return;
+        }
+        victim.m_Position = next_;
+        moved_ += step_;
+    }
+}
+
 void Sim::ResolveAttacks()
 {
+    UpdateSweeps();
     for (Unit& unit_ : m_State.m_Units) {
         if (!unit_.m_Alive || unit_.m_Faction == Faction::Player)
             continue;
-        if (unit_.m_Role == UnitRole::Archer)
+        if (unit_.m_Role == UnitRole::Archer || unit_.m_SweepPhase != SweepPhase::None)
             continue;
         if (unit_.m_State != UnitState::Attack || unit_.m_AttackCooldown > 0)
             continue;

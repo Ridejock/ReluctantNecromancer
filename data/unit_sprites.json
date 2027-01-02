@@ -49,6 +49,7 @@
     "royal_commander": {
       "previewOnly": true,
       "idle": "assets/sprites/royal_commander_idle.png",
+      "sweep": "assets/sprites/royal_commander_sweep.png",
       "characterHeight": 58,
       "cellWidth": 64,
       "cellHeight": 64,

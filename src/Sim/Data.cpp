@@ -1,6 +1,8 @@
 #include "Data.h"
 
+#include <array>
 #include <cmath>
+#include <tuple>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
@@ -277,8 +279,57 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
     const std::string path_ = "units";
     if (!RequireObject(root, path_, error))
         return false;
-    if (!RejectUnknown(root, {"units"}, path_, error))
+    if (!RejectUnknown(root, {"units", "attackTypes"}, path_, error))
         return false;
+    if (root.contains("attackTypes")) {
+        const Json& types_ = root.at("attackTypes");
+        if (!RequireObject(types_, "units.attackTypes", error))
+            return false;
+        for (auto it_ = types_.begin(); it_ != types_.end(); ++it_) {
+            const std::string typePath_ = "units.attackTypes." + it_.key();
+            if (!RequireObject(it_.value(), typePath_, error) ||
+                !RejectUnknown(it_.value(),
+                               {"kind", "radius", "arcDegrees", "damage", "braceMs", "windupMs",
+                                "sweepMs", "recoveryMs", "knockback"},
+                               typePath_, error))
+                return false;
+            std::string kind_;
+            if (!ReadString(it_.value(), "kind", typePath_, kind_, error))
+                return false;
+            if (kind_ != "sweep")
+                return Fail(error, typePath_ + ".kind", "unknown attack kind '" + kind_ + "'");
+            SweepDef sweep_;
+            f32 brace_ = 0.0f, windup_ = 0.0f, sweepMs_ = 0.0f, recovery_ = 0.0f;
+            if (!ReadNumber(it_.value(), "radius", typePath_, sweep_.m_Radius, error) ||
+                !ReadNumber(it_.value(), "arcDegrees", typePath_, sweep_.m_ArcDegrees, error) ||
+                !ReadInt(it_.value(), "damage", typePath_, sweep_.m_Damage, error) ||
+                !ReadNumber(it_.value(), "braceMs", typePath_, brace_, error) ||
+                !ReadNumber(it_.value(), "windupMs", typePath_, windup_, error) ||
+                !ReadNumber(it_.value(), "sweepMs", typePath_, sweepMs_, error) ||
+                !ReadNumber(it_.value(), "recoveryMs", typePath_, recovery_, error) ||
+                !ReadNumber(it_.value(), "knockback", typePath_, sweep_.m_Knockback, error))
+                return false;
+            if (!(sweep_.m_Radius > 0.0f))
+                return Fail(error, typePath_ + ".radius", "must be positive");
+            if (!(sweep_.m_ArcDegrees > 0.0f) || sweep_.m_ArcDegrees > 360.0f)
+                return Fail(error, typePath_ + ".arcDegrees", "must be in (0, 360]");
+            if (sweep_.m_Damage < 0)
+                return Fail(error, typePath_ + ".damage", "must not be negative");
+            if (sweep_.m_Knockback < 0.0f || sweep_.m_Knockback > 8.0f)
+                return Fail(error, typePath_ + ".knockback", "must be in [0, 8]");
+            const std::array<std::tuple<const char*, f32, i32*>, 4> timings_{{
+                {"braceMs", brace_, &sweep_.m_BraceTicks},
+                {"windupMs", windup_, &sweep_.m_WindupTicks},
+                {"sweepMs", sweepMs_, &sweep_.m_SweepTicks},
+                {"recoveryMs", recovery_, &sweep_.m_RecoveryTicks},
+            }};
+            for (const auto& [name_, ms_, ticks_] : timings_) {
+                if (!ConvertInterval(ms_ / 1000.0f, *ticks_, false, typePath_ + "." + name_, error))
+                    return false;
+            }
+            catalog.m_AttackTypes.push_back({it_.key(), sweep_});
+        }
+    }
     if (!RequireField(root, "units", path_, error))
         return false;
     if (!root.at("units").is_array())
@@ -294,7 +345,8 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                            {"id", "role", "faction", "health", "speed", "radius", "attackDamage",
                             "attackRange", "attackInterval", "aggroRange", "raisesTo", "slotCost",
                             "projectileSpeed", "projectileRadius", "windup", "preferredRange",
-                            "minRange", "repositionDistance", "hysteresis", "presence"},
+                            "minRange", "repositionDistance", "hysteresis", "presence",
+                            "attackType"},
                            itemPath_, error))
             return false;
 
@@ -335,6 +387,21 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 return false;
             if (def_.m_RaisesTo.empty())
                 return Fail(error, itemPath_ + ".raisesTo", "raisesTo must not be empty");
+        }
+        if (item_.contains("attackType")) {
+            std::string type_;
+            if (!ReadString(item_, "attackType", itemPath_, type_, error))
+                return false;
+            const AttackTypeDef* found_ = nullptr;
+            for (const AttackTypeDef& candidate_ : catalog.m_AttackTypes) {
+                if (candidate_.m_Id == type_)
+                    found_ = &candidate_;
+            }
+            if (found_ == nullptr)
+                return Fail(error, itemPath_ + ".attackType", "unknown attack type '" + type_ + "'");
+            if (def_.m_Faction != Faction::Enemy)
+                return Fail(error, itemPath_ + ".attackType", "sweep is only valid on Crown enemy units");
+            def_.m_Sweep = found_->m_Sweep;
         }
         if (item_.contains("presence")) {
             const std::string presencePath_ = itemPath_ + ".presence";

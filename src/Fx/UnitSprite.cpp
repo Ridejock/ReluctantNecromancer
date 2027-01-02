@@ -71,6 +71,11 @@ SpritePose UnitSprites::Pose(u32 unitId) const
     const auto it_ = m_Poses.find(unitId);
     if (it_ == m_Poses.end())
         return IdleSpritePose(SpriteFacing::South);
+    if (it_->second.m_SweepColumn >= 0) {
+        SpritePose pose_ = AttackSpritePose(it_->second.m_Facing, it_->second.m_SweepColumn);
+        pose_.m_Sheet = SpriteSheet::Sweep;
+        return pose_;
+    }
     if (it_->second.m_AttackColumn >= 0)
         return AttackSpritePose(it_->second.m_Facing, it_->second.m_AttackColumn);
     if (it_->second.m_Walking && it_->second.m_HasWalk && !it_->second.m_HoldIdle)
@@ -256,8 +261,17 @@ void UnitSprites::Observe(const SimState& state)
         } else {
             ApplyWalk(pose_, Length(moved_));
         }
-        const i32 prevColumn_ = pose_.m_AttackColumn;
+        pose_.m_SweepColumn = -1;
         const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
+        if (sprite_ != nullptr && !sprite_->m_Sweep.empty() && unit_.m_SweepPhase != SweepPhase::None) {
+            pose_.m_SweepColumn = static_cast<i32>(unit_.m_SweepPhase) - 1;
+            // Face the locked sector, so the pose and the hit area always agree.
+            const Vec2 dir_ = unit_.m_SweepDirection;
+            pose_.m_Facing = std::abs(dir_.x) > std::abs(dir_.y)
+                                 ? (dir_.x > 0.0f ? SpriteFacing::East : SpriteFacing::West)
+                                 : (dir_.y > 0.0f ? SpriteFacing::South : SpriteFacing::North);
+        }
+        const i32 prevColumn_ = pose_.m_AttackColumn;
         if (sprite_ != nullptr) {
             pose_.m_HasWalk = !sprite_->m_Walk.empty();
             pose_.m_HoldIdle = !sprite_->m_Attack.Enabled() &&
@@ -265,7 +279,7 @@ void UnitSprites::Observe(const SimState& state)
             ApplyAttack(pose_, unit_, state, *sprite_);
         }
         const SpriteFacing facingBefore_ = pose_.m_Facing;
-        if (hadPose_) {
+        if (hadPose_ && pose_.m_SweepColumn < 0) {
             const bool windup_ = unit_.m_State == UnitState::Windup || pose_.m_AttackColumn == 0;
             const bool windupStart_ = (pose_.m_AttackColumn == 0 && prevColumn_ != 0) ||
                                       (unit_.m_State == UnitState::Windup && !pose_.m_WasWindup);

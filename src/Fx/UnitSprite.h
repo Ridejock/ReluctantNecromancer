@@ -26,10 +26,11 @@ struct UnitSpriteDef {
     std::string m_Walk;
     std::string m_Death;
     std::string m_Raise;
+    std::string m_Sweep;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
     // Resolved presentation geometry, indexed by SpriteSheet. Empty means use the atlas defaults.
-    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Raise) + 1> m_SheetCells{};
+    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Sweep) + 1> m_SheetCells{};
 };
 
 struct UnitRingDef {
@@ -138,6 +139,7 @@ private:
         bool m_HasPose = false;
         i32 m_SeenHitTick = -1;
         i32 m_AttackColumn = -1;
+        i32 m_SweepColumn = -1;
         i32 m_AttackTicks = 0;
         bool m_CombatFacing = false;
         bool m_SwingLocked = false;

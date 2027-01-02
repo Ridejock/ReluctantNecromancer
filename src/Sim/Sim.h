@@ -41,6 +41,12 @@ struct Unit {
     f32 m_Hysteresis = 0.0f;
     bool m_Alive = true;
     bool m_DebugLockTarget = false;
+    // Sweep attack state. Only units whose definition has a sweep use it.
+    SweepPhase m_SweepPhase = SweepPhase::None;
+    i32 m_SweepTicks = 0;
+    Vec2 m_SweepDirection{0.0f, 1.0f};
+    bool m_SweepStruck = false;
+    u32 m_SweepSerial = 0;
 };
 
 struct Corpse {
@@ -143,6 +149,9 @@ private:
     void LimitPresenceMovement();
     void SoftPushAlliesFromPlayer();
     void ResolveAttacks();
+    void UpdateSweeps();
+    void StrikeSweep(Unit& unit, const SweepDef& sweep);
+    void KnockBack(Unit& victim, const Vec2& direction, f32 distance);
     void UpdateProjectiles();
     void ResolveDeaths();
     void UpdateWaves();
