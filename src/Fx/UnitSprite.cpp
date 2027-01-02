@@ -82,6 +82,8 @@ void UnitSprites::Start(const UnitSpriteAtlasDef& def)
 void UnitSprites::Reset()
 {
     m_Poses.clear();
+    m_ArrowVisuals.clear();
+    m_ArrowDrawOffsets.clear();
     m_Falls.clear();
     m_UndeadDeaths.clear();
     m_PrevUndead.clear();
@@ -133,6 +135,11 @@ SpritePose UnitSprites::Pose(u32 unitId) const
         SpritePose pose_ = AttackSpritePose(it_->second.m_Facing, it_->second.m_SeveranceColumn);
         pose_.m_Sheet = SpriteSheet::Severance;
         return pose_;
+    }
+    if (it_->second.m_RangedColumn >= 0) {
+        const SpriteFacing facing_ = it_->second.m_RangedColumn >= 2 ? it_->second.m_RangedReleaseFacing
+                                                                    : it_->second.m_Facing;
+        return AttackSpritePose(facing_, it_->second.m_RangedColumn);
     }
     if (it_->second.m_AttackColumn >= 0)
         return AttackSpritePose(it_->second.m_Facing, it_->second.m_AttackColumn);
@@ -289,6 +296,94 @@ void UnitSprites::ApplyAttack(PoseState& pose, const Unit& unit, const SimState&
         pose.m_AttackColumn = 0;
         pose.m_AttackTicks = 0;
     }
+}
+
+namespace {
+i32 TicksFromMs(i32 ms)
+{
+    return static_cast<i32>((static_cast<i64>(ms) * kSimHz + 500) / 1000);
+}
+}
+
+SpritePoint RangedReleaseAnchor(const UnitSpriteAtlasDef& atlas, const UnitSpriteDef& sprite,
+                                SpriteFacing facing)
+{
+    const SpriteCell cell_ = atlas.CellFor(sprite, SpriteSheet::Attack);
+    SpritePoint point_ = sprite.m_RangedAttack.m_ReleaseAnchors[static_cast<usize>(FacingAtlasRow(facing))];
+    if (SpriteFlipX(facing))
+        point_.m_X = MirrorLocalX(point_.m_X, cell_.m_Width);
+    return point_;
+}
+
+Vec2 UnitSprites::ArrowDrawPosition(const Projectile& arrow) const
+{
+    const auto it_ = m_ArrowDrawOffsets.find(arrow.m_Id);
+    return it_ == m_ArrowDrawOffsets.end() ? arrow.m_Position : arrow.m_Position + it_->second;
+}
+
+void UnitSprites::ApplyRangedAttack(PoseState& pose, const Unit& unit, const SimState& state,
+                                    const UnitSpriteDef& sprite)
+{
+    const UnitRangedAttackDef& ranged_ = sprite.m_RangedAttack;
+    const bool fired_ = unit.m_LastArrowId != 0 && unit.m_LastArrowId != pose.m_SeenArrowId;
+    pose.m_SeenArrowId = unit.m_LastArrowId;
+    if (!ranged_.Enabled() || unit.m_State == UnitState::Rising || unit.m_State == UnitState::Dead) {
+        pose.m_RangedColumn = -1;
+        return;
+    }
+
+    if (fired_) {
+        pose.m_RangedColumn = 2;
+        pose.m_RangedReleaseTick = state.m_Tick;
+        pose.m_RangedReleaseFacing = pose.m_Facing;
+        const SpriteCell cell_ = m_Def.CellFor(sprite, SpriteSheet::Attack);
+        const SpritePoint anchor_ = RangedReleaseAnchor(m_Def, sprite, pose.m_Facing);
+        Vec2 origin_;
+        // Match the sprite renderer's pixel snapping.
+        const f32 scale_ = static_cast<f32>(cell_.m_Scale);
+        const Vec2 top_ = SpriteCellTopLeft(unit.m_LastArrowShooter, cell_);
+        origin_ = {std::round(top_.x) + static_cast<f32>(anchor_.m_X) * scale_,
+                   std::round(top_.y) + static_cast<f32>(anchor_.m_Y) * scale_};
+        for (const Projectile& arrow_ : state.m_Projectiles) {
+            if (arrow_.m_Id == unit.m_LastArrowId) {
+                m_ArrowVisuals[arrow_.m_Id] = {origin_ - arrow_.m_Position, state.m_Tick,
+                                               MaxI(1, TicksFromMs(ranged_.m_ArrowAlignMs))};
+                break;
+            }
+        }
+        return;
+    }
+
+    if (unit.m_State == UnitState::Windup) {
+        const Unit* target_ = unit.m_TargetId != 0 ? FindUnit(state, unit.m_TargetId) : nullptr;
+        if (target_ == nullptr || !target_->m_Alive) {
+            pose.m_RangedColumn = -1;
+            return;
+        }
+        const i64 duration_ = MaxI(1, unit.m_WindupDuration);
+        const i64 total_ = static_cast<i64>(ranged_.m_NockMs) + ranged_.m_FullDrawMs;
+        const i64 switch_ = (duration_ * ranged_.m_NockMs + total_ / 2) / total_;
+        // The simulation decrements the wind-up on its first tick, which is displayed time zero.
+        const i64 elapsed_ = MaxI(0, unit.m_WindupDuration - unit.m_WindupTicks - 1);
+        pose.m_RangedColumn = elapsed_ < switch_ ? 0 : 1;
+        return;
+    }
+
+    const i32 postShot_ = state.m_Tick - pose.m_RangedReleaseTick;
+    // Facing was resolved above with the existing rules; only the displayed pose becomes a walk.
+    if (pose.m_Walking && pose.m_RangedReleaseTick >= 0 &&
+        postShot_ < MaxI(1, TicksFromMs(ranged_.m_ReleaseMs)) + MaxI(1, TicksFromMs(ranged_.m_RecoveryMs)))
+        pose.m_HoldIdle = false;
+
+    if (pose.m_RangedColumn >= 2 && !pose.m_Walking) {
+        const i32 elapsed_ = state.m_Tick - pose.m_RangedReleaseTick;
+        const i32 release_ = MaxI(1, TicksFromMs(ranged_.m_ReleaseMs));
+        const i32 recovery_ = MaxI(1, TicksFromMs(ranged_.m_RecoveryMs));
+        pose.m_RangedColumn = elapsed_ < release_ ? 2 : (elapsed_ < release_ + recovery_ ? 3 : -1);
+        return;
+    }
+    // Cancelled wind-up, resumed movement, or no active attack.
+    pose.m_RangedColumn = -1;
 }
 
 const Unit* UnitSprites::FindUnit(const SimState& state, u32 id) const
@@ -637,12 +732,28 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
                 pose_.m_HasChange = true;
             }
         }
+        if (sprite_ != nullptr && (sprite_->m_RangedAttack.Enabled() || pose_.m_RangedColumn >= 0))
+            ApplyRangedAttack(pose_, unit_, state, *sprite_);
         pose_.m_Prev = unit_.m_Position;
         next_[unit_.m_Id] = pose_;
         if (m_Def.m_BossDefeats.Find(unit_.m_DefId) != nullptr)
             m_BossFacings[unit_.m_Id] = pose_.m_Facing;
     }
     m_Poses.swap(next_);
+    m_ArrowDrawOffsets.clear();
+    std::unordered_map<u32, ArrowVisual> arrows_;
+    for (const Projectile& arrow_ : state.m_Projectiles) {
+        const auto it_ = m_ArrowVisuals.find(arrow_.m_Id);
+        if (it_ == m_ArrowVisuals.end())
+            continue;
+        const i32 elapsed_ = state.m_Tick - it_->second.m_StartTick;
+        if (elapsed_ < 0 || elapsed_ >= it_->second.m_AlignTicks)
+            continue;
+        const f32 remaining_ = 1.0f - static_cast<f32>(elapsed_) / static_cast<f32>(it_->second.m_AlignTicks);
+        m_ArrowDrawOffsets[arrow_.m_Id] = it_->second.m_Offset * remaining_;
+        arrows_.insert(*it_);
+    }
+    m_ArrowVisuals.swap(arrows_);
     ObserveLifecycle(state);
     ObserveBossDefeats(state);
 }

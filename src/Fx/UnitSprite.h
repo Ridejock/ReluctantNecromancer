@@ -20,6 +20,20 @@ struct UnitAttackDef {
     [[nodiscard]] bool Enabled() const { return !m_Sprite.empty(); }
 };
 
+// Four-column ranged attack: nock, full draw, release, recovery. West mirrors East.
+struct UnitRangedAttackDef {
+    std::string m_Sprite;
+    i32 m_NockMs = 0;
+    i32 m_FullDrawMs = 0;
+    i32 m_ReleaseMs = 0;
+    i32 m_RecoveryMs = 0;
+    i32 m_ArrowAlignMs = 0;
+    // South, East, North local cells.
+    std::array<SpritePoint, 3> m_ReleaseAnchors{};
+
+    [[nodiscard]] bool Enabled() const { return !m_Sprite.empty(); }
+};
+
 struct UnitSpriteDef {
     std::string m_Id;
     std::string m_Idle;
@@ -34,6 +48,7 @@ struct UnitSpriteDef {
     i32 m_SeveranceChannelFrameMs = 500;
     i32 m_TopClearance = 0;
     UnitAttackDef m_Attack;
+    UnitRangedAttackDef m_RangedAttack;
     i32 m_CharacterHeight = 36;
     // Per-unit override; empty uses the atlas default.
     std::optional<f32> m_WalkPixelsPerFrame;
@@ -169,6 +184,9 @@ struct SweepTelegraph {
 // Only opacity changes during the wind-up; the sector stays the one the strike uses.
 [[nodiscard]] SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool reduced);
 
+[[nodiscard]] SpritePoint RangedReleaseAnchor(const UnitSpriteAtlasDef& atlas, const UnitSpriteDef& sprite,
+                                              SpriteFacing facing);
+
 // Presentation-only infantry sprites. Reads sim snapshots and never writes sim state.
 class UnitSprites {
 public:
@@ -186,6 +204,9 @@ public:
     [[nodiscard]] f32 WalkDistance(u32 unitId) const;
     [[nodiscard]] bool Walking(u32 unitId) const;
     [[nodiscard]] i32 AttackColumn(u32 unitId) const;
+    // Visual arrow position: starts at the bow and converges on the unchanged simulation path.
+    [[nodiscard]] Vec2 ArrowDrawPosition(const Projectile& arrow) const;
+    [[nodiscard]] const std::unordered_map<u32, Vec2>& ArrowDrawOffsets() const { return m_ArrowDrawOffsets; }
     [[nodiscard]] RisePresentation Rise(const Unit& unit, i32 riseDuration) const;
     [[nodiscard]] const std::vector<BossDefeatBody>& BossBodies() const { return m_BossBodies; }
     [[nodiscard]] bool BossBodyPose(const BossDefeatBody& body, i32 tick, BossDefeatPose& pose) const;
@@ -240,6 +261,16 @@ private:
         SpriteFacing m_OlderFacing = SpriteFacing::South;
         i32 m_LastChangeTick = -100;
         bool m_HasChange = false;
+        i32 m_RangedColumn = -1;
+        u32 m_SeenArrowId = 0;
+        i32 m_RangedReleaseTick = -1;
+        SpriteFacing m_RangedReleaseFacing = SpriteFacing::South;
+    };
+
+    struct ArrowVisual {
+        Vec2 m_Offset;
+        i32 m_StartTick = 0;
+        i32 m_AlignTicks = 1;
     };
 
     struct FallState {
@@ -259,6 +290,9 @@ private:
         std::string m_DefId;
     };
 
+    void ApplyRangedAttack(PoseState& pose, const Unit& unit, const SimState& state,
+                           const UnitSpriteDef& sprite);
+
     void ApplyAttack(PoseState& pose, const Unit& unit, const SimState& state,
                      const UnitSpriteDef& sprite);
 
@@ -271,6 +305,8 @@ private:
 
     UnitSpriteAtlasDef m_Def;
     std::unordered_map<u32, PoseState> m_Poses;
+    std::unordered_map<u32, ArrowVisual> m_ArrowVisuals;
+    std::unordered_map<u32, Vec2> m_ArrowDrawOffsets;
     std::unordered_map<u32, FallState> m_Falls;
     std::unordered_map<u32, DeathState> m_UndeadDeaths;
     std::unordered_map<u32, LiveUndead> m_PrevUndead;

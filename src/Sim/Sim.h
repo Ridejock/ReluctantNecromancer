@@ -71,6 +71,10 @@ struct Unit {
     u32 m_SeveranceSerial = 0;
     // Dormant stun from Divine Severance. Ticks left; 0 means awake.
     i32 m_DormantTicks = 0;
+    // Presentation signal only, written when this unit spawns an arrow. Not mixed into HashState.
+    // Kept on the shooter even if the arrow hits and disappears in the same tick.
+    u32 m_LastArrowId = 0;
+    Vec2 m_LastArrowShooter;
 };
 
 [[nodiscard]] inline bool IsDormant(const Unit& unit) { return unit.m_DormantTicks > 0; }

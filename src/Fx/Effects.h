@@ -255,6 +255,7 @@ public:
     void SetCasterPalm(const Vec2& palm);
     void ClearCasterPalm();
     void SetBoltDrawDecay(f32 decay);
+    void SetArrowDrawOffsets(const std::unordered_map<u32, Vec2>& offsets) { m_ArrowDrawOffsets = offsets; }
     void SetMuzzlePresentation(f32 offsetPx, f32 radius);
     void Observe(const SimState& state);
     // Boss defeats leave a body instead of the enemy death burst and ring.
@@ -314,6 +315,7 @@ private:
         f32 m_RemainingRange = 0.0f;
         ProjectileKind m_Kind = ProjectileKind::SoulBolt;
         Faction m_Faction = Faction::Player;
+        bool m_VisualArrow = false;
     };
     struct CorpseSnap {
         u32 m_Id = 0;
@@ -387,6 +389,7 @@ private:
     std::vector<u32> m_GlowCorpses;
     std::unordered_map<u32, f32> m_GlintCooldown;
     std::unordered_map<u32, Vec2> m_BoltDrawOffset;
+    std::unordered_map<u32, Vec2> m_ArrowDrawOffsets;
 };
 
 } // namespace Rn

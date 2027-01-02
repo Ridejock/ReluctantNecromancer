@@ -274,11 +274,13 @@ protected:
                 }
                 m_UnitWalkTex[unit_.m_Id] = walk_;
             }
-            if (unit_.m_Attack.Enabled()) {
+            const std::string& attackSprite_ = unit_.m_RangedAttack.Enabled() ? unit_.m_RangedAttack.m_Sprite
+                                                                              : unit_.m_Attack.m_Sprite;
+            if (!attackSprite_.empty()) {
                 Emerald::AssetHandle<Emerald::Texture> attack_ =
-                    GetAssets().Load<Emerald::Texture>(unit_.m_Attack.m_Sprite, texOpts_);
+                    GetAssets().Load<Emerald::Texture>(attackSprite_, texOpts_);
                 if (!attack_) {
-                    EM_ERROR("Failed to load unit texture {}", unit_.m_Attack.m_Sprite);
+                    EM_ERROR("Failed to load unit texture {}", attackSprite_);
                     Quit();
                     return;
                 }
@@ -464,6 +466,7 @@ protected:
         m_Sprite.Observe(m_Campaign.GetSim().GetState(), m_Aim);
         m_UnitSprites.Start(m_UnitSpriteDef);
         m_UnitSprites.Observe(m_Campaign.GetSim().GetState(), &m_Campaign.GetSim().GetCatalog());
+        m_Effects.SetArrowDrawOffsets(m_UnitSprites.ArrowDrawOffsets());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Stage = g_Stage;
@@ -611,6 +614,7 @@ protected:
             }
         }
         m_UnitSprites.Observe(m_Campaign.GetSim().GetState(), &m_Campaign.GetSim().GetCatalog());
+        m_Effects.SetArrowDrawOffsets(m_UnitSprites.ArrowDrawOffsets());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
         m_Effects.Observe(m_Campaign.GetSim().GetState());
         m_Effects.Tick();
@@ -993,6 +997,26 @@ private:
                 frame_.m_Raise = true;
                 frame_.m_Aim = corpse_;
                 m_StageRaised = true;
+            }
+        } else if (m_Stage == CaptureStage::Archer && g_LifeShot == "archer-attack") {
+            // Each faction gets its own straight firing lane.
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            const Rn::Vec2 side_{-dir_.y, dir_.x};
+            const Rn::Vec2 crown_{Rn::Vec2{640.0f, 380.0f} - dir_ * 75.0f - side_ * 110.0f};
+            const Rn::Vec2 undead_{Rn::Vec2{640.0f, 380.0f} - dir_ * 75.0f + side_ * 110.0f};
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition(undead_ - dir_ * 125.0f);
+                frame_.m_Assault = true;
+                frame_.m_Aim = undead_ - dir_ * 170.0f + side_ * 170.0f;
+                const u32 a_ = sim_.DebugSpawn("crown_archer", crown_);
+                const u32 b_ = sim_.DebugSpawn("undead_archer", undead_);
+                const u32 at_ = sim_.DebugSpawn("undead_shieldbearer", crown_ + dir_ * 150.0f);
+                const u32 bt_ = sim_.DebugSpawn("crown_shieldbearer", undead_ + dir_ * 150.0f);
+                sim_.DebugForceTarget(a_, at_);
+                sim_.DebugForceTarget(b_, bt_);
+                sim_.DebugForceTarget(at_, 0);
+                sim_.DebugForceTarget(bt_, 0);
+                m_StageShotAt = 17;
             }
         } else if (m_Stage == CaptureStage::Archer) {
             const Rn::Vec2 dir_ = FacingDelta(g_Facing);
@@ -2104,7 +2128,7 @@ private:
     {
         for (const Rn::Projectile& bolt_ : state.m_Projectiles) {
             if (bolt_.m_Kind == Rn::ProjectileKind::Arrow) {
-                const Emerald::Vec2 p_ = ToEmerald(bolt_.m_Position);
+                const Emerald::Vec2 p_ = ToEmerald(m_UnitSprites.ArrowDrawPosition(bolt_));
                 const Emerald::Vec2 dir_ = Emerald::Vec2{bolt_.m_Velocity.x, bolt_.m_Velocity.y};
                 const f32 len_ = std::sqrt(dir_.x * dir_.x + dir_.y * dir_.y);
                 const Emerald::Vec2 n_ = len_ > 0.0f ? dir_ * (1.0f / len_) : Emerald::Vec2{1.0f, 0.0f};
