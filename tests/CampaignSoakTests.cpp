@@ -606,6 +606,7 @@ TEST(UnknownEncounterObjectiveAndSideFail)
       "stuck": {"ticks": 36, "minProgress": 1.5, "sidestep": 32}
     })");
     write_(dir_ / "campaign.json", R"({"encounters":["encounters/a.json"]})");
+    write_(dir_ / "stub.tmj", "{\n  \"width\": 200,\n  \"height\": 200,\n  \"tilewidth\": 1,\n  \"tileheight\": 1\n}\n");
     write_(dir_ / "tutorial.json", R"({
       "dismissHint": "PLACEHOLDER: X dismiss",
       "pauseTitle": "PLACEHOLDER: TUTORIALS",
@@ -624,6 +625,7 @@ TEST(UnknownEncounterObjectiveAndSideFail)
       "arena": {"width": 200, "height": 200},
       "player": {"unit": "necromancer", "x": 20, "y": 20},
       "bindingSlots": 3,
+      "terrain": "stub.tmj",
       "waves": [{"delay": 0.1, "spawns": [{"unit": "crown_infantry", "x": 40, "y": 40}]}]
     })");
     Rn::Catalog catalog_;
@@ -636,6 +638,7 @@ TEST(UnknownEncounterObjectiveAndSideFail)
       "arena": {"width": 200, "height": 200},
       "player": {"unit": "necromancer", "x": 20, "y": 20},
       "bindingSlots": 3,
+      "terrain": "stub.tmj",
       "waves": [{"delay": 0.1, "side": "up", "spawns": [{"unit": "crown_infantry", "x": 40, "y": 40}]}]
     })");
     CHECK(!Rn::LoadCatalog(dir_, catalog_, error_));

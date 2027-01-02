@@ -12,6 +12,7 @@
     "x": 320,
     "y": 360
   },
+  "terrain": "assets/terrain/burial_grounds_art_test.tmj",
   "bindingSlots": 3,
   "waves": [
     {
