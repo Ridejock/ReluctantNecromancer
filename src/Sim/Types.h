@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -89,6 +90,12 @@ enum class BattlePhase : u8 { Playing, Victory, Defeat };
 enum class UnitState : u8 { Idle, Seek, Attack, Windup, Reposition, Regroup, Hold, Rising, Dead };
 enum class ProjectileKind : u8 { SoulBolt, Arrow };
 
+struct PresenceDef {
+    // Center-to-center distance in pixels; strength is a fraction of the yielding soldier's speed.
+    f32 m_Radius = 0.0f;
+    f32 m_Strength = 0.0f;
+};
+
 struct UnitDef {
     std::string m_Id;
     UnitRole m_Role = UnitRole::Infantry;
@@ -109,6 +116,7 @@ struct UnitDef {
     f32 m_MinRange = 0.0f;
     f32 m_RepositionDistance = 0.0f;
     f32 m_Hysteresis = 0.0f;
+    std::optional<PresenceDef> m_Presence;
 };
 
 struct SoulBoltDef {

@@ -139,6 +139,8 @@ private:
     void FireArrow(Unit& unit, const Unit& target);
     void MoveUnits();
     void SeparateUnits();
+    void ApplyPresence();
+    void LimitPresenceMovement();
     void SoftPushAlliesFromPlayer();
     void ResolveAttacks();
     void UpdateProjectiles();
@@ -161,6 +163,9 @@ private:
     SimState m_State;
     SimState m_Start;
     bool m_Started = false;
+    // Scratch data for the separation step; only used when a unit definition has presence.
+    std::vector<Vec2> m_MoveStarts;
+    std::vector<bool> m_PresenceActive;
 };
 
 } // namespace Rn

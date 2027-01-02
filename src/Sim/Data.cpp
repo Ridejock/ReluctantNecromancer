@@ -294,7 +294,7 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                            {"id", "role", "faction", "health", "speed", "radius", "attackDamage",
                             "attackRange", "attackInterval", "aggroRange", "raisesTo", "slotCost",
                             "projectileSpeed", "projectileRadius", "windup", "preferredRange",
-                            "minRange", "repositionDistance", "hysteresis"},
+                            "minRange", "repositionDistance", "hysteresis", "presence"},
                            itemPath_, error))
             return false;
 
@@ -335,6 +335,23 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 return false;
             if (def_.m_RaisesTo.empty())
                 return Fail(error, itemPath_ + ".raisesTo", "raisesTo must not be empty");
+        }
+        if (item_.contains("presence")) {
+            const std::string presencePath_ = itemPath_ + ".presence";
+            const Json& presence_ = item_.at("presence");
+            PresenceDef value_;
+            if (!RequireObject(presence_, presencePath_, error) ||
+                !RejectUnknown(presence_, {"radius", "strength"}, presencePath_, error) ||
+                !ReadNumber(presence_, "radius", presencePath_, value_.m_Radius, error) ||
+                !ReadNumber(presence_, "strength", presencePath_, value_.m_Strength, error))
+                return false;
+            if (def_.m_Faction != Faction::Enemy)
+                return Fail(error, presencePath_, "presence is only valid on Crown enemy units");
+            if (value_.m_Radius <= def_.m_Radius)
+                return Fail(error, presencePath_ + ".radius", "must be greater than the unit radius");
+            if (value_.m_Strength <= 0.0f || value_.m_Strength > 1.0f)
+                return Fail(error, presencePath_ + ".strength", "must be in (0, 1]");
+            def_.m_Presence = value_;
         }
         if (!ReadInt(item_, "slotCost", itemPath_, def_.m_SlotCost, error, false))
             return false;
