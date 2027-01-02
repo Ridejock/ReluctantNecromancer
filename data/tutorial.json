@@ -1,0 +1,68 @@
+{
+  "placeholder": true,
+  "dismissHint": "PLACEHOLDER: X dismiss",
+  "pauseTitle": "PLACEHOLDER: TUTORIALS",
+  "pauseReplayHint": "PLACEHOLDER: 1-7 replay a prompt",
+  "pauseToggleHint": "PLACEHOLDER: T tutorials on/off",
+  "capacityIncrease": "PLACEHOLDER: BINDING CAPACITY {max}",
+  "panel": {
+    "width": 620,
+    "height": 72,
+    "marginX": 380,
+    "bottom": 168,
+    "textScale": 2,
+    "hintScale": 1,
+    "pauseScale": 2
+  },
+  "prompts": [
+    {
+      "id": "move_attack",
+      "text": "PLACEHOLDER: WASD move. Left click fires a soul bolt.",
+      "trigger": "playing",
+      "complete": "moved_and_fired",
+      "pause": false
+    },
+    {
+      "id": "raise_corpse",
+      "text": "PLACEHOLDER: Aim at the corpse and raise with right click.",
+      "trigger": "first_corpse",
+      "complete": "raised",
+      "pause": false
+    },
+    {
+      "id": "assault",
+      "text": "PLACEHOLDER: Press Q to Assault at the cursor.",
+      "trigger": "has_allies_in_combat",
+      "complete": "issued_assault",
+      "pause": false
+    },
+    {
+      "id": "recall",
+      "text": "PLACEHOLDER: Press E to Recall your undead.",
+      "trigger": "has_allies_in_combat",
+      "complete": "issued_recall",
+      "pause": false
+    },
+    {
+      "id": "at_capacity",
+      "text": "PLACEHOLDER: Army at capacity. Raise needs a free slot.",
+      "trigger": "at_capacity",
+      "complete": "raise_at_capacity",
+      "pause": false
+    },
+    {
+      "id": "release",
+      "text": "PLACEHOLDER: After victory, F releases the nearest ally.",
+      "trigger": "victory_with_allies",
+      "complete": "released",
+      "pause": false
+    },
+    {
+      "id": "continue",
+      "text": "PLACEHOLDER: Press Enter to continue.",
+      "trigger": "victory",
+      "complete": "continued",
+      "pause": false
+    }
+  ]
+}

@@ -52,6 +52,27 @@ bool Sim::StartWithRoster(const Catalog& catalog, const std::vector<RosterMember
                 m_Catalog.m_Encounter.m_PlayerUnit + "'";
         return false;
     }
+    i32 carriedSlots_ = 0;
+    for (const RosterMember& member_ : roster) {
+        const UnitDef* def_ = m_Catalog.FindUnit(member_.m_DefId);
+        if (def_ == nullptr) {
+            error = "roster: unresolved unit reference '" + member_.m_DefId + "'";
+            return false;
+        }
+        if (def_->m_Faction != Faction::Ally) {
+            error = "roster: '" + member_.m_DefId + "' is not an ally";
+            return false;
+        }
+        if (member_.m_Role != def_->m_Role) {
+            error = "roster: role mismatch for '" + member_.m_DefId + "'";
+            return false;
+        }
+        carriedSlots_ += def_->m_SlotCost;
+    }
+    if (carriedSlots_ > m_Catalog.m_Encounter.m_BindingSlots) {
+        error = "roster: carried slots exceed encounter binding capacity";
+        return false;
+    }
     Reset();
     SpawnCarriedArmy(roster);
     m_Start = m_State;
@@ -72,7 +93,6 @@ void Sim::Reset()
     }
     if (!m_Catalog.m_Encounter.m_Waves.empty())
         m_State.m_WaveWait = m_Catalog.m_Encounter.m_Waves.front().m_DelayTicks;
-    SetFeedback("WASD MOVE  LMB SOUL BOLT  RMB RAISE");
     m_Start = m_State;
 }
 
@@ -116,6 +136,7 @@ void Sim::Step(const InputFrame& input)
     TryOrders(input);
     TryRelease(input);
     UpdateAi();
+    RecoverStuck();
     MoveUnits();
     SeparateUnits();
     ResolveAttacks();
@@ -439,7 +460,7 @@ void Sim::TryRaise(const InputFrame& input)
 
     const i32 freeSlots_ = m_State.m_BindingMax - m_State.m_BindingUsed;
     if (freeSlots_ <= 0) {
-        SetFeedback("BINDING SLOTS FULL");
+        SetFeedback("ARMY AT CAPACITY");
         return;
     }
 
@@ -487,7 +508,7 @@ void Sim::TryRaise(const InputFrame& input)
         ++raised_;
     }
     if (raised_ == 0) {
-        SetFeedback("BINDING SLOTS FULL");
+        SetFeedback("ARMY AT CAPACITY");
         return;
     }
     RecountSlots();
@@ -1147,6 +1168,112 @@ void Sim::SeparateUnits()
     if (presence_)
         LimitPresenceMovement();
     ResolveSolids();
+}
+
+void Sim::DebugSetStuckRecovery(bool enabled)
+{
+    m_StuckRecovery = enabled;
+}
+
+void Sim::RecoverStuck()
+{
+    if (!m_StuckRecovery)
+        return;
+    const Unit* player_ = Player();
+    const StuckDef& stuck_ = m_Catalog.m_Combat.m_Stuck;
+    const f32 arenaW_ = m_Catalog.m_Encounter.m_ArenaWidth;
+    const f32 arenaH_ = m_Catalog.m_Encounter.m_ArenaHeight;
+    const f32 nudge_ = stuck_.m_Sidestep / static_cast<f32>(stuck_.m_Ticks);
+
+    auto againstWall_ = [&](const Unit& unit) {
+        const f32 pad_ = unit.m_Radius + 1.0f;
+        return unit.m_Position.x <= pad_ || unit.m_Position.y <= pad_ ||
+               unit.m_Position.x >= arenaW_ - pad_ || unit.m_Position.y >= arenaH_ - pad_;
+    };
+
+    for (Unit& unit_ : m_State.m_Units) {
+        if (!unit_.m_Alive || unit_.m_Faction != Faction::Ally) {
+            unit_.m_StuckTicks = 0;
+            unit_.m_StuckGoalDist = 0.0f;
+            unit_.m_RecoverTicks = 0;
+            continue;
+        }
+
+        if (unit_.m_RecoverTicks > 0) {
+            const Vec2 next_ = unit_.m_Position + unit_.m_RecoverDir * nudge_;
+            const Vec2 clamped_ = ClampToArena(next_, unit_.m_Radius);
+            const bool hitsWall_ = Distance(next_, clamped_) > 0.01f;
+            bool hitsPlayer_ = false;
+            if (player_ != nullptr && player_->m_Alive) {
+                const f32 minDist_ = player_->m_Radius + unit_.m_Radius;
+                hitsPlayer_ = Distance(clamped_, player_->m_Position) < minDist_;
+            }
+            if (!hitsWall_ && !hitsPlayer_)
+                unit_.m_Velocity += unit_.m_RecoverDir * (nudge_ / kSimDt);
+            --unit_.m_RecoverTicks;
+            continue;
+        }
+
+        const bool moving_ = unit_.m_State == UnitState::Seek || unit_.m_State == UnitState::Regroup ||
+                             unit_.m_State == UnitState::Reposition;
+        Vec2 goal_ = unit_.m_Position;
+        if (unit_.m_TargetId != 0) {
+            if (const Unit* target_ = FindUnit(unit_.m_TargetId))
+                goal_ = target_->m_Position;
+        } else if (unit_.m_State == UnitState::Regroup && player_ != nullptr) {
+            goal_ = player_->m_Position;
+        } else if (m_State.m_HasAssaultPoint) {
+            goal_ = m_State.m_AssaultPoint;
+        }
+        const Vec2 intoWall_ = goal_ - unit_.m_Position;
+        const f32 pad_ = unit_.m_Radius + 1.0f;
+        const bool pushingOut_ =
+            (unit_.m_Position.x <= pad_ && intoWall_.x < -0.5f) ||
+            (unit_.m_Position.x >= arenaW_ - pad_ && intoWall_.x > 0.5f) ||
+            (unit_.m_Position.y <= pad_ && intoWall_.y < -0.5f) ||
+            (unit_.m_Position.y >= arenaH_ - pad_ && intoWall_.y > 0.5f);
+        if (!moving_ || !againstWall_(unit_) || !pushingOut_) {
+            unit_.m_StuckTicks = 0;
+            unit_.m_StuckGoalDist = 0.0f;
+            unit_.m_StuckAnchor = unit_.m_Position;
+            continue;
+        }
+        const f32 dist_ = Distance(unit_.m_Position, goal_);
+        const f32 drifted_ = Distance(unit_.m_Position, unit_.m_StuckAnchor);
+        if (unit_.m_StuckGoalDist <= 0.0f || dist_ + stuck_.m_MinProgress < unit_.m_StuckGoalDist ||
+            drifted_ >= stuck_.m_MinProgress) {
+            unit_.m_StuckGoalDist = dist_;
+            unit_.m_StuckAnchor = unit_.m_Position;
+            unit_.m_StuckTicks = 0;
+            continue;
+        }
+        ++unit_.m_StuckTicks;
+        if (unit_.m_StuckTicks < stuck_.m_Ticks)
+            continue;
+
+        Vec2 dir_ = goal_ - unit_.m_Position;
+        if (LengthSquared(dir_) < 0.0001f)
+            dir_ = {1.0f, 0.0f};
+        else
+            dir_ = Normalize(dir_);
+        if (unit_.m_RecoverSign == 0.0f)
+            unit_.m_RecoverSign = (unit_.m_Id & 1u) != 0 ? 1.0f : -1.0f;
+        Vec2 side_{-dir_.y * unit_.m_RecoverSign, dir_.x * unit_.m_RecoverSign};
+        const Vec2 probe_ = unit_.m_Position + side_ * stuck_.m_Sidestep;
+        const Vec2 clampedProbe_ = ClampToArena(probe_, unit_.m_Radius);
+        bool bad_ = Distance(probe_, clampedProbe_) > 0.01f;
+        if (!bad_ && player_ != nullptr && player_->m_Alive &&
+            Distance(clampedProbe_, player_->m_Position) < player_->m_Radius + unit_.m_Radius)
+            bad_ = true;
+        if (bad_) {
+            unit_.m_RecoverSign = -unit_.m_RecoverSign;
+            side_ = {-dir_.y * unit_.m_RecoverSign, dir_.x * unit_.m_RecoverSign};
+        }
+        unit_.m_RecoverDir = side_;
+        unit_.m_RecoverTicks = stuck_.m_Ticks;
+        unit_.m_StuckTicks = 0;
+        unit_.m_StuckGoalDist = dist_;
+    }
 }
 
 void Sim::SoftPushAlliesFromPlayer()

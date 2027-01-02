@@ -77,7 +77,7 @@ Crowd handling in `data/combat.json`: `playerPassPush` 1.35, `allySoftPush` 18. 
 
 ### Test encounters
 
-These are M2 test fights, not Act I content. Each opens with one accessible Crown infantry recruit.
+These are M2 test fights, not Act I content. Each opens with one accessible Crown infantry recruit. Act I placeholder encounters reuse these layouts; see `docs/act1-and-tutorials.md`.
 
 **Encounter 1 — `m1_first_playable` (3 slots).** Unchanged M1 waves: one infantry, then four infantry from west and east.
 

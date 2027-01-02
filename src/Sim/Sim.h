@@ -31,6 +31,12 @@ struct Unit {
     u32 m_TargetId = 0;
     i32 m_RiseTicks = 0;
     i32 m_WindupTicks = 0;
+    i32 m_StuckTicks = 0;
+    f32 m_StuckGoalDist = 0.0f;
+    i32 m_RecoverTicks = 0;
+    f32 m_RecoverSign = 0.0f;
+    Vec2 m_RecoverDir;
+    Vec2 m_StuckAnchor;
     bool m_Repositioning = false;
     f32 m_ProjectileSpeed = 0.0f;
     f32 m_ProjectileRadius = 0.0f;
@@ -153,6 +159,7 @@ public:
     void DebugForceTarget(u32 unitId, u32 targetId);
     void DebugSetUnitIdentity(u32 id, u32 identity);
     void DebugSetLastProjectileFaction(Faction faction);
+    void DebugSetStuckRecovery(bool enabled);
 
     // Opt-in terrain collision for playtests. Empty (the default) leaves movement unchanged.
     // Kept across Start/Retry because it is configuration, not battle state.
@@ -175,6 +182,7 @@ private:
     void ApplyPresence();
     void LimitPresenceMovement();
     void SoftPushAlliesFromPlayer();
+    void RecoverStuck();
     void ResolveAttacks();
     void UpdateSweeps();
     void StrikeSweep(Unit& unit, const SweepDef& sweep);
@@ -214,6 +222,7 @@ private:
     std::vector<Vec2> m_MoveStarts;
     std::vector<bool> m_PresenceActive;
     std::vector<SolidFootprint> m_Solids;
+    bool m_StuckRecovery = true;
 };
 
 } // namespace Rn

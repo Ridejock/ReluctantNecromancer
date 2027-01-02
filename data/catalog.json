@@ -1,5 +1,6 @@
 {
   "units": "units.json",
   "combat": "combat.json",
-  "campaign": "campaign.json"
+  "campaign": "campaign.json",
+  "tutorial": "tutorial.json"
 }

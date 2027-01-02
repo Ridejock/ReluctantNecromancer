@@ -1,0 +1,38 @@
+{
+  "id": "act1_culling",
+  "title": "PLACEHOLDER: The Culling",
+  "placeholder": true,
+  "objective": "eliminate",
+  "arena": {
+    "width": 1280,
+    "height": 720
+  },
+  "player": {
+    "unit": "necromancer",
+    "x": 320,
+    "y": 360
+  },
+  "terrain": "assets/terrain/burial_grounds_art_test.tmj",
+  "bindingSlots": 3,
+  "waves": [
+    {
+      "delay": 1.2,
+      "side": "east",
+      "spawns": [
+        { "unit": "crown_infantry", "x": 980, "y": 360 }
+      ]
+    },
+    {
+      "delay": 2.0,
+      "requireRaise": true,
+      "raiseTimeout": 14,
+      "side": "mixed",
+      "spawns": [
+        { "unit": "crown_infantry", "x": 80, "y": 160 },
+        { "unit": "crown_infantry", "x": 80, "y": 560 },
+        { "unit": "crown_infantry", "x": 1200, "y": 160 },
+        { "unit": "crown_infantry", "x": 1200, "y": 560 }
+      ]
+    }
+  ]
+}

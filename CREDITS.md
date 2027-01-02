@@ -11,7 +11,7 @@ Developer: Ervin Ashley
 ## AI tools
 
 - Grok Bot: prepared the generic build, packaging and continuous integration setup.
-- Code for M0, M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass, the shieldbearer sprite pass and the Act I tilemap pass was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
+- Code for M0, M1, M2, the effects pass, the protagonist sprite pass, the infantry sprite pass, the shieldbearer sprite pass, the Act I tilemap pass and the M3 Act I foundations was written by AI coding agents (Grok Bot / Grok Build cloud agents) under Ervin's direction.
 
 ## Assets and other reused material
 

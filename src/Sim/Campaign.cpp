@@ -12,8 +12,12 @@ bool Campaign::Start(const Catalog& catalog, std::string& error)
         return false;
     }
     m_Complete = false;
-    m_Started = true;
-    return StartEncounter(0, {}, error);
+    m_Started = false;
+    m_CapacityIncreased = false;
+    m_PreviousCapacity = 0;
+    const bool ok_ = StartEncounter(0, {}, error);
+    m_Started = ok_;
+    return ok_;
 }
 
 bool Campaign::StartEncounter(i32 index, const std::vector<RosterMember>& roster, std::string& error)
@@ -22,10 +26,17 @@ bool Campaign::StartEncounter(i32 index, const std::vector<RosterMember>& roster
         error = "campaign.encounters: encounter index out of range";
         return false;
     }
+    const i32 previousCapacity_ = m_Started ? m_Sim.GetState().m_BindingMax : 0;
     m_EncounterIndex = index;
     m_EntryRoster = roster;
     m_Catalog.m_Encounter = m_Catalog.m_Encounters[static_cast<usize>(index)];
-    return m_Sim.StartWithRoster(m_Catalog, roster, error);
+    if (!m_Sim.StartWithRoster(m_Catalog, roster, error))
+        return false;
+    m_EntryHash = m_Sim.Hash();
+    m_PreviousCapacity = previousCapacity_;
+    m_CapacityIncreased =
+        previousCapacity_ > 0 && m_Sim.GetState().m_BindingMax > previousCapacity_;
+    return true;
 }
 
 bool Campaign::Advance(std::string& error)
@@ -34,6 +45,7 @@ bool Campaign::Advance(std::string& error)
         return false;
     if (m_EncounterIndex + 1 >= EncounterCount()) {
         m_Complete = true;
+        m_CapacityIncreased = false;
         return true;
     }
     const std::vector<RosterMember> roster_ = m_Sim.LivingBoundRoster();
@@ -48,6 +60,7 @@ void Campaign::Step(const InputFrame& input)
         std::string error_;
         if (!StartEncounter(m_EncounterIndex, m_EntryRoster, error_))
             return;
+        m_CapacityIncreased = false;
         return;
     }
     if (input.m_Continue && m_Sim.GetState().m_Phase == BattlePhase::Victory) {
@@ -56,6 +69,7 @@ void Campaign::Step(const InputFrame& input)
             return;
         return;
     }
+    m_CapacityIncreased = false;
     m_Sim.Step(input);
 }
 

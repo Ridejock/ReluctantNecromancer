@@ -1,7 +1,7 @@
 {
   "encounters": [
-    "encounters/m1_first_playable.json",
-    "encounters/m2_archer_test.json",
-    "encounters/m2_shieldbearer_test.json"
+    "encounters/act1_culling.json",
+    "encounters/act1_purge.json",
+    "encounters/act1_cemetery_road.json"
   ]
 }
