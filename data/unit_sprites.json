@@ -74,12 +74,15 @@
     "crown_archer": {
       "idle": "assets/sprites/crown_archer_idle.png",
       "walk": "assets/sprites/crown_archer_walk.png",
-      "characterHeight": 37
+      "characterHeight": 37,
+      "death": "assets/sprites/crown_archer_death.png"
     },
     "undead_archer": {
       "idle": "assets/sprites/undead_archer_idle.png",
       "walk": "assets/sprites/undead_archer_walk.png",
-      "characterHeight": 35
+      "characterHeight": 35,
+      "death": "assets/sprites/undead_archer_death.png",
+      "raise": "assets/sprites/undead_archer_raise.png"
     },
     "crown_shieldbearer": {
       "idle": "assets/sprites/crown_shieldbearer_idle.png",

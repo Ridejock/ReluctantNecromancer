@@ -2,7 +2,7 @@
 
 This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, the archer placeholders with the locked idle and walk sheets, and the shieldbearer placeholders with the locked idle, walk, and melee sheets. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
 
-Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md`, `docs/contracts/shieldbearer-sprite.md`, `docs/contracts/shieldbearer-walk.md`, `docs/contracts/shieldbearer-attack.md` and `docs/contracts/shieldbearer-lifecycle.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
+Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md`, `docs/contracts/shieldbearer-sprite.md`, `docs/contracts/shieldbearer-walk.md`, `docs/contracts/shieldbearer-attack.md`, `docs/contracts/shieldbearer-lifecycle.md` and `docs/contracts/archer-lifecycle.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
 
 ## Assets
 
@@ -27,6 +27,9 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-
 | `assets/sprites/crown_shieldbearer_death.png` | 96×48, fall then eligible corpse | 40×17 footprint |
 | `assets/sprites/undead_shieldbearer_death.png` | 48×48, transient defeat | 40×17 footprint |
 | `assets/sprites/undead_shieldbearer_raise.png` | 96×48, low then kneel | lifecycle anchor `(24, 39)` |
+| `assets/sprites/crown_archer_death.png` | 96×48, fall then eligible corpse | 38×18 footprint |
+| `assets/sprites/undead_archer_death.png` | 48×48, transient defeat | 38×18 footprint |
+| `assets/sprites/undead_archer_raise.png` | 96×48, low then kneel | lifecycle anchor `(24, 39)` |
 
 West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
 
@@ -66,6 +69,7 @@ Walk uses the same shared distance accumulator as the player. One of `walkFrames
 - Hit flashes use the same additive overlay as the player.
 - Health bars sit `characterHeight + healthBarPad` above the feet, so Crown bars sit slightly higher than Undead bars. Bars are thinner, and `hideFullHealthBar` hides a full-health bar.
 - Crown infantry corpses use the death sheet. The fall pose is cosmetic and lasts `fallMs`; the corpse is eligible immediately. Undead infantry show a transient defeat pose for `undeadDeathMs` and never become corpses. The 0.4 s infantry raise shows the low pose for 0–179 ms and the kneel from `raiseLowMs` until activation, then the directional idle. Lifecycle poses use anchor `(24, 39)`. Idle returns to `(24, 47)` at the same world position. Raise particles and the ground flash are dimmed and shrunk by `riseFxDim` while they overlap the rising unit. Presentation does not extend rise time.
+- Crown archer corpses, Undead archer defeats and Undead archer raises use the archer lifecycle sheets with the same anchors and timing as infantry and shieldbearers. These replace the archer placeholder corpse marker. Ervin approved the archer lifecycle and the revised Undead Shieldbearer kneel via the Game Art Director on 2027-01-01.
 - F2 draws collision circles at the feet, plus the existing ranges and targets.
 - Units Y-sort by feet. The player still draws on top of the army, with the warm foot ring.
 
@@ -87,6 +91,8 @@ ReluctantNecromancer --stage shieldbearerwalk --facing e --shot shieldbearer-wal
 ReluctantNecromancer --stage shieldbearermelee --facing e --shot shieldbearer-melee-e.png
 ReluctantNecromancer --stage shieldbearerlife --life raise --shot shieldbearer-raise.png
 ReluctantNecromancer --stage shieldbearerlife --life crowd --shot shieldbearer-life-crowd.png
+ReluctantNecromancer --stage archerlife --life raise --shot archer-raise.png
+ReluctantNecromancer --stage archerlife --life crowd --shot archer-life-crowd.png
 ```
 
 ## Tests

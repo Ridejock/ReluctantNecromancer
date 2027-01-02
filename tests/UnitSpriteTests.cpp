@@ -240,7 +240,8 @@ TEST(UnitSpriteJsonMissingInfantryFails)
                       "    \"crown_archer\": {\n"
                       "      \"idle\": \"assets/sprites/crown_archer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/crown_archer_walk.png\",\n"
-                      "      \"characterHeight\": 37\n"
+                      "      \"characterHeight\": 37,\n"
+                      "      \"death\": \"assets/sprites/crown_archer_death.png\"\n"
                       "    },\n",
                       ""));
     WriteFile(dir_ / "unit_sprites.json", text_);
@@ -289,7 +290,9 @@ TEST(UnitSpriteJsonOptionalShieldbearerOmittedLoads)
                       "    \"undead_archer\": {\n"
                       "      \"idle\": \"assets/sprites/undead_archer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/undead_archer_walk.png\",\n"
-                      "      \"characterHeight\": 35\n"
+                      "      \"characterHeight\": 35,\n"
+                      "      \"death\": \"assets/sprites/undead_archer_death.png\",\n"
+                      "      \"raise\": \"assets/sprites/undead_archer_raise.png\"\n"
                       "    },\n"
                       "    \"crown_shieldbearer\": {\n"
                       "      \"idle\": \"assets/sprites/crown_shieldbearer_idle.png\",\n"
@@ -319,7 +322,9 @@ TEST(UnitSpriteJsonOptionalShieldbearerOmittedLoads)
                       "    \"undead_archer\": {\n"
                       "      \"idle\": \"assets/sprites/undead_archer_idle.png\",\n"
                       "      \"walk\": \"assets/sprites/undead_archer_walk.png\",\n"
-                      "      \"characterHeight\": 35\n"
+                      "      \"characterHeight\": 35,\n"
+                      "      \"death\": \"assets/sprites/undead_archer_death.png\",\n"
+                      "      \"raise\": \"assets/sprites/undead_archer_raise.png\"\n"
                       "    }\n"));
     WriteFile(dir_ / "unit_sprites.json", text_);
     Rn::UnitSpriteAtlasDef def_;
@@ -2512,6 +2517,88 @@ TEST(ShieldbearerDeathAndRaiseFollowLifecycleRules)
         rising_ = nullptr;
         for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
             if (unit_.m_Alive && unit_.m_DefId == "undead_shieldbearer")
+                rising_ = &unit_;
+        }
+    }
+    CHECK(sawKneel_);
+    CHECK(rising_ != nullptr);
+    CHECK(rising_->m_State != Rn::UnitState::Rising);
+    CHECK(!sprites_.RaisePose(*rising_, riseTicks_, pose_));
+}
+
+TEST(ArcherDeathAndRaiseFollowLifecycleRules)
+{
+    const auto def_ = LoadUnitSpritesOrDie();
+    CHECK(def_.Find("crown_archer")->m_Death == "assets/sprites/crown_archer_death.png");
+    CHECK(def_.Find("crown_archer")->m_Raise.empty());
+    CHECK(def_.Find("undead_archer")->m_Death == "assets/sprites/undead_archer_death.png");
+    CHECK(def_.Find("undead_archer")->m_Raise == "assets/sprites/undead_archer_raise.png");
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(LoadCatalogOrDie(), error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+    const u32 crown_ = sim_.DebugSpawn("crown_archer", {430.0f, 360.0f});
+    const u32 undead_ = sim_.DebugSpawn("undead_archer", {436.0f, 360.0f});
+    sprites_.Observe(sim_.GetState());
+    sim_.DebugDamage(crown_, 100);
+    sim_.DebugDamage(undead_, 100);
+    sim_.Step({});
+    sprites_.Observe(sim_.GetState());
+    CHECK_EQ(sim_.CountEligibleCorpses(), 1);
+    CHECK_EQ(static_cast<i32>(sim_.GetState().m_Corpses.size()), 1);
+    CHECK(sim_.GetState().m_Corpses.front().m_SourceUnit == "crown_archer");
+    Rn::SpritePose pose_{};
+    CHECK(sprites_.CorpsePose(sim_.GetState().m_Corpses.front(), sim_.GetState().m_Tick, pose_));
+    CHECK_EQ(pose_.m_Column, 0);
+    CHECK(sprites_.HasUndeadDeath(undead_));
+    CHECK(sprites_.UndeadDeathDefId(undead_) == "undead_archer");
+    const i32 deathTicks_ = Rn::SecondsToTicks(0.700f);
+    for (int i_ = 0; i_ < deathTicks_ + 2; ++i_) {
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+    }
+    CHECK(!sprites_.HasUndeadDeath(undead_));
+    CHECK(sprites_.CorpsePose(sim_.GetState().m_Corpses.front(), sim_.GetState().m_Tick, pose_));
+    CHECK_EQ(pose_.m_Column, 1);
+
+    const Rn::Vec2 corpsePos_ = sim_.GetState().m_Corpses.front().m_Position;
+    sim_.DebugSetPlayerPosition({corpsePos_.x - 28.0f, corpsePos_.y});
+    Rn::InputFrame raise_;
+    raise_.m_Raise = true;
+    raise_.m_Aim = corpsePos_;
+    sim_.Step(raise_);
+    sprites_.Observe(sim_.GetState());
+    CHECK(sim_.GetState().m_Corpses.front().m_Consumed);
+    CHECK(sprites_.CorpseHiddenByRise(sim_.GetState(), sim_.GetState().m_Corpses.front()));
+    const Rn::Unit* rising_ = nullptr;
+    for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+        if (unit_.m_Alive && unit_.m_DefId == "undead_archer" &&
+            unit_.m_State == Rn::UnitState::Rising)
+            rising_ = &unit_;
+    }
+    CHECK(rising_ != nullptr);
+    if (rising_ == nullptr)
+        return;
+    const i32 riseTicks_ = sim_.GetCatalog().m_Combat.m_Raise.m_RiseTicks;
+    CHECK(sprites_.RaisePose(*rising_, riseTicks_, pose_));
+    CHECK_EQ(pose_.m_Column, 0);
+    bool sawKneel_ = false;
+    while (rising_ != nullptr && rising_->m_State == Rn::UnitState::Rising) {
+        const i32 elapsedMs_ = ((riseTicks_ - rising_->m_RiseTicks) * 1000) / Rn::kSimHz;
+        CHECK(sprites_.RaisePose(*rising_, riseTicks_, pose_));
+        if (elapsedMs_ < 180)
+            CHECK_EQ(pose_.m_Column, 0);
+        else {
+            CHECK_EQ(pose_.m_Column, 1);
+            sawKneel_ = true;
+        }
+        sim_.Step({});
+        sprites_.Observe(sim_.GetState());
+        rising_ = nullptr;
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            if (unit_.m_Alive && unit_.m_DefId == "undead_archer")
                 rising_ = &unit_;
         }
     }
