@@ -27,7 +27,7 @@ python tools/check_package.py build/release/ReluctantNecromancer-0.1.0-windows-x
 
 Use the `debug` preset in place of `release` for development.
 
-Effects tuning and capture flags are in `docs/effects.md`. Protagonist sprite tuning and capture flags are in `docs/player-sprite.md`. Infantry sprite tuning and capture flags are in `docs/unit-sprites.md`. The approved Royal Commander idle preview, with its own 64×64 cells, is also documented there. Headless simulation tests do not need a window:
+Effects tuning and capture flags are in `docs/effects.md`. Protagonist sprite tuning and capture flags are in `docs/player-sprite.md`. Infantry sprite tuning and capture flags are in `docs/unit-sprites.md`. The approved Royal Commander and Royal Priestess idle previews, with their own 64×64 cells, are also documented there. Headless simulation tests do not need a window:
 
 ```powershell
 .\build\release\bin\ReluctantNecromancerTests.exe

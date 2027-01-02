@@ -49,7 +49,16 @@
     "royal_commander": {
       "previewOnly": true,
       "idle": "assets/sprites/royal_commander_idle.png",
-      "characterHeight": 50,
+      "characterHeight": 58,
+      "cellWidth": 64,
+      "cellHeight": 64,
+      "anchorX": 32,
+      "anchorY": 63
+    },
+    "royal_priestess": {
+      "previewOnly": true,
+      "idle": "assets/sprites/royal_priestess_idle.png",
+      "characterHeight": 48,
       "cellWidth": 64,
       "cellHeight": 64,
       "anchorX": 32,

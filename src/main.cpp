@@ -214,6 +214,14 @@ protected:
                 preview_.m_RaisesTo.clear();
                 m_Catalog.m_Units.push_back(preview_);
             }
+            const Rn::UnitDef* priestessBase_ = m_Catalog.FindUnit("crown_infantry");
+            if (g_LifeShot.rfind("priestess-", 0) == 0 &&
+                m_Catalog.FindUnit("royal_priestess") == nullptr && priestessBase_ != nullptr) {
+                Rn::UnitDef preview_ = *priestessBase_;
+                preview_.m_Id = "royal_priestess";
+                preview_.m_RaisesTo.clear();
+                m_Catalog.m_Units.push_back(preview_);
+            }
             for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
                 if (unit_.m_Role == Rn::UnitRole::Player)
                     continue;
@@ -881,6 +889,68 @@ private:
                     for (const Placement& placement_ : crowd_)
                         placements_.push_back({placement_.m_Unit, 620.0f + spacing_ * placement_.m_X,
                                                380.0f + spacing_ * placement_.m_Y});
+                }
+                if (g_LifeShot == "priestess-crowd") {
+                    placements_ = {
+                        {"crown_archer", 570.0f, 334.0f},
+                        {"undead_shieldbearer", 606.0f, 328.0f},
+                        {"crown_infantry", 644.0f, 326.0f},
+                        {"crown_shieldbearer", 534.0f, 366.0f},
+                        {"crown_infantry", 573.0f, 364.0f},
+                        {"undead_archer", 620.0f, 352.0f},
+                        {"undead_infantry", 680.0f, 350.0f},
+                        {"undead_archer", 532.0f, 400.0f},
+                        {"royal_priestess", 600.0f, 380.0f},
+                        {"royal_commander", 646.0f, 376.0f},
+                        {"crown_infantry", 688.0f, 388.0f},
+                        {"undead_infantry", 558.0f, 414.0f},
+                        {"crown_shieldbearer", 604.0f, 420.0f},
+                        {"undead_shieldbearer", 648.0f, 416.0f},
+                        {"crown_archer", 690.0f, 424.0f},
+                    };
+                } else if (g_LifeShot == "priestess-dense") {
+                    placements_ = {
+                        {"crown_archer", 566.0f, 344.0f},
+                        {"undead_shieldbearer", 598.0f, 340.0f},
+                        {"crown_infantry", 632.0f, 338.0f},
+                        {"crown_shieldbearer", 546.0f, 370.0f},
+                        {"crown_infantry", 578.0f, 366.0f},
+                        {"undead_archer", 622.0f, 356.0f},
+                        {"undead_infantry", 668.0f, 360.0f},
+                        {"royal_priestess", 600.0f, 380.0f},
+                        {"royal_commander", 642.0f, 378.0f},
+                        {"undead_archer", 552.0f, 394.0f},
+                        {"crown_infantry", 594.0f, 394.0f},
+                        {"undead_shieldbearer", 616.0f, 392.0f},
+                        {"undead_infantry", 570.0f, 416.0f},
+                        {"crown_shieldbearer", 606.0f, 422.0f},
+                        {"crown_archer", 650.0f, 408.0f},
+                    };
+                } else if (g_LifeShot == "priestess-lineup") {
+                    placements_ = {
+                        {"crown_infantry", 470.0f, 400.0f},
+                        {"crown_archer", 514.0f, 400.0f},
+                        {"crown_shieldbearer", 558.0f, 400.0f},
+                        {"royal_priestess", 604.0f, 400.0f},
+                        {"royal_commander", 656.0f, 400.0f},
+                        {"undead_infantry", 706.0f, 400.0f},
+                        {"undead_archer", 750.0f, 400.0f},
+                        {"undead_shieldbearer", 794.0f, 400.0f},
+                    };
+                } else if (g_LifeShot == "priestess-behind") {
+                    placements_ = {
+                        {"royal_priestess", 600.0f, 380.0f},
+                        {"crown_infantry", 588.0f, 368.0f},
+                        {"undead_shieldbearer", 612.0f, 368.0f},
+                        {"royal_commander", 656.0f, 380.0f},
+                    };
+                } else if (g_LifeShot == "priestess-front") {
+                    placements_ = {
+                        {"crown_infantry", 588.0f, 392.0f},
+                        {"undead_shieldbearer", 612.0f, 392.0f},
+                        {"royal_priestess", 600.0f, 380.0f},
+                        {"royal_commander", 656.0f, 380.0f},
+                    };
                 }
                 for (const Placement& placement_ : placements_) {
                     const Rn::Vec2 position_{std::round(placement_.m_X), std::round(placement_.m_Y)};

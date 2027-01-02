@@ -31,6 +31,9 @@ Original ImageGen Royal Commander concept by Dot during the jam, referencing the
 ## Director revision (Jan 1, 2027, approved by Ervin)
 South greave cleanup only: 80 px changed within x24–39/y50–59 using the existing steel ramp (#5B5450, #817671, #A3948B, #C8BDB0) plus #291615 for a continuous dark gap between the legs. Opaque mask unchanged; same 19 colours; East and North untouched. Helmet and crest deliberately unchanged until the crowd test (a plume is the fallback if he gets lost in a crowd). The pre-cleanup candidate is boss_review/idle.png.
 
+## Revision: helmet plume (Jan 1, 2027, approved by Ervin)
+The in-engine crowd test (PR #10) showed him blending into dense Crown crowds, especially in grayscale. He now has a pale horsehair plume (#C8BDB0 main, #A3948B shade, #1C0F0F outline) curving toward screen-left in S/N and swept back in E. Rows 14–63 are byte-identical to the previous sheet (the 50 px body is unchanged); the art now starts at row 6, so the total height is 58 px. Cell 64×64 and anchor (32,63) are unchanged. Each cell is one 4-connected shape, binary alpha, with no new colours. The previous sheet is in _superseded_commander_idle_v1/.
+
 ## Integration
 
-Ervin approved this Royal Commander idle sheet on 2027-01-01. `assets/sprites/royal_commander_idle.png` is an unchanged copy; SHA-256 `9fe93fea5a3ffd2f33f5de6701b83ae04b483001a0eaa758b4360031d4f9c512`.
+Ervin approved the latest revision of this idle sheet on 2027-01-01. The latest revision supersedes earlier pending-approval notes and measurements where they differ. `assets/sprites/royal_commander_idle.png` is an unchanged copy; SHA-256 `4bd9f81dbf10f9866e6dd0030b27a92adccfc7346195d21dc647854cae7cb88e`.
