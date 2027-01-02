@@ -49,6 +49,9 @@
     "royal_commander": {
       "previewOnly": true,
       "idle": "assets/sprites/royal_commander_idle.png",
+      "walk": "assets/sprites/royal_commander_walk.png",
+      "walkPixelsPerFrame": 12.6,
+      "note": "Preview tuning only: 12.6 px/frame = 105 px/s stand-in (Crown infantry) x 120 ms. Retune to the real speed when this becomes a gameplay unit.",
       "characterHeight": 58,
       "cellWidth": 64,
       "cellHeight": 64,
@@ -58,6 +61,9 @@
     "royal_priestess": {
       "previewOnly": true,
       "idle": "assets/sprites/royal_priestess_idle.png",
+      "walk": "assets/sprites/royal_priestess_walk.png",
+      "walkPixelsPerFrame": 8.4,
+      "note": "Preview tuning only: 8.4 px/frame = 105 px/s stand-in (Crown infantry) x 80 ms. Retune to the real speed when this becomes a gameplay unit.",
       "characterHeight": 48,
       "cellWidth": 64,
       "cellHeight": 64,

@@ -2906,7 +2906,7 @@ TEST(RoyalCommanderIdleUsesUnitAndSheetGeometry)
     CHECK_EQ(cell_.m_Scale, 1);
     CHECK_EQ(commander_->m_CharacterHeight, 58);
     CHECK(commander_->m_Idle == "assets/sprites/royal_commander_idle.png");
-    CHECK(commander_->m_Walk.empty());
+    CHECK(commander_->m_Walk == "assets/sprites/royal_commander_walk.png");
     CHECK(!commander_->m_Attack.Enabled());
     CHECK(commander_->m_Death.empty());
     CHECK(commander_->m_Raise.empty());
@@ -2951,11 +2951,11 @@ TEST(RoyalCommanderIdleUsesUnitAndSheetGeometry)
 
     Rn::UnitSpriteAtlasDef changed_;
     const std::string marker_ = "\"previewOnly\": true,";
-    CHECK(load_(marker_, marker_ + "\n      \"sheetGeometry\": { \"walk\": { \"cellWidth\": 80, "
+    CHECK(load_(marker_, marker_ + "\n      \"sheetGeometry\": { \"death\": { \"cellWidth\": 80, "
                 "\"cellHeight\": 72, \"anchorX\": 40, \"anchorY\": 70 } },", changed_));
     if (changed_.Find("royal_commander") != nullptr) {
         const Rn::SpriteCell walk_ =
-            changed_.CellFor(*changed_.Find("royal_commander"), Rn::SpriteSheet::Walk);
+            changed_.CellFor(*changed_.Find("royal_commander"), Rn::SpriteSheet::Death);
         CHECK_EQ(walk_.m_Width, 80);
         CHECK_EQ(walk_.m_Height, 72);
         CHECK_EQ(walk_.m_AnchorX, 40);
@@ -3002,8 +3002,14 @@ TEST(RoyalCommanderMissingWalkAndAttackUseIdle)
     Rn::Sim sim_;
     std::string error_;
     CHECK(sim_.Start(catalog_, error_));
+    // The shipped Commander now has walk art; remove it here to test the fallback.
+    Rn::UnitSpriteAtlasDef missing_ = LoadUnitSpritesOrDie();
+    for (Rn::UnitSpriteDef& unit_ : missing_.m_Units) {
+        if (unit_.m_Id == "royal_commander")
+            unit_.m_Walk.clear();
+    }
     Rn::UnitSprites sprites_;
-    sprites_.Start(LoadUnitSpritesOrDie());
+    sprites_.Start(missing_);
     const u32 id_ = sim_.DebugSpawn("royal_commander", {700.0f, 360.0f});
     Rn::SimState state_ = sim_.GetState();
     sprites_.Observe(state_);
@@ -3027,7 +3033,7 @@ TEST(RoyalCommanderMissingWalkAndAttackUseIdle)
         {{-12.0f, 0.0f}, 1, true},
     };
     for (const Direction& direction_ : directions_) {
-        sprites_.Start(LoadUnitSpritesOrDie());
+        sprites_.Start(missing_);
         find_(state_).m_State = Rn::UnitState::Idle;
         sprites_.Observe(state_);
         for (int i_ = 0; i_ < 120; ++i_) {
@@ -3075,6 +3081,8 @@ TEST(RoyalCommanderArtDoesNotDriveGameplay)
         ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
     CHECK(ReplaceOnce(alternateText_, "assets/sprites/royal_commander_idle.png",
                       "assets/sprites/crown_infantry_idle.png"));
+    CHECK(ReplaceOnce(alternateText_, "assets/sprites/royal_commander_walk.png",
+                      "assets/sprites/crown_infantry_walk.png"));
     CHECK(ReplaceOnce(alternateText_, "\"characterHeight\": 58", "\"characterHeight\": 20"));
     CHECK(ReplaceOnce(alternateText_, "\"cellWidth\": 64", "\"cellWidth\": 48"));
     CHECK(ReplaceOnce(alternateText_, "\"cellHeight\": 64", "\"cellHeight\": 48"));
@@ -3141,7 +3149,7 @@ TEST(RoyalPriestessIdleIsPreviewOnly)
     CHECK_EQ(cell_.m_Scale, 1);
     CHECK_EQ(priestess_->m_CharacterHeight, 48);
     CHECK(priestess_->m_Idle == "assets/sprites/royal_priestess_idle.png");
-    CHECK(priestess_->m_Walk.empty());
+    CHECK(priestess_->m_Walk == "assets/sprites/royal_priestess_walk.png");
     CHECK(!priestess_->m_Attack.Enabled());
     CHECK(priestess_->m_Death.empty());
     CHECK(priestess_->m_Raise.empty());
@@ -3175,4 +3183,106 @@ TEST(RoyalPriestessIdleIsPreviewOnly)
     CHECK(sprites_.Pose(id_).m_Sheet == Rn::SpriteSheet::Idle);
     sim_.DebugDamage(id_, 100000);
     CHECK(sim_.GetState().m_Corpses.empty());
+}
+
+TEST(RoyalBossWalksAdvanceByDistanceAndStopToIdle)
+{
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    const std::array<Rn::Vec2, 4> dirs_{Rn::Vec2{0.0f, 1.0f}, Rn::Vec2{1.0f, 0.0f},
+                                        Rn::Vec2{0.0f, -1.0f}, Rn::Vec2{-1.0f, 0.0f}};
+    struct Boss {
+        const char* m_Id;
+        f32 m_PixelsPerFrame;
+    };
+    const std::array<Boss, 3> units_{Boss{"royal_commander", 12.6f},
+                                     Boss{"royal_priestess", 8.4f},
+                                     Boss{"crown_infantry", def_.m_WalkPixelsPerFrame}};
+    for (const Boss& boss_ : units_) {
+        const Rn::UnitSpriteDef* sprite_ = def_.Find(boss_.m_Id);
+        CHECK(sprite_ != nullptr);
+        if (sprite_ == nullptr)
+            return;
+        if (std::string(boss_.m_Id) != "crown_infantry") {
+            CHECK(sprite_->m_WalkPixelsPerFrame.has_value());
+            const Rn::SpriteCell cell_ = def_.CellFor(*sprite_, Rn::SpriteSheet::Walk);
+            CHECK_EQ(cell_.m_Width, 64);
+            CHECK_EQ(cell_.m_Height, 64);
+            CHECK_EQ(cell_.m_AnchorX, 32);
+            CHECK_EQ(cell_.m_AnchorY, 63);
+        } else {
+            CHECK(!sprite_->m_WalkPixelsPerFrame.has_value());
+        }
+        for (Rn::usize d_ = 0; d_ < dirs_.size(); ++d_) {
+            Rn::Catalog catalog_ = LoadCatalogOrDie();
+            const Rn::UnitDef base_ = *catalog_.FindUnit("crown_infantry");
+            if (catalog_.FindUnit(boss_.m_Id) == nullptr) {
+                Rn::UnitDef preview_ = base_;
+                preview_.m_Id = boss_.m_Id;
+                catalog_.m_Units.push_back(preview_);
+            }
+            Rn::Sim sim_;
+            std::string error_;
+            CHECK(sim_.Start(catalog_, error_));
+            Rn::Vec2 position_{600.0f, 360.0f};
+            const u32 id_ = sim_.DebugSpawn(boss_.m_Id, position_);
+            CHECK(id_ != 0);
+            sim_.DebugForceTarget(id_, 0);
+            Rn::UnitSprites sprites_;
+            sprites_.Start(def_);
+            const Rn::SpriteFacing facing_ = static_cast<Rn::SpriteFacing>(d_);
+            sprites_.DebugAttack(id_, position_, position_ + dirs_[d_]);
+            f32 distance_ = 0.0f;
+            for (i32 tick_ = 0; tick_ < 64; ++tick_) {
+                position_ += dirs_[d_] * (base_.m_Speed * Rn::kSimDt);
+                sim_.DebugSetUnitPosition(id_, position_);
+                distance_ += base_.m_Speed * Rn::kSimDt;
+                const Rn::u64 hash_ = sim_.Hash();
+                sprites_.Observe(sim_.GetState());
+                CHECK_EQ(sim_.Hash(), hash_);
+                const Rn::SpritePose pose_ = sprites_.Pose(id_);
+                CHECK(pose_.m_Sheet == Rn::SpriteSheet::Walk);
+                CHECK_EQ(pose_.m_Column,
+                         static_cast<i32>(distance_ / boss_.m_PixelsPerFrame) % def_.m_WalkFrames);
+                CHECK_EQ(pose_.m_Row, Rn::WalkSpritePose(facing_, 0).m_Row);
+                CHECK_EQ(pose_.m_FlipX, facing_ == Rn::SpriteFacing::West);
+            }
+            sprites_.Observe(sim_.GetState());
+            CHECK(sprites_.Pose(id_).m_Sheet == Rn::SpriteSheet::Idle);
+            CHECK_EQ(sprites_.Pose(id_).m_Column, Rn::IdleSpritePose(facing_).m_Column);
+            CHECK_EQ(sprites_.Pose(id_).m_FlipX, Rn::IdleSpritePose(facing_).m_FlipX);
+
+            const Rn::usize next_ = (d_ + 1) % dirs_.size();
+            sprites_.DebugAttack(id_, position_, position_ + dirs_[next_]);
+            sprites_.Observe(sim_.GetState());
+            const Rn::SpritePose turned_ = sprites_.Pose(id_);
+            const Rn::SpritePose expected_ =
+                Rn::IdleSpritePose(static_cast<Rn::SpriteFacing>(next_));
+            CHECK(turned_.m_Sheet == Rn::SpriteSheet::Idle);
+            CHECK_EQ(turned_.m_Column, expected_.m_Column);
+            CHECK_EQ(turned_.m_FlipX, expected_.m_FlipX);
+            position_ += dirs_[next_] * (base_.m_Speed * Rn::kSimDt);
+            sim_.DebugSetUnitPosition(id_, position_);
+            sprites_.Observe(sim_.GetState());
+            CHECK(sprites_.Pose(id_).m_Sheet == Rn::SpriteSheet::Walk);
+        }
+    }
+}
+
+TEST(UnitSpriteWalkDistanceOverrideRejectsInvalidValues)
+{
+    const std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-boss-walk-sprite";
+    std::filesystem::create_directories(dir_);
+    const auto path_ = dir_ / "unit_sprites.json";
+    const Rn::Catalog catalog_ = LoadCatalogOrDie();
+    for (const char* value_ : {"0", "-1", "\"fast\"", "null"}) {
+        std::string changedText_ = text_;
+        CHECK(ReplaceOnce(changedText_, "\"walkPixelsPerFrame\": 12.6",
+                          std::string("\"walkPixelsPerFrame\": ") + value_));
+        WriteFile(path_, changedText_);
+        Rn::UnitSpriteAtlasDef def_;
+        std::string error_;
+        CHECK(!Rn::LoadUnitSprites(path_, RN_ROOT_DIR, catalog_, def_, error_));
+        CHECK(error_.find("royal_commander.walkPixelsPerFrame") != std::string::npos);
+    }
 }
