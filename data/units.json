@@ -21,6 +21,16 @@
       "invocationMs": 540,
       "releaseMs": 100,
       "recoveryMs": 300
+    },
+    "divine_severance": {
+      "kind": "severance",
+      "radius": 80,
+      "stunMs": 2000,
+      "cooldownMs": 12000,
+      "gatherMs": 200,
+      "channelMs": 1000,
+      "releaseMs": 120,
+      "recoveryMs": 450
     }
   },
   "units": [

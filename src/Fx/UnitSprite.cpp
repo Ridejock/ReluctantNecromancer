@@ -83,6 +83,11 @@ SpritePose UnitSprites::Pose(u32 unitId) const
         pose_.m_Sheet = SpriteSheet::GroundCast;
         return pose_;
     }
+    if (it_->second.m_SeveranceColumn >= 0) {
+        SpritePose pose_ = AttackSpritePose(it_->second.m_Facing, it_->second.m_SeveranceColumn);
+        pose_.m_Sheet = SpriteSheet::Severance;
+        return pose_;
+    }
     if (it_->second.m_AttackColumn >= 0)
         return AttackSpritePose(it_->second.m_Facing, it_->second.m_AttackColumn);
     if (it_->second.m_Walking && it_->second.m_HasWalk && !it_->second.m_HoldIdle)
@@ -306,6 +311,29 @@ SpritePoint GroundCastRingAnchor(const SpritePose& pose)
     return anchor_;
 }
 
+// Severance sheet columns: gather, channel A, channel B, release, recovery.
+i32 SeveranceSpriteColumn(const Unit& unit, const SeveranceDef& severance, i32 frameMs)
+{
+    switch (unit.m_SeverancePhase) {
+    case SeverancePhase::Gather:
+        return 0;
+    case SeverancePhase::Channel: {
+        // Display only: A from the channel start, one switch to B at the tick nearest
+        // frameMs, then B until release.
+        const i64 elapsed_ = MaxI(0, severance.m_ChannelTicks - unit.m_SeveranceTicks);
+        const i64 switchTick_ = (static_cast<i64>(frameMs) * kSimHz + 500) / 1000;
+        return elapsed_ >= switchTick_ ? 2 : 1;
+    }
+    case SeverancePhase::Release:
+        return 3;
+    case SeverancePhase::Recovery:
+        return 4;
+    case SeverancePhase::None:
+        break;
+    }
+    return -1;
+}
+
 SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool reduced)
 {
     f32 t_ = 0.0f;
@@ -376,6 +404,20 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
                                  ? (dir_.x > 0.0f ? SpriteFacing::East : SpriteFacing::West)
                                  : (dir_.y > 0.0f ? SpriteFacing::South : SpriteFacing::North);
         }
+        pose_.m_SeveranceColumn = -1;
+        if (sprite_ != nullptr && !sprite_->m_Severance.empty() &&
+            unit_.m_SeverancePhase != SeverancePhase::None) {
+            const UnitDef* def_ = catalog != nullptr ? catalog->FindUnit(unit_.m_DefId) : nullptr;
+            const SeveranceDef fallback_;
+            const SeveranceDef& severance_ =
+                def_ != nullptr && def_->m_Severance ? *def_->m_Severance : fallback_;
+            pose_.m_SeveranceColumn = SeveranceSpriteColumn(unit_, severance_, sprite_->m_SeveranceChannelFrameMs);
+            // Face the locked target direction.
+            const Vec2 dir_ = unit_.m_SeveranceDirection;
+            pose_.m_Facing = std::abs(dir_.x) > std::abs(dir_.y)
+                                 ? (dir_.x > 0.0f ? SpriteFacing::East : SpriteFacing::West)
+                                 : (dir_.y > 0.0f ? SpriteFacing::South : SpriteFacing::North);
+        }
         const i32 prevColumn_ = pose_.m_AttackColumn;
         if (sprite_ != nullptr) {
             pose_.m_HasWalk = !sprite_->m_Walk.empty();
@@ -384,7 +426,8 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
             ApplyAttack(pose_, unit_, state, *sprite_);
         }
         const SpriteFacing facingBefore_ = pose_.m_Facing;
-        if (hadPose_ && pose_.m_SweepColumn < 0 && pose_.m_GroundColumn < 0) {
+        if (hadPose_ && pose_.m_SweepColumn < 0 && pose_.m_GroundColumn < 0 &&
+            pose_.m_SeveranceColumn < 0) {
             const bool windup_ = unit_.m_State == UnitState::Windup || pose_.m_AttackColumn == 0;
             const bool windupStart_ = (pose_.m_AttackColumn == 0 && prevColumn_ != 0) ||
                                       (unit_.m_State == UnitState::Windup && !pose_.m_WasWindup);

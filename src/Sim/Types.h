@@ -118,10 +118,24 @@ struct GroundDef {
     i32 m_RecoveryTicks = 18;
 };
 
+enum class SeverancePhase : u8 { None, Gather, Channel, Release, Recovery };
+
+// Divine Severance cast. Timings are in simulation ticks. No damage.
+struct SeveranceDef {
+    f32 m_Radius = 80.0f;
+    i32 m_StunTicks = 120;
+    i32 m_CooldownTicks = 720;
+    i32 m_GatherTicks = 12;
+    i32 m_ChannelTicks = 60;
+    i32 m_ReleaseTicks = 7;
+    i32 m_RecoveryTicks = 27;
+};
+
 struct AttackTypeDef {
     std::string m_Id;
     SweepDef m_Sweep;
     std::optional<GroundDef> m_Ground;
+    std::optional<SeveranceDef> m_Severance;
 };
 
 // The hit area and the telegraph share this geometry.
@@ -176,6 +190,7 @@ struct UnitDef {
     std::optional<PresenceDef> m_Presence;
     std::optional<SweepDef> m_Sweep;
     std::optional<GroundDef> m_Ground;
+    std::optional<SeveranceDef> m_Severance;
 };
 
 struct SoulBoltDef {

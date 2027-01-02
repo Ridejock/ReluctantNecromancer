@@ -28,6 +28,11 @@
   "fallMs": 100,
   "raiseLowMs": 180,
   "undeadDeathMs": 700,
+  "severanceGlyph": {
+    "scale": 1.3,
+    "offsetY": -58,
+    "outlinePx": 1
+  },
   "allyRing": {
     "radiusScale": 1.15,
     "radiusPad": 2,
@@ -73,6 +78,21 @@
       "cellHeight": 64,
       "anchorX": 32,
       "anchorY": 63
+    },
+    "first_paladin": {
+      "previewOnly": true,
+      "idle": "assets/sprites/first_paladin_idle.png",
+      "walk": "assets/sprites/first_paladin_walk.png",
+      "severance": "assets/sprites/first_paladin_severance.png",
+      "severanceChannelFrameMs": 500,
+      "topClearance": 96,
+      "walkPixelsPerFrame": 14.7,
+      "note": "Preview tuning only: 14.7 px/frame = 105 px/s (Crown infantry stand-in) x 0.140 s. Retune when the First Paladin becomes a gameplay unit.",
+      "characterHeight": 72,
+      "cellWidth": 96,
+      "cellHeight": 96,
+      "anchorX": 48,
+      "anchorY": 95
     },
     "crown_infantry": {
       "idle": "assets/sprites/crown_infantry_idle.png",

@@ -56,7 +56,18 @@ struct Unit {
     bool m_ZoneActive = false;
     i32 m_ZoneAge = 0;
     u32 m_ZonePulses = 0;
+    // Divine Severance state. Only units whose definition has a severance use it.
+    SeverancePhase m_SeverancePhase = SeverancePhase::None;
+    i32 m_SeveranceTicks = 0;
+    Vec2 m_SeveranceCenter;
+    Vec2 m_SeveranceDirection{0.0f, 1.0f};
+    i32 m_SeveranceCooldown = 0;
+    u32 m_SeveranceSerial = 0;
+    // Dormant stun from Divine Severance. Ticks left; 0 means awake.
+    i32 m_DormantTicks = 0;
 };
+
+[[nodiscard]] inline bool IsDormant(const Unit& unit) { return unit.m_DormantTicks > 0; }
 
 struct Corpse {
     u32 m_Id = 0;
@@ -98,6 +109,8 @@ struct SimState {
     u32 m_PlayerId = 0;
     std::string m_Feedback;
     i32 m_FeedbackTicks = 0;
+    // Ticks left in which no special attack may start, after a Divine Severance release.
+    i32 m_SpecialLockTicks = 0;
     std::vector<Unit> m_Units;
     std::vector<Corpse> m_Corpses;
     std::vector<Projectile> m_Projectiles;
@@ -163,6 +176,10 @@ private:
     void UpdateGroundCasts();
     void UpdateGroundZones();
     void PulseGroundZone(Unit& caster, const GroundDef& ground);
+    void UpdateSeverances();
+    void ReleaseSeverance(Unit& caster, const SeveranceDef& severance);
+    [[nodiscard]] bool SpecialAttacksBlocked() const { return m_State.m_SpecialLockTicks > 0; }
+    [[nodiscard]] bool HasBoundUndead() const;
     void KnockBack(Unit& victim, const Vec2& direction, f32 distance);
     void UpdateProjectiles();
     void ResolveDeaths();

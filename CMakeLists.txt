@@ -78,6 +78,7 @@ add_executable(ReluctantNecromancerTests
     tests/PresenceTests.cpp
     tests/SweepTests.cpp
     tests/GroundTests.cpp
+    tests/SeveranceTests.cpp
     tests/EffectsTests.cpp
     tests/PlayerSpriteTests.cpp
     tests/UnitSpriteTests.cpp)

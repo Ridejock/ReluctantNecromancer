@@ -56,6 +56,8 @@ u64 HashState(const SimState& state)
     MixI(hash_, state.m_HasRaised ? 1 : 0);
     MixI(hash_, static_cast<i32>(state.m_NextId));
     MixI(hash_, static_cast<i32>(state.m_PlayerId));
+    if (state.m_SpecialLockTicks != 0)
+        MixI(hash_, state.m_SpecialLockTicks);
 
     for (const Unit& unit_ : state.m_Units) {
         MixI(hash_, static_cast<i32>(unit_.m_Id));
@@ -92,6 +94,18 @@ u64 HashState(const SimState& state)
             MixI(hash_, unit_.m_ZoneActive ? 1 : 0);
             MixI(hash_, unit_.m_ZoneAge);
             MixI(hash_, static_cast<i32>(unit_.m_ZonePulses));
+        }
+        if (unit_.m_SeverancePhase != SeverancePhase::None || unit_.m_SeveranceSerial != 0 ||
+            unit_.m_SeveranceCooldown != 0 || unit_.m_DormantTicks != 0) {
+            MixI(hash_, static_cast<i32>(unit_.m_SeverancePhase));
+            MixI(hash_, unit_.m_SeveranceTicks);
+            MixF(hash_, unit_.m_SeveranceCenter.x);
+            MixF(hash_, unit_.m_SeveranceCenter.y);
+            MixF(hash_, unit_.m_SeveranceDirection.x);
+            MixF(hash_, unit_.m_SeveranceDirection.y);
+            MixI(hash_, unit_.m_SeveranceCooldown);
+            MixI(hash_, static_cast<i32>(unit_.m_SeveranceSerial));
+            MixI(hash_, unit_.m_DormantTicks);
         }
     }
     for (const Corpse& corpse_ : state.m_Corpses) {
