@@ -50,3 +50,32 @@ Runtime file: royal_priestess_cast.png (renamed from the candidate). Verified: m
 Timing confirmed: gather 160, invocation 540, release 100, recovery 300 ms (700 ms warning, 1100 ms cast).
 Sanctified Ground playtest values approved by Ervin: 48 px radius, 2.4 s lifetime, 3 damage every 400 ms to raised Undead inside. EXCLUDE the expiration tick: exactly 5 ticks (at 0.4/0.8/1.2/1.6/2.0 s after activation), 15 max, and no damage once the fade begins. Still subject to his playtest.
 1× watch items: (1) the 540 ms invocation is one held pose, so check it doesn't look frozen; (2) in crowds her pose is hidden, so the floor marker must carry the warning (grayscale/reduced modes too).
+
+## v2 invocation reach (approved by Ervin Jan 1 2027)
+
+This section supersedes the four-column layout and the held single-frame invocation above. Previous sheet and contract: `_superseded_priestess_cast_v1/` (previous sheet SHA-256 `867484378a381293cfdc858db8d669f16f88323f37897ea2ba1addc700e6fb69`).
+
+Runtime file: `royal_priestess_cast.png`, **320×192** transparent RGBA atlas, fifteen 64×64 cells. Rows remain South, East, North; West mirrors East. Anchor (32,63), nearest-neighbor, no trimming, binary alpha, existing palette only.
+
+| Column | Frame | Timing |
+|---|---|---|
+| 0 | Gather | 160 ms |
+| 1 | Invocation A | First 270 ms of the 540 ms invocation |
+| 2 | Invocation B | Last 270 ms of the 540 ms invocation |
+| 3 | Release | 100 ms |
+| 4 | Recovery | 300 ms |
+
+Columns 0, 1, 3 and 4 are pixel-identical to previous columns 0, 1, 2 and 3; release moves to column 3 and recovery to column 4. In invocation B, the whole staff (shaft and exact 9×9 sun-ring cluster) and the gripping hand rise 1 px. The free hand lifts 1 px and its upper fingers spread 1 px outward. Wrist joints are repaired; the head, veil, face, torso, robe and boots remain unchanged.
+
+**Single visual switch:** show invocation A at the start of the invocation, switch once to invocation B at the **270 ms** midpoint, and hold B until release. Do not alternate. A = [0, 270) ms, B = [270, 540) ms. Round the 270 ms switch to the nearest simulation tick, like the Commander's `sweepWindupFrameMs`; at 60 Hz this is tick 16 (about 266.7 ms), so A shows on ticks 0–15 and B from tick 16 until release. This is visual only: the authoritative simulation state still drives the phase. Invocation remains 540 ms, warning remains 700 ms and the full cast remains 1100 ms; damage, timing and the floor zone are unchanged.
+
+**Effect anchors (local zero-based cell coordinates):** follow the currently displayed invocation frame. West mirrors x to 63−x. Other effect anchors remain as listed above.
+
+| Facing | Invocation A ring | Invocation B ring |
+|---|---|---|
+| S | (17,12) | (17,11) |
+| E | (49,12) | (49,11) |
+| N | (47,12) | (47,11) |
+| W | (14,12) | (14,11) |
+
+New SHA-256: `c64f15d01f96931f1c16da43a471078f27902859a5b7b42ed19b60932cf8b16a`.

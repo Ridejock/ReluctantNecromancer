@@ -270,6 +270,42 @@ i32 SweepSpriteColumn(const Unit& unit, const SweepDef& sweep, i32 frameMs)
     return -1;
 }
 
+i32 GroundCastSpriteColumn(const Unit& unit, const GroundDef& ground, i32 frameMs)
+{
+    switch (unit.m_CastPhase) {
+    case GroundPhase::Gather:
+        return 0;
+    case GroundPhase::Invocation: {
+        const i64 elapsed_ = MaxI(0, ground.m_InvocationTicks - unit.m_CastTicks);
+        const i64 switch_ = (static_cast<i64>(kSimHz) * MaxI(1, frameMs) + 500) / 1000;
+        return elapsed_ < switch_ ? 1 : 2;
+    }
+    case GroundPhase::Release:
+        return 3;
+    case GroundPhase::Recovery:
+        return 4;
+    case GroundPhase::None:
+        break;
+    }
+    return -1;
+}
+
+SpritePoint GroundCastRingAnchor(const SpritePose& pose)
+{
+    // Rows: South, East, North. Columns follow the ground cast sheet.
+    constexpr SpritePoint anchors_[3][5] = {
+        {SpritePoint{21, 18}, SpritePoint{17, 12}, SpritePoint{17, 11}, SpritePoint{16, 21}, SpritePoint{22, 19}},
+        {SpritePoint{48, 17}, SpritePoint{49, 12}, SpritePoint{49, 11}, SpritePoint{53, 20}, SpritePoint{47, 19}},
+        {SpritePoint{43, 18}, SpritePoint{47, 12}, SpritePoint{47, 11}, SpritePoint{48, 20}, SpritePoint{42, 19}},
+    };
+    if (pose.m_Row < 0 || pose.m_Row >= 3 || pose.m_Column < 0 || pose.m_Column >= 5)
+        return {};
+    SpritePoint anchor_ = anchors_[pose.m_Row][pose.m_Column];
+    if (pose.m_FlipX)
+        anchor_.m_X = MirrorLocalX(anchor_.m_X, 64);
+    return anchor_;
+}
+
 SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool reduced)
 {
     f32 t_ = 0.0f;
@@ -330,7 +366,10 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
         }
         pose_.m_GroundColumn = -1;
         if (sprite_ != nullptr && !sprite_->m_GroundCast.empty() && unit_.m_CastPhase != GroundPhase::None) {
-            pose_.m_GroundColumn = static_cast<i32>(unit_.m_CastPhase) - 1;
+            const UnitDef* def_ = catalog != nullptr ? catalog->FindUnit(unit_.m_DefId) : nullptr;
+            const GroundDef fallback_;
+            const GroundDef& ground_ = def_ != nullptr && def_->m_Ground ? *def_->m_Ground : fallback_;
+            pose_.m_GroundColumn = GroundCastSpriteColumn(unit_, ground_, sprite_->m_CastInvocationFrameMs);
             // Face the locked cast point.
             const Vec2 dir_ = unit_.m_CastDirection;
             pose_.m_Facing = std::abs(dir_.x) > std::abs(dir_.y)

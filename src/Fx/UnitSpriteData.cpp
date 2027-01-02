@@ -474,7 +474,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RejectUnknown(it_.value(),
                            {"idle", "walk", "death", "raise", "characterHeight", "attack",
                             "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
-                            "previewOnly", "sweep", "sweepWindupFrameMs", "groundCast", "walkPixelsPerFrame", "note"},
+                            "previewOnly", "sweep", "sweepWindupFrameMs", "groundCast", "castInvocationFrameMs", "walkPixelsPerFrame", "note"},
                            unitPath_, error))
             return false;
         bool previewOnly_ = false;
@@ -507,6 +507,12 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                 return false;
             if (unit_.m_SweepWindupFrameMs <= 0)
                 return Fail(error, unitPath_ + ".sweepWindupFrameMs", "must be positive");
+        }
+        if (it_.value().contains("castInvocationFrameMs")) {
+            if (!ReadInt(it_.value(), "castInvocationFrameMs", unitPath_, unit_.m_CastInvocationFrameMs, error))
+                return false;
+            if (unit_.m_CastInvocationFrameMs <= 0)
+                return Fail(error, unitPath_ + ".castInvocationFrameMs", "must be positive");
         }
         if (it_.value().contains("death") &&
             !ReadString(it_.value(), "death", unitPath_, unit_.m_Death, error))
@@ -623,7 +629,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                            unitPath_ + ".sweep", error))
             return false;
         if (!unit_.m_GroundCast.empty() &&
-            !RequireSprite(assetRoot, unit_.m_GroundCast, sheetWidth_(SpriteSheet::GroundCast, 4),
+            !RequireSprite(assetRoot, unit_.m_GroundCast, sheetWidth_(SpriteSheet::GroundCast, 5),
                            static_cast<i64>(cellFor_(SpriteSheet::GroundCast).m_Height) * 3,
                            unitPath_ + ".groundCast", error))
             return false;
