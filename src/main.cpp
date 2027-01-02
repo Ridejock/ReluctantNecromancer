@@ -200,6 +200,16 @@ protected:
                 }
                 m_UnitSweepTex[unit_.m_Id] = sweep_;
             }
+            if (!unit_.m_Severance.empty()) {
+                Emerald::AssetHandle<Emerald::Texture> severance_ =
+                    GetAssets().Load<Emerald::Texture>(unit_.m_Severance, texOpts_);
+                if (!severance_) {
+                    EM_ERROR("Failed to load unit texture {}", unit_.m_Severance);
+                    Quit();
+                    return;
+                }
+                m_UnitSeveranceTex[unit_.m_Id] = severance_;
+            }
             if (!unit_.m_GroundCast.empty()) {
                 Emerald::AssetHandle<Emerald::Texture> cast_ =
                     GetAssets().Load<Emerald::Texture>(unit_.m_GroundCast, texOpts_);
@@ -260,6 +270,25 @@ protected:
                     }
                 }
             }
+            const Rn::UnitDef* paladinBase_ = m_Catalog.FindUnit("crown_infantry");
+            if (g_LifeShot.rfind("paladin-", 0) == 0 &&
+                m_Catalog.FindUnit("first_paladin") == nullptr && paladinBase_ != nullptr) {
+                Rn::UnitDef preview_ = *paladinBase_;
+                preview_.m_Id = "first_paladin";
+                preview_.m_RaisesTo.clear();
+                m_Catalog.m_Units.push_back(preview_);
+            }
+            if (g_LifeShot.rfind("paladin-severance", 0) == 0) {
+                // Capture-only stand-in: Crown infantry stats plus the dormant Divine Severance cast.
+                for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
+                    if (unit_.m_Id != "first_paladin")
+                        continue;
+                    for (const Rn::AttackTypeDef& type_ : m_Catalog.m_AttackTypes) {
+                        if (type_.m_Id == "divine_severance")
+                            unit_.m_Severance = type_.m_Severance;
+                    }
+                }
+            }
             if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
                 // Capture-only stand-in: Crown infantry stats plus the dormant Sanctified Ground cast.
                 for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
@@ -279,7 +308,10 @@ protected:
                 unit_.m_Speed = 0.0f;
                 unit_.m_AttackDamage = 0;
                 // The cast preview needs its aggro range so the stand-in can start a cast.
-                if (!(g_LifeShot.rfind("priestess-cast", 0) == 0 && unit_.m_Id == "royal_priestess"))
+                const bool castStandIn_ =
+                    (g_LifeShot.rfind("priestess-cast", 0) == 0 && unit_.m_Id == "royal_priestess") ||
+                    (g_LifeShot.rfind("paladin-severance", 0) == 0 && unit_.m_Id == "first_paladin");
+                if (!castStandIn_)
                     unit_.m_AggroRange = 0.0f;
             }
         }
@@ -387,7 +419,8 @@ protected:
                          m_Stage != CaptureStage::None ? frame_.m_Aim : aim_);
         m_Sprite.Tick();
         if (m_Stage == CaptureStage::Commander && g_LifeShot.rfind("commander-sweep", 0) != 0 &&
-            g_LifeShot.rfind("priestess-cast", 0) != 0) {
+            g_LifeShot.rfind("priestess-cast", 0) != 0 &&
+            g_LifeShot.rfind("paladin-severance", 0) != 0) {
             // Keep the capture preview at its authored positions despite crowd separation.
             for (const auto& [id_, position_] : m_StagePositions) {
                 m_Campaign.GetSim().DebugSetUnitPosition(id_, position_);
@@ -1039,6 +1072,28 @@ private:
                         placements_.push_back({"undead_infantry", center_.x + dir_.x * 40.0f,
                                                center_.y + dir_.y * 40.0f});
                     }
+                } else if (g_LifeShot.rfind("paladin-severance", 0) == 0) {
+                    const Rn::Vec2 dir_ =
+                        FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
+                    const Rn::Vec2 center_{620.0f, 400.0f};
+                    placements_ = {{"first_paladin", center_.x, center_.y}};
+                    if (g_LifeShot == "paladin-severance-crowd") {
+                        const f32 angles_[] = {0.0f, 50.0f, 110.0f, 170.0f, 230.0f, 290.0f, 20.0f, 200.0f};
+                        const f32 dists_[] = {40.0f, 62.0f, 55.0f, 70.0f, 48.0f, 66.0f, 104.0f, 112.0f};
+                        const char* kinds_[] = {"undead_infantry", "undead_shieldbearer", "undead_infantry",
+                                                "undead_archer", "undead_infantry", "undead_shieldbearer",
+                                                "undead_infantry", "undead_infantry"};
+                        for (usize i_ = 0; i_ < std::size(angles_); ++i_) {
+                            const f32 a_ = angles_[i_] * 3.14159265f / 180.0f;
+                            placements_.push_back({kinds_[i_], center_.x + std::cos(a_) * dists_[i_],
+                                                   center_.y + std::sin(a_) * dists_[i_]});
+                        }
+                        placements_.push_back({"crown_infantry", center_.x - 24.0f, center_.y - 40.0f});
+                        placements_.push_back({"crown_shieldbearer", center_.x + 30.0f, center_.y + 36.0f});
+                    } else {
+                        placements_.push_back({"undead_infantry", center_.x + dir_.x * 50.0f,
+                                               center_.y + dir_.y * 50.0f});
+                    }
                 } else if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
                     const Rn::Vec2 dir_ =
                         FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
@@ -1078,6 +1133,14 @@ private:
                     const Rn::Vec2 position_{std::round(placement_.m_X), std::round(placement_.m_Y)};
                     const u32 id_ = sim_.DebugSpawn(placement_.m_Unit, position_);
                     m_StagePositions[id_] = position_;
+                    if (g_LifeShot.rfind("paladin-severance", 0) == 0) {
+                        if (std::string(placement_.m_Unit) == "first_paladin")
+                            m_StageSeveranceCaster = id_;
+                        else if (m_StageSeveranceTarget == 0 &&
+                                 std::string(placement_.m_Unit).rfind("undead_", 0) == 0)
+                            m_StageSeveranceTarget = id_;
+                        sim_.DebugForceTarget(id_, 0);
+                    }
                     if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
                         if (std::string(placement_.m_Unit) == "royal_priestess")
                             m_StageGroundCaster = id_;
@@ -1106,7 +1169,20 @@ private:
             }
             const Rn::Vec2 dir_ =
                 FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
-            if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
+            if (g_LifeShot.rfind("paladin-severance", 0) == 0) {
+                for (const auto& [id_, position_] : m_StagePositions) {
+                    const Rn::Unit* unit_ = sim_.FindUnit(id_);
+                    sim_.DebugForceTarget(id_, id_ == m_StageSeveranceCaster ? m_StageSeveranceTarget : 0);
+                    if (unit_ != nullptr)
+                        std::fprintf(stderr, "SEVER %d %u %s %.3f %.3f %d %d %d %d %.3f %.3f %d %d\n",
+                                     m_StageTick, id_, unit_->m_DefId.c_str(), unit_->m_Position.x,
+                                     unit_->m_Position.y, unit_->m_Health,
+                                     static_cast<int>(unit_->m_SeverancePhase), unit_->m_SeveranceTicks,
+                                     unit_->m_DormantTicks, unit_->m_SeveranceCenter.x,
+                                     unit_->m_SeveranceCenter.y, unit_->m_SeveranceCooldown,
+                                     sim_.GetState().m_SpecialLockTicks);
+                }
+            } else if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
                 for (const auto& [id_, position_] : m_StagePositions) {
                     const Rn::Unit* unit_ = sim_.FindUnit(id_);
                     sim_.DebugForceTarget(id_, id_ == m_StageGroundCaster ? m_StageGroundTarget : 0);
@@ -1297,6 +1373,7 @@ private:
         DrawGroundEffects(renderer);
         DrawSweepEffects(renderer);
         DrawGroundZones(renderer);
+        DrawSeverance(renderer);
 
         for (const Rn::Corpse& corpse_ : state_.m_Corpses) {
             if (corpse_.m_Consumed || m_UnitSprites.CorpseHiddenByRise(state_, corpse_))
@@ -1369,6 +1446,69 @@ private:
 
     // Sanctified Ground: ivory/gold floor marker at the locked point. The warning shows during
     // gather and invocation; the active zone uses a different outline until it expires.
+    // Divine Severance: amber/ivory full ring warning around the Paladin, a brief release pulse,
+    // and a broken-link glyph over dormant Undead. The ring uses the locked simulation center.
+    void DrawSeverance(Emerald::Renderer2D& renderer)
+    {
+        const Rn::Sim& sim_ = m_Campaign.GetSim();
+        const Rn::SimState& state_ = sim_.GetState();
+        const f32 reduce_ = m_ReduceFx ? 0.7f : 1.0f;
+        constexpr f32 kPi = 3.14159265f;
+        for (const Rn::Unit& unit_ : state_.m_Units) {
+            const Rn::UnitDef* def_ = sim_.GetCatalog().FindUnit(unit_.m_DefId);
+            if (def_ == nullptr || !def_->m_Severance || !unit_.m_Alive)
+                continue;
+            const Rn::SeveranceDef& severance_ = *def_->m_Severance;
+            const Rn::SeverancePhase phase_ = unit_.m_SeverancePhase;
+            if (phase_ != Rn::SeverancePhase::Gather && phase_ != Rn::SeverancePhase::Channel)
+                continue;
+            const i32 warning_ = severance_.m_GatherTicks + severance_.m_ChannelTicks;
+            const i32 elapsed_ = phase_ == Rn::SeverancePhase::Gather
+                                     ? severance_.m_GatherTicks - unit_.m_SeveranceTicks
+                                     : severance_.m_GatherTicks + severance_.m_ChannelTicks -
+                                           unit_.m_SeveranceTicks;
+            const f32 t_ = std::clamp(static_cast<f32>(elapsed_) / static_cast<f32>(std::max(1, warning_)),
+                                      0.0f, 1.0f);
+            const f32 eased_ = t_ * t_ * (3.0f - 2.0f * t_);
+            const Emerald::Vec2 c_ = ToEmerald(unit_.m_SeveranceCenter);
+            const f32 radius_ = severance_.m_Radius;
+            const Emerald::Vec4 ivory_{0.97f, 0.94f, 0.84f, (0.45f + 0.5f * eased_) * reduce_};
+            const Emerald::Vec4 amber_{0.95f, 0.70f, 0.25f, (0.40f + 0.55f * eased_) * reduce_};
+            renderer.DrawCircle(c_, radius_, ivory_, 64);
+            // Angular radial ray markers.
+            for (i32 i_ = 0; i_ < 8; ++i_) {
+                const f32 a_ = static_cast<f32>(i_) * kPi * 0.25f;
+                const Emerald::Vec2 d_{std::cos(a_), std::sin(a_)};
+                renderer.DrawLine(c_ + d_ * (radius_ - 6.0f), c_ + d_ * (radius_ + 4.0f), amber_);
+            }
+            // Progress ring that fills clockwise from the top through the warning.
+            std::vector<Emerald::Vec2> progress_;
+            const i32 steps_ = std::max(1, static_cast<i32>(64.0f * t_));
+            for (i32 k_ = 0; k_ <= steps_; ++k_) {
+                const f32 a_ = -kPi * 0.5f + 2.0f * kPi * t_ * static_cast<f32>(k_) / static_cast<f32>(steps_);
+                progress_.push_back(c_ + Emerald::Vec2{std::cos(a_), std::sin(a_)} * (radius_ - 4.0f));
+            }
+            if (progress_.size() > 1)
+                renderer.DrawPolyline(progress_, amber_);
+        }
+        for (const Rn::Unit& unit_ : state_.m_Units) {
+            if (!unit_.m_Alive || !Rn::IsDormant(unit_))
+                continue;
+            // Broken-link glyph above the unit: two separated chain halves.
+            const Emerald::Vec2 g_ = ToEmerald(unit_.m_Position) + Emerald::Vec2{0.0f, -58.0f};
+            const Emerald::Vec4 ivory_{0.97f, 0.94f, 0.84f, 0.95f * reduce_};
+            const Emerald::Vec4 amber_{0.95f, 0.70f, 0.25f, 0.95f * reduce_};
+            renderer.DrawLine(g_ + Emerald::Vec2{-9.0f, -3.0f}, g_ + Emerald::Vec2{-4.0f, -3.0f}, ivory_);
+            renderer.DrawLine(g_ + Emerald::Vec2{-9.0f, 3.0f}, g_ + Emerald::Vec2{-4.0f, 3.0f}, ivory_);
+            renderer.DrawLine(g_ + Emerald::Vec2{-9.0f, -3.0f}, g_ + Emerald::Vec2{-9.0f, 3.0f}, ivory_);
+            renderer.DrawLine(g_ + Emerald::Vec2{-4.0f, -3.0f}, g_ + Emerald::Vec2{-3.0f, -1.0f}, ivory_);
+            renderer.DrawLine(g_ + Emerald::Vec2{4.0f, -3.0f}, g_ + Emerald::Vec2{9.0f, -3.0f}, amber_);
+            renderer.DrawLine(g_ + Emerald::Vec2{4.0f, 3.0f}, g_ + Emerald::Vec2{9.0f, 3.0f}, amber_);
+            renderer.DrawLine(g_ + Emerald::Vec2{9.0f, -3.0f}, g_ + Emerald::Vec2{9.0f, 3.0f}, amber_);
+            renderer.DrawLine(g_ + Emerald::Vec2{4.0f, 3.0f}, g_ + Emerald::Vec2{3.0f, 1.0f}, amber_);
+        }
+    }
+
     void DrawGroundZones(Emerald::Renderer2D& renderer)
     {
         const Rn::Sim& sim_ = m_Campaign.GetSim();
@@ -1907,6 +2047,11 @@ private:
         } else if (pose_.m_Sheet == Rn::SpriteSheet::Sweep) {
             const auto sweepIt_ = m_UnitSweepTex.find(spriteDef.m_Id);
             texture_ = sweepIt_ != m_UnitSweepTex.end() && sweepIt_->second ? &*sweepIt_->second : nullptr;
+        } else if (pose_.m_Sheet == Rn::SpriteSheet::Severance) {
+            const auto severanceIt_ = m_UnitSeveranceTex.find(spriteDef.m_Id);
+            texture_ = severanceIt_ != m_UnitSeveranceTex.end() && severanceIt_->second
+                           ? &*severanceIt_->second
+                           : nullptr;
         } else if (pose_.m_Sheet == Rn::SpriteSheet::GroundCast) {
             const auto castIt_ = m_UnitGroundCastTex.find(spriteDef.m_Id);
             texture_ = castIt_ != m_UnitGroundCastTex.end() && castIt_->second ? &*castIt_->second : nullptr;
@@ -2238,6 +2383,7 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitAttackTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitSweepTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitGroundCastTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitSeveranceTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitDeathTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitRaiseTex;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
@@ -2262,6 +2408,8 @@ private:
     u32 m_StageSweepTarget = 0;
     f32 m_StageSweepScore = -2.0f;
     u32 m_StageGroundCaster = 0;
+    u32 m_StageSeveranceCaster = 0;
+    u32 m_StageSeveranceTarget = 0;
     u32 m_StageGroundTarget = 0;
     f32 m_StagePreviewSpeed = 0.0f;
     i32 m_StageRiseAt = -1;

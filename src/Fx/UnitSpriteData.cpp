@@ -474,7 +474,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RejectUnknown(it_.value(),
                            {"idle", "walk", "death", "raise", "characterHeight", "attack",
                             "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
-                            "previewOnly", "sweep", "sweepWindupFrameMs", "groundCast", "castInvocationFrameMs", "walkPixelsPerFrame", "note"},
+                            "previewOnly", "sweep", "sweepWindupFrameMs", "groundCast", "castInvocationFrameMs", "severance",
+                            "walkPixelsPerFrame", "note"},
                            unitPath_, error))
             return false;
         bool previewOnly_ = false;
@@ -501,6 +502,9 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             return false;
         if (it_.value().contains("sweep") &&
             !ReadString(it_.value(), "sweep", unitPath_, unit_.m_Sweep, error))
+            return false;
+        if (it_.value().contains("severance") &&
+            !ReadString(it_.value(), "severance", unitPath_, unit_.m_Severance, error))
             return false;
         if (it_.value().contains("sweepWindupFrameMs")) {
             if (!ReadInt(it_.value(), "sweepWindupFrameMs", unitPath_, unit_.m_SweepWindupFrameMs, error))
@@ -548,7 +552,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             !validateGeometry_(unitCell_, unitPath_))
             return false;
 
-        const std::array<std::pair<const char*, SpriteSheet>, 7> sheets_{{{"idle", SpriteSheet::Idle},
+        const std::array<std::pair<const char*, SpriteSheet>, 8> sheets_{{{"idle", SpriteSheet::Idle},
+                                                                          {"severance", SpriteSheet::Severance},
                                                                           {"sweep", SpriteSheet::Sweep},
                                                                           {"groundCast", SpriteSheet::GroundCast},
                                                                           {"walk", SpriteSheet::Walk},
@@ -560,7 +565,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (hasGeometry_) {
             if (!RequireObject(it_.value().at("sheetGeometry"), unitPath_ + ".sheetGeometry", error) ||
                 !RejectUnknown(it_.value().at("sheetGeometry"),
-                               {"idle", "walk", "attack", "death", "raise", "sweep", "groundCast"},
+                               {"idle", "walk", "attack", "death", "raise", "sweep", "groundCast", "severance"},
                                unitPath_ + ".sheetGeometry", error))
                 return false;
         }
@@ -622,6 +627,11 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             return false;
         if (!unit_.m_Walk.empty() &&
             !RequireSprite(assetRoot, unit_.m_Walk, sheetWidth_(SpriteSheet::Walk, def.m_WalkFrames), static_cast<i64>(cellFor_(SpriteSheet::Walk).m_Height) * 3, unitPath_ + ".walk", error))
+            return false;
+        if (!unit_.m_Severance.empty() &&
+            !RequireSprite(assetRoot, unit_.m_Severance, sheetWidth_(SpriteSheet::Severance, 5),
+                           static_cast<i64>(cellFor_(SpriteSheet::Severance).m_Height) * 3,
+                           unitPath_ + ".severance", error))
             return false;
         if (!unit_.m_Sweep.empty() &&
             !RequireSprite(assetRoot, unit_.m_Sweep, sheetWidth_(SpriteSheet::Sweep, 5),

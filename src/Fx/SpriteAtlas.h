@@ -19,7 +19,7 @@ struct SpriteColor {
 };
 
 enum class SpriteFacing : u8 { South, East, North, West };
-enum class SpriteSheet : u8 { Idle, Walk, Cast, Attack, Death, Raise, Sweep, GroundCast };
+enum class SpriteSheet : u8 { Idle, Walk, Cast, Attack, Death, Raise, Sweep, GroundCast, Severance };
 
 struct SpritePose {
     SpriteSheet m_Sheet = SpriteSheet::Idle;

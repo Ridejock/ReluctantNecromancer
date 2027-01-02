@@ -143,7 +143,7 @@ TEST(SweepDataLoadsDormantAndValidates)
     Rn::Catalog shipping_;
     std::string error_;
     CHECK(Rn::LoadCatalog(RN_DATA_DIR, shipping_, error_));
-    CHECK_EQ(shipping_.m_AttackTypes.size(), usize{2});
+    CHECK_EQ(shipping_.m_AttackTypes.size(), usize{3});
     for (const Rn::UnitDef& unit_ : shipping_.m_Units)
         CHECK(!unit_.m_Sweep.has_value());
 

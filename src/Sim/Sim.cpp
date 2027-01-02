@@ -356,13 +356,22 @@ void Sim::TickTimers()
         --m_State.m_PlayerInvuln;
     if (m_State.m_FeedbackTicks > 0)
         --m_State.m_FeedbackTicks;
+    if (m_State.m_SpecialLockTicks > 0)
+        --m_State.m_SpecialLockTicks;
     for (Unit& unit_ : m_State.m_Units) {
-        if (unit_.m_AttackCooldown > 0)
+        // A dormant unit keeps its attack cooldown frozen.
+        if (unit_.m_AttackCooldown > 0 && !IsDormant(unit_))
             --unit_.m_AttackCooldown;
         if (unit_.m_SweepPhase != SweepPhase::None && unit_.m_SweepTicks > 0)
             --unit_.m_SweepTicks;
         if (unit_.m_CastPhase != GroundPhase::None && unit_.m_CastTicks > 0)
             --unit_.m_CastTicks;
+        if (unit_.m_SeverancePhase != SeverancePhase::None && unit_.m_SeveranceTicks > 0)
+            --unit_.m_SeveranceTicks;
+        if (unit_.m_SeveranceCooldown > 0)
+            --unit_.m_SeveranceCooldown;
+        if (unit_.m_DormantTicks > 0)
+            --unit_.m_DormantTicks;
         if (unit_.m_ZoneActive)
             ++unit_.m_ZoneAge;
         if (unit_.m_Alive && unit_.m_State == UnitState::Rising) {
@@ -561,6 +570,16 @@ void Sim::UpdateAi()
             unit_.m_Velocity = {};
             continue;
         }
+        if (unit_.m_SeverancePhase != SeverancePhase::None) {
+            // Committed cast: planted.
+            unit_.m_Velocity = {};
+            continue;
+        }
+        if (IsDormant(unit_)) {
+            // Severed: no movement, attacks or autonomous actions until the stun ends.
+            unit_.m_Velocity = {};
+            continue;
+        }
 
         if (unit_.m_DebugLockTarget) {
             // Test hook: keep a forced target so friendly-fire guards can be asserted.
@@ -579,8 +598,21 @@ void Sim::UpdateAi()
         if (target_ != nullptr && target_->m_Alive) {
             const f32 dist_ = Distance(unit_.m_Position, target_->m_Position);
             const UnitDef* def_ = m_Catalog.FindUnit(unit_.m_DefId);
+            if (def_ != nullptr && def_->m_Severance && unit_.m_SeveranceCooldown == 0 &&
+                !SpecialAttacksBlocked() && HasBoundUndead() && dist_ <= unit_.m_AggroRange) {
+                // Lock the ring center on the Paladin at cast start.
+                unit_.m_SeveranceCenter = unit_.m_Position;
+                const Vec2 aim_ = target_->m_Position - unit_.m_Position;
+                unit_.m_SeveranceDirection = Length(aim_) > 0.0001f ? Normalize(aim_) : Vec2{0.0f, 1.0f};
+                unit_.m_SeverancePhase = SeverancePhase::Gather;
+                unit_.m_SeveranceTicks = def_->m_Severance->m_GatherTicks;
+                ++unit_.m_SeveranceSerial;
+                unit_.m_State = UnitState::Attack;
+                unit_.m_Velocity = {};
+                continue;
+            }
             if (def_ != nullptr && def_->m_Ground && unit_.m_AttackCooldown == 0 && !unit_.m_ZoneActive &&
-                dist_ <= unit_.m_AggroRange) {
+                !SpecialAttacksBlocked() && dist_ <= unit_.m_AggroRange) {
                 // Lock the ground point at cast start; it does not follow the target.
                 unit_.m_CastPoint = target_->m_Position;
                 const Vec2 aim_ = target_->m_Position - unit_.m_Position;
@@ -593,6 +625,7 @@ void Sim::UpdateAi()
                 continue;
             }
             if (def_ != nullptr && def_->m_Sweep && unit_.m_AttackCooldown == 0 &&
+                !SpecialAttacksBlocked() &&
                 dist_ <= def_->m_Sweep->m_Radius + target_->m_Radius) {
                 const Vec2 aim_ = target_->m_Position - unit_.m_Position;
                 unit_.m_SweepDirection = Length(aim_) > 0.0001f ? Normalize(aim_) : Vec2{0.0f, 1.0f};
@@ -948,8 +981,10 @@ void Sim::SeparateUnits()
             const Vec2 push_ = delta_ * ((minDist_ - dist_) * 0.5f / dist_);
             const f32 pass_ = m_Catalog.m_Combat.m_Crowd.m_PlayerPassPush;
             // A committed sweep stays planted; the other unit takes the full push.
-            const bool pinA_ = a_.m_SweepPhase != SweepPhase::None || a_.m_CastPhase != GroundPhase::None;
-            const bool pinB_ = b_.m_SweepPhase != SweepPhase::None || b_.m_CastPhase != GroundPhase::None;
+            const bool pinA_ = a_.m_SweepPhase != SweepPhase::None || a_.m_CastPhase != GroundPhase::None ||
+                       a_.m_SeverancePhase != SeverancePhase::None || IsDormant(a_);
+            const bool pinB_ = b_.m_SweepPhase != SweepPhase::None || b_.m_CastPhase != GroundPhase::None ||
+                       b_.m_SeverancePhase != SeverancePhase::None || IsDormant(b_);
             if (pinA_ != pinB_) {
                 if (pinA_)
                     b_.m_Position += push_ * 2.0f;
@@ -1233,16 +1268,99 @@ void Sim::UpdateGroundCasts()
     }
 }
 
+bool Sim::HasBoundUndead() const
+{
+    for (const Unit& unit_ : m_State.m_Units) {
+        if (unit_.m_Alive && unit_.m_Faction == Faction::Ally && unit_.m_State != UnitState::Rising)
+            return true;
+    }
+    return false;
+}
+
+void Sim::UpdateSeverances()
+{
+    std::vector<SweepOrder> order_;
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        if (m_State.m_Units[i_].m_SeverancePhase != SeverancePhase::None)
+            order_.push_back(OrderOf(m_State.m_Units, i_));
+    }
+    std::ranges::sort(order_, Before);
+    for (const SweepOrder& item_ : order_) {
+        Unit& unit_ = m_State.m_Units[item_.m_Index];
+        if (!unit_.m_Alive || unit_.m_Health <= 0) {
+            // Death before release cancels the pending pulse; a released stun keeps its own timer.
+            unit_.m_SeverancePhase = SeverancePhase::None;
+            unit_.m_SeveranceTicks = 0;
+            continue;
+        }
+        if (unit_.m_SeveranceTicks > 0)
+            continue;
+        const UnitDef* def_ = m_Catalog.FindUnit(unit_.m_DefId);
+        if (def_ == nullptr || !def_->m_Severance) {
+            unit_.m_SeverancePhase = SeverancePhase::None;
+            continue;
+        }
+        const SeveranceDef& severance_ = *def_->m_Severance;
+        switch (unit_.m_SeverancePhase) {
+        case SeverancePhase::Gather:
+            unit_.m_SeverancePhase = SeverancePhase::Channel;
+            unit_.m_SeveranceTicks = severance_.m_ChannelTicks;
+            break;
+        case SeverancePhase::Channel:
+            unit_.m_SeverancePhase = SeverancePhase::Release;
+            unit_.m_SeveranceTicks = severance_.m_ReleaseTicks;
+            // Authoritative release on entry to the release phase.
+            ReleaseSeverance(unit_, severance_);
+            break;
+        case SeverancePhase::Release:
+            unit_.m_SeverancePhase = SeverancePhase::Recovery;
+            unit_.m_SeveranceTicks = severance_.m_RecoveryTicks;
+            break;
+        case SeverancePhase::Recovery:
+            unit_.m_SeverancePhase = SeverancePhase::None;
+            unit_.m_AttackCooldown = unit_.m_AttackIntervalTicks;
+            break;
+        case SeverancePhase::None:
+            break;
+        }
+    }
+}
+
+void Sim::ReleaseSeverance(Unit& caster, const SeveranceDef& severance)
+{
+    caster.m_SeveranceCooldown = severance.m_CooldownTicks;
+    m_State.m_SpecialLockTicks = std::max(m_State.m_SpecialLockTicks, severance.m_StunTicks);
+    std::vector<SweepOrder> victims_;
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        const Unit& other_ = m_State.m_Units[i_];
+        // Raised Undead only: Crown units and the necromancer are never affected.
+        if (!other_.m_Alive || other_.m_Faction != Faction::Ally || other_.m_State == UnitState::Rising)
+            continue;
+        if (Distance(other_.m_Position, caster.m_SeveranceCenter) > severance.m_Radius)
+            continue;
+        victims_.push_back(OrderOf(m_State.m_Units, i_));
+    }
+    std::ranges::sort(victims_, Before);
+    for (const SweepOrder& item_ : victims_) {
+        Unit& victim_ = m_State.m_Units[item_.m_Index];
+        // Once per target: an existing stun is neither stacked nor refreshed.
+        if (!IsDormant(victim_))
+            victim_.m_DormantTicks = severance.m_StunTicks;
+    }
+}
+
 void Sim::ResolveAttacks()
 {
     UpdateSweeps();
     UpdateGroundZones();
     UpdateGroundCasts();
+    UpdateSeverances();
     for (Unit& unit_ : m_State.m_Units) {
         if (!unit_.m_Alive || unit_.m_Faction == Faction::Player)
             continue;
         if (unit_.m_Role == UnitRole::Archer || unit_.m_SweepPhase != SweepPhase::None ||
-            unit_.m_CastPhase != GroundPhase::None)
+            unit_.m_CastPhase != GroundPhase::None ||
+            unit_.m_SeverancePhase != SeverancePhase::None || IsDormant(unit_))
             continue;
         if (unit_.m_State != UnitState::Attack || unit_.m_AttackCooldown > 0)
             continue;

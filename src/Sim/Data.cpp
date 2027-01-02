@@ -291,7 +291,8 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 !RejectUnknown(it_.value(),
                                {"kind", "radius", "arcDegrees", "damage", "braceMs", "windupMs",
                                 "sweepMs", "recoveryMs", "knockback", "tickMs", "lifetimeMs",
-                                "gatherMs", "invocationMs", "releaseMs"},
+                                "gatherMs", "invocationMs", "releaseMs", "stunMs", "cooldownMs",
+                                "channelMs"},
                                typePath_, error))
                 return false;
             std::string kind_;
@@ -340,6 +341,43 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 catalog.m_AttackTypes.push_back(type_);
                 continue;
             }
+            if (kind_ == "severance") {
+                if (!RejectUnknown(it_.value(),
+                                   {"kind", "radius", "stunMs", "cooldownMs", "gatherMs",
+                                    "channelMs", "releaseMs", "recoveryMs"},
+                                   typePath_, error))
+                    return false;
+                SeveranceDef severance_;
+                f32 stun_ = 0.0f, cooldown_ = 0.0f, gather_ = 0.0f, channel_ = 0.0f;
+                f32 release_ = 0.0f, recovery_ = 0.0f;
+                if (!ReadNumber(it_.value(), "radius", typePath_, severance_.m_Radius, error) ||
+                    !ReadNumber(it_.value(), "stunMs", typePath_, stun_, error) ||
+                    !ReadNumber(it_.value(), "cooldownMs", typePath_, cooldown_, error) ||
+                    !ReadNumber(it_.value(), "gatherMs", typePath_, gather_, error) ||
+                    !ReadNumber(it_.value(), "channelMs", typePath_, channel_, error) ||
+                    !ReadNumber(it_.value(), "releaseMs", typePath_, release_, error) ||
+                    !ReadNumber(it_.value(), "recoveryMs", typePath_, recovery_, error))
+                    return false;
+                if (!(severance_.m_Radius > 0.0f))
+                    return Fail(error, typePath_ + ".radius", "must be positive");
+                const std::array<std::tuple<const char*, f32, i32*>, 6> severanceTimings_{{
+                    {"stunMs", stun_, &severance_.m_StunTicks},
+                    {"cooldownMs", cooldown_, &severance_.m_CooldownTicks},
+                    {"gatherMs", gather_, &severance_.m_GatherTicks},
+                    {"channelMs", channel_, &severance_.m_ChannelTicks},
+                    {"releaseMs", release_, &severance_.m_ReleaseTicks},
+                    {"recoveryMs", recovery_, &severance_.m_RecoveryTicks},
+                }};
+                for (const auto& [name_, ms_, ticks_] : severanceTimings_) {
+                    if (!ConvertInterval(ms_ / 1000.0f, *ticks_, false, typePath_ + "." + name_, error))
+                        return false;
+                }
+                AttackTypeDef type_;
+                type_.m_Id = it_.key();
+                type_.m_Severance = severance_;
+                catalog.m_AttackTypes.push_back(type_);
+                continue;
+            }
             if (kind_ != "sweep")
                 return Fail(error, typePath_ + ".kind", "unknown attack kind '" + kind_ + "'");
             if (!RejectUnknown(it_.value(),
@@ -376,7 +414,7 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 if (!ConvertInterval(ms_ / 1000.0f, *ticks_, false, typePath_ + "." + name_, error))
                     return false;
             }
-            catalog.m_AttackTypes.push_back({it_.key(), sweep_, std::nullopt});
+            catalog.m_AttackTypes.push_back({it_.key(), sweep_, std::nullopt, std::nullopt});
         }
     }
     if (!RequireField(root, "units", path_, error))
@@ -452,6 +490,8 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 return Fail(error, itemPath_ + ".attackType", "attack types are only valid on Crown enemy units");
             if (found_->m_Ground)
                 def_.m_Ground = found_->m_Ground;
+            else if (found_->m_Severance)
+                def_.m_Severance = found_->m_Severance;
             else
                 def_.m_Sweep = found_->m_Sweep;
         }
