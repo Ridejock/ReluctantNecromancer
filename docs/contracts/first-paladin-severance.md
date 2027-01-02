@@ -10,11 +10,11 @@ The First Paladin challenges the necromancer's ability to maintain his bond with
 | Phase | Column | Proposed display duration | Authority |
 |---|---:|---:|---|
 | Gather | 0 | 200 ms | Start stationary cast / show full warning |
-| Channel | 1/2 | 1000 ms | Alternate A/B every 125 ms; progressively brighten warning |
+| Channel | 1/2 | 1000 ms | A, one switch to B at 500 ms, hold B; progressively brighten warning |
 | Release | 3 | 120 ms | Apply status once to valid targets at phase entry |
 | Recovery | 4 | 450 ms | Return posture; no extra hits |
 
-The warning remains exactly 1200 ms total. The release/recovery subdivisions are visual/gameplay proposals separate from the approved warning, cooldown and stun. The preview idle pause is not additional combat timing. Use simulation state to select the phase; display-only alternation must not advance or reset gameplay timing. 
+The warning remains exactly 1200 ms total. The release/recovery subdivisions are visual/gameplay proposals separate from the approved warning, cooldown and stun. The preview idle pause is not additional combat timing. Use simulation state to select the phase; the display-only channel switch must not advance or reset gameplay timing. 
 
 ### Release / FX anchors (zero-based cell local)
 | Facing | Raised blade tip A/B | Release hilt | Release blade tip |
@@ -50,5 +50,5 @@ Original First Paladin concept and approved native idle by Dot. Source `first_pa
 
 ## Director review and approval (Jan 1, 2027, approved by Ervin)
 Runtime file: first_paladin_severance.png (renamed from the candidate). 3 pinholes filled with outline #291615: South gather (35,38),(36,39); East channel B (59,40) (cell-local). Otherwise byte-identical to the candidate. Verified: idle palette only, binary alpha, one 4-connected shape per cell, boots on row 95, no clipping.
-Initial playtest values confirmed by Ervin: 80 px radius around the Paladin, 1.2 s warning, 2 s Undead stun (dormant), no damage, 12 s cooldown from release. Phase display 200 / 1000 (A/B alternating every 125 ms) / 120 / 450 ms.
+Initial playtest values confirmed by Ervin: 80 px radius around the Paladin, 1.2 s warning, 2 s Undead stun (dormant), no damage, 12 s cooldown from release. Phase display 200 / 1000 (A, one switch to B at 500 ms, hold B) / 120 / 450 ms.
 Ervin accepts the simpler chest during the channel (it keeps the eye on the sword). Watch: the raised blade reaches row 6 (~89 px above ground), so check the arena top margin/camera.
