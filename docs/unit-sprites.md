@@ -59,15 +59,15 @@ ReluctantNecromancer --stage commander --life priestess-lineup --facing w --shot
 
 ### Royal Commander sweep
 
-`assets/sprites/royal_commander_sweep.png` is 256x192: rows South, East, North and columns brace, wind-up, sweep, recovery, in 64x64 cells with anchor (32, 63). West mirrors East. The optional `sweep` field on a sprite entry names this sheet; unless `sheetGeometry.sweep` overrides it, the sweep sheet uses those 64 px cells. The loader requires exactly four columns and three rows.
+`assets/sprites/royal_commander_sweep.png` is 320x192: rows South, East, North and columns brace, wind-up A, wind-up B, sweep, recovery, in 64x64 cells with anchor (32, 63). West mirrors East. The optional `sweep` field on a sprite entry names this sheet; unless `sheetGeometry.sweep` overrides it, the sweep sheet uses those 64 px cells. The loader requires exactly five columns and three rows.
 
-The sweep sheet is presentation only. Columns are brace, wind-up A, wind-up B, sweep and recovery, chosen from the unit's simulation sweep phase; the facing is the locked sweep direction. During the 470 ms wind-up, A and B alternate every `sweepWindupFrameMs` (120 ms), starting on A, based on the simulation's elapsed wind-up ticks. No sprite timer deals damage.
+The sweep sheet is presentation only. Columns are brace, wind-up A, wind-up B, sweep and recovery, chosen from the unit's simulation sweep phase; the facing is the locked sweep direction. During the 470 ms wind-up, A shows first and switches once to B after 235 ms (sweepWindupFrameMs), rounded to the nearest simulation tick. At 60 Hz that is wind-up tick 14: A for ticks 0-13 and B for ticks 14-27, until the strike. No sprite timer deals damage.
 
 `data/units.json` has a top-level `attackTypes` object. `royal_sweep` is dormant: no shipping unit names an `attackType`. A Crown enemy may opt in with `"attackType": "royal_sweep"`. Unknown attack types, unknown fields and out-of-range values fail at load.
 
 Initial playtest values: radius 54 px, 180 degree frontal sector locked when the brace starts, 18 damage to each opposing unit whose center is inside the sector, once per swing, no Crown friendly fire, and 7 px knockback on surviving undead. The knockback moves in 0.5 px steps and stops before leaving the arena or moving deeper into another unit. Brace, wind-up, sweep and recovery last 11, 28, 7 and 42 ticks (180, 470, 120 and 700 ms).
 
-The amber/ivory telegraph is drawn during brace and wind-up from the same sector the strike tests. The brace uses the initial intensity; through the wind-up the fill and outline brighten linearly to full intensity on the last tick before the strike, keeping the same footprint. During the sweep an arc crosses that sector. Reduced effects lower the telegraph and arc opacity but keep the outline.
+The amber/ivory telegraph is drawn during brace and wind-up from the same sector the strike tests. The brace uses the initial intensity. The first wind-up tick starts from a clearly visible floor (outline opacity 0.75, fill 0.15), and the fill and outline brighten with a quadratic ease-in curve to full intensity (1.0 and 0.30) on the last tick before the strike, keeping the same footprint. During the sweep an arc crosses that sector. Reduced effects lower the telegraph and arc opacity but keep the outline.
 
 Capture preview: `--stage commander --life commander-sweep --facing s|e|n|w` places one undead target in the requested direction. `--life commander-sweep-crowd` places a mixed crowd. Both give the preview Commander the dormant sweep only for that capture.
 

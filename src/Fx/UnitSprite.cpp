@@ -251,8 +251,9 @@ i32 SweepSpriteColumn(const Unit& unit, const SweepDef& sweep, i32 frameMs)
         return 0;
     case SweepPhase::Windup: {
         const i64 elapsed_ = MaxI(0, sweep.m_WindupTicks - unit.m_SweepTicks);
-        const i64 period_ = static_cast<i64>(kSimHz) * MaxI(1, frameMs);
-        return (elapsed_ * 1000 / period_) % 2 == 0 ? 1 : 2;
+        // One shift to B at the switch point, rounded to the nearest tick like the sim timings.
+        const i64 switch_ = (static_cast<i64>(kSimHz) * MaxI(1, frameMs) + 500) / 1000;
+        return elapsed_ < switch_ ? 1 : 2;
     }
     case SweepPhase::Sweep:
         return 3;
@@ -275,9 +276,17 @@ SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool r
                          1.0f)
                  : 1.0f;
     }
+    f32 edge_ = 0.7f;
+    f32 fill_ = 0.12f;
+    if (unit.m_SweepPhase == SweepPhase::Windup) {
+        // Start clearly visible, then accelerate toward full intensity (quadratic ease-in).
+        const f32 eased_ = t_ * t_;
+        edge_ = std::lerp(0.75f, 1.0f, eased_);
+        fill_ = std::lerp(0.15f, 0.30f, eased_);
+    }
     const f32 reduce_ = reduced ? 0.7f : 1.0f;
     return {SweepSector{unit.m_Position, unit.m_SweepDirection, sweep.m_Radius, sweep.m_ArcDegrees},
-            std::lerp(0.7f, 0.95f, t_) * reduce_, std::lerp(0.12f, 0.22f, t_) * reduce_};
+            edge_ * reduce_, fill_ * reduce_};
 }
 
 void UnitSprites::Observe(const SimState& state, const Catalog* catalog)

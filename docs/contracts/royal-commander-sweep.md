@@ -76,3 +76,7 @@ This alternation is purely visual. The authoritative attack state still drives t
 **Telegraph:** gradually intensify through the wind-up with an **unchanged footprint**. Keep the existing amber/ivory colour, outline, position, orientation and 180° sector; do not inherit sprite motion. South, East, North and mirrored West use the same schedule.
 
 New SHA-256: `9135d848f64072b6b6ae3481b372960db7bfcf6f4bdd6d5d6836ef8e645778d0`.
+
+## v3 single wind-up shift (approved by Ervin Jan 1 2027)
+
+This section supersedes the v2 wind-up alternation and telegraph ramp. The same 320×192 sheet is unchanged. During the 470 ms wind-up, wind-up A gathers strength and switches once to wind-up B (straining) at the midpoint, 235 ms. At 60 Hz, ticks 0–13 show A and ticks 14–27 show B until the strike. The telegraph starts the wind-up at a clearly visible floor and brightens with an accelerating ease-in curve. Footprint, timing, damage and knockback are unchanged.
