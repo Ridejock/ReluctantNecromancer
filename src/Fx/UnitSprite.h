@@ -27,7 +27,7 @@ struct UnitSpriteDef {
     std::string m_Death;
     std::string m_Raise;
     std::string m_Sweep;
-    i32 m_SweepWindupFrameMs = 120;
+    i32 m_SweepWindupFrameMs = 235;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
     // Per-unit override; empty uses the atlas default.
@@ -90,7 +90,7 @@ struct UnitSpriteAtlasDef {
 };
 
 // Sweep sheet columns: brace, wind-up A, wind-up B, sweep, recovery.
-// Wind-up alternation reads only the simulation's remaining wind-up ticks.
+// Wind-up switches once from A to B, based only on the simulation's remaining wind-up ticks.
 [[nodiscard]] i32 SweepSpriteColumn(const Unit& unit, const SweepDef& sweep, i32 frameMs);
 
 struct SweepTelegraph {

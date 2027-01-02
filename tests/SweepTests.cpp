@@ -424,7 +424,7 @@ TEST(SweepTelegraphGeometryEqualsHitGeometry)
     CHECK(misses_ > 0);
 }
 
-TEST(SweepWindupSpriteAlternatesFromSimulationTicks)
+TEST(SweepWindupSpriteSwitchesOnceFromSimulationTicks)
 {
     const Rn::Catalog catalog_ = Fixture();
     const Rn::SweepDef& sweep_ = *catalog_.FindUnit(kStandIn)->m_Sweep;
@@ -441,34 +441,23 @@ TEST(SweepWindupSpriteAlternatesFromSimulationTicks)
     CHECK(commander_ != nullptr);
     if (!loaded_ || commander_ == nullptr)
         return;
-    CHECK_EQ(commander_->m_SweepWindupFrameMs, 120);
+    CHECK_EQ(commander_->m_SweepWindupFrameMs, 235);
     Rn::UnitSpriteDef standIn_ = *commander_;
     standIn_.m_Id = kStandIn;
     def_.m_Units.push_back(standIn_);
 
-    struct Boundary {
-        int m_Elapsed;
-        int m_Column;
-    };
-    // 60 Hz ticks either side of 120, 240 and 360 ms.
-    constexpr std::array<Boundary, 8> boundaries_{{{0, 1},
-                                                    {7, 1},
-                                                    {8, 2},
-                                                    {14, 2},
-                                                    {15, 1},
-                                                    {21, 1},
-                                                    {22, 2},
-                                                    {27, 2}}};
+    // At 60 Hz, 235 ms rounds to tick 14: A for ticks 0-13, B for ticks 14-27.
     Rn::Unit sample_;
     sample_.m_SweepPhase = Rn::SweepPhase::Windup;
-    for (const Boundary& b_ : boundaries_) {
-        sample_.m_SweepTicks = sweep_.m_WindupTicks - b_.m_Elapsed;
-        CHECK_EQ(Rn::SweepSpriteColumn(sample_, sweep_, commander_->m_SweepWindupFrameMs), b_.m_Column);
+    for (int elapsed_ = 0; elapsed_ <= 40; ++elapsed_) {
+        sample_.m_SweepTicks = sweep_.m_WindupTicks - elapsed_;
+        CHECK_EQ(Rn::SweepSpriteColumn(sample_, sweep_, commander_->m_SweepWindupFrameMs),
+                 elapsed_ < 14 ? 1 : 2);
     }
-    // A 100 ms period lands exactly on ticks: switch on the boundary tick itself.
-    for (const Boundary& b_ : std::array<Boundary, 6>{{{5, 1}, {6, 2}, {11, 2}, {12, 1}, {17, 1}, {18, 2}}}) {
-        sample_.m_SweepTicks = sweep_.m_WindupTicks - b_.m_Elapsed;
-        CHECK_EQ(Rn::SweepSpriteColumn(sample_, sweep_, 100), b_.m_Column);
+    // A 100 ms switch point lands exactly on tick 6 and stays on B afterwards.
+    for (int elapsed_ = 0; elapsed_ < 28; ++elapsed_) {
+        sample_.m_SweepTicks = sweep_.m_WindupTicks - elapsed_;
+        CHECK_EQ(Rn::SweepSpriteColumn(sample_, sweep_, 100), elapsed_ < 6 ? 1 : 2);
     }
 
     constexpr std::array<Rn::Vec2, 4> directions_{
@@ -499,8 +488,7 @@ TEST(SweepWindupSpriteAlternatesFromSimulationTicks)
                 expected_ = 0;
                 break;
             case Rn::SweepPhase::Windup: {
-                const double ms_ = static_cast<double>(windup_) * 1000.0 / 60.0;
-                expected_ = (ms_ < 120.0 || (ms_ >= 240.0 && ms_ < 360.0)) ? 1 : 2;
+                expected_ = windup_ < 14 ? 1 : 2;
                 CHECK_EQ(scene_.Health(target_), 36);
                 ++windup_;
                 break;
@@ -521,8 +509,8 @@ TEST(SweepWindupSpriteAlternatesFromSimulationTicks)
         }
         CHECK_EQ(windup_, 28);
         CHECK_EQ(seen_[0], 11);
-        CHECK_EQ(seen_[1], 8 + 7);
-        CHECK_EQ(seen_[2], 7 + 6);
+        CHECK_EQ(seen_[1], 14);
+        CHECK_EQ(seen_[2], 14);
         CHECK_EQ(seen_[3], 7);
         CHECK_EQ(seen_[4], 42);
         CHECK(sprites_.Pose(scene_.m_Boss).m_Sheet != Rn::SpriteSheet::Sweep);
@@ -535,7 +523,7 @@ TEST(SweepWindupFramePeriodRejectsInvalidData)
     std::string loadError_;
     CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, loadError_));
     const std::string text_ = ReadText(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
-    const std::string field_ = "\"sweepWindupFrameMs\": 120";
+    const std::string field_ = "\"sweepWindupFrameMs\": 235";
     const usize at_ = text_.find(field_);
     CHECK(at_ != std::string::npos);
     if (at_ == std::string::npos)
@@ -579,6 +567,7 @@ TEST(SweepTelegraphIntensifiesWithoutChangingFootprint)
         bool first_ = true;
         int windup_ = 0;
         int increases_ = 0;
+        std::vector<Rn::SweepTelegraph> ramp_;
         for (int t_ = 0; t_ < 100; ++t_) {
             const Rn::Unit& boss_ = scene_.Boss();
             if (boss_.m_SweepPhase == Rn::SweepPhase::Sweep) {
@@ -613,16 +602,26 @@ TEST(SweepTelegraphIntensifiesWithoutChangingFootprint)
                 CHECK(std::abs(normal_.m_EdgeAlpha - 0.7f) < 0.0001f);
                 CHECK(std::abs(normal_.m_FillAlpha - 0.12f) < 0.0001f);
             } else if (boss_.m_SweepPhase == Rn::SweepPhase::Windup) {
+                if (windup_ == 0) {
+                    // The danger area is clearly visible from the first wind-up tick.
+                    CHECK(normal_.m_EdgeAlpha >= 0.75f);
+                    CHECK(normal_.m_FillAlpha >= 0.15f);
+                    CHECK(std::abs(normal_.m_EdgeAlpha - 0.75f) < 0.0001f);
+                    CHECK(std::abs(normal_.m_FillAlpha - 0.15f) < 0.0001f);
+                    CHECK(reduced_.m_EdgeAlpha >= 0.75f * 0.7f - 0.0001f);
+                    CHECK(reduced_.m_FillAlpha >= 0.15f * 0.7f - 0.0001f);
+                }
                 ++windup_;
-                if (!first_) {
+                ramp_.push_back(normal_);
+                if (windup_ > 1) {
                     CHECK(normal_.m_EdgeAlpha >= previous_.m_EdgeAlpha);
                     CHECK(normal_.m_FillAlpha >= previous_.m_FillAlpha);
                     if (normal_.m_EdgeAlpha > previous_.m_EdgeAlpha &&
                         normal_.m_FillAlpha > previous_.m_FillAlpha)
                         ++increases_;
                     // No single step jumps to full brightness.
-                    CHECK(normal_.m_EdgeAlpha - previous_.m_EdgeAlpha < 0.02f);
-                    CHECK(normal_.m_FillAlpha - previous_.m_FillAlpha < 0.02f);
+                    CHECK(normal_.m_EdgeAlpha - previous_.m_EdgeAlpha < 0.03f);
+                    CHECK(normal_.m_FillAlpha - previous_.m_FillAlpha < 0.03f);
                 }
             }
             first_ = false;
@@ -632,7 +631,22 @@ TEST(SweepTelegraphIntensifiesWithoutChangingFootprint)
         CHECK(scene_.Boss().m_SweepPhase == Rn::SweepPhase::Sweep);
         CHECK_EQ(windup_, 28);
         CHECK_EQ(increases_, 27);
-        CHECK(std::abs(previous_.m_EdgeAlpha - 0.95f) < 0.0001f);
-        CHECK(std::abs(previous_.m_FillAlpha - 0.22f) < 0.0001f);
+        // Ease-in: each step is larger than the one before (convex), so brightness
+        // accelerates toward the strike.
+        CHECK_EQ(ramp_.size(), usize{28});
+        for (usize i_ = 2; i_ < ramp_.size(); ++i_) {
+            const f32 edgeStep_ = ramp_[i_].m_EdgeAlpha - ramp_[i_ - 1].m_EdgeAlpha;
+            const f32 prevEdgeStep_ = ramp_[i_ - 1].m_EdgeAlpha - ramp_[i_ - 2].m_EdgeAlpha;
+            const f32 fillStep_ = ramp_[i_].m_FillAlpha - ramp_[i_ - 1].m_FillAlpha;
+            const f32 prevFillStep_ = ramp_[i_ - 1].m_FillAlpha - ramp_[i_ - 2].m_FillAlpha;
+            CHECK(edgeStep_ > 0.0f && edgeStep_ > prevEdgeStep_);
+            CHECK(fillStep_ > 0.0f && fillStep_ > prevFillStep_);
+        }
+        if (ramp_.size() == 28) {
+            CHECK(ramp_[13].m_EdgeAlpha < (0.75f + 1.0f) * 0.5f);
+            CHECK(ramp_[13].m_FillAlpha < (0.15f + 0.30f) * 0.5f);
+        }
+        CHECK(std::abs(previous_.m_EdgeAlpha - 1.0f) < 0.0001f);
+        CHECK(std::abs(previous_.m_FillAlpha - 0.30f) < 0.0001f);
     }
 }
