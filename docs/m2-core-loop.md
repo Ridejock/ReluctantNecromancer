@@ -111,3 +111,20 @@ Headless tests cover role stats, raise mapping, archer range/windup/hysteresis, 
 ## Out of scope
 
 Final Acts I–III, defend objectives, evolution, equipment, new spells, unit selection, formations, final menus, disk saves, final art and bosses.
+
+## Optional Crown presence
+
+A Crown unit in data/units.json may define "presence": {"radius": 36, "strength": 0.25}.
+Both fields are required when the block is present. radius is the center-to-center distance in
+pixels and must be greater than the unit's own radius. strength is a fraction of the yielding
+soldier's speed, greater than 0 and at most 1. Unknown fields and invalid values fail to load.
+
+During separation, ordinary Crown soldiers steer away from a living superior on their side and walk
+around him. Units that have their own presence do not yield because of this rule. The combined
+movement of a yielding soldier, including normal separation, is limited to that soldier's normal
+movement speed. Presence does not steer Undead or the player, and a yielding soldier skips the extra
+steering if it would move closer into an overlapping Undead unit or the player. Existing physical
+separation still applies between units. The effect ends when the superior dies.
+
+The suggested values for the future Royal Commander are radius 36 and strength 0.25. No current
+shipping unit defines presence, so the rule is dormant until that unit is added.

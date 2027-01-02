@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
+#include <string_view>
+#include <tuple>
 
 namespace Rn {
 namespace {
@@ -753,6 +756,15 @@ void Sim::FireArrow(Unit& unit, const Unit& target)
 
 void Sim::MoveUnits()
 {
+    const bool presence_ = std::ranges::any_of(
+        m_Catalog.m_Units, [](const UnitDef& def) { return def.m_Presence.has_value(); });
+    if (presence_) {
+        m_MoveStarts.resize(m_State.m_Units.size());
+        for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_)
+            m_MoveStarts[i_] = m_State.m_Units[i_].m_Position;
+    } else {
+        m_MoveStarts.clear();
+    }
     for (Unit& unit_ : m_State.m_Units) {
         if (!unit_.m_Alive)
             continue;
@@ -761,8 +773,121 @@ void Sim::MoveUnits()
     }
 }
 
+void Sim::ApplyPresence()
+{
+    struct Source {
+        Vec2 m_Position;
+        const Unit* m_Unit;
+        PresenceDef m_Presence;
+    };
+    m_PresenceActive.assign(m_State.m_Units.size(), false);
+    std::vector<Source> sources_;
+    std::vector<const UnitDef*> defs_(m_State.m_Units.size(), nullptr);
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        const Unit& unit_ = m_State.m_Units[i_];
+        defs_[i_] = m_Catalog.FindUnit(unit_.m_DefId);
+        if (unit_.m_Alive && unit_.m_Faction == Faction::Enemy &&
+            defs_[i_] != nullptr && defs_[i_]->m_Presence) {
+            sources_.push_back({unit_.m_Position, &unit_, *defs_[i_]->m_Presence});
+        }
+    }
+    if (sources_.empty())
+        return;
+    std::ranges::sort(sources_, [](const Source& a, const Source& b) {
+        return std::tuple(a.m_Position.x, a.m_Position.y, std::string_view(a.m_Unit->m_DefId),
+                          a.m_Presence.m_Radius, a.m_Presence.m_Strength) <
+               std::tuple(b.m_Position.x, b.m_Position.y, std::string_view(b.m_Unit->m_DefId),
+                          b.m_Presence.m_Radius, b.m_Presence.m_Strength);
+    });
+
+    for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
+        Unit& unit_ = m_State.m_Units[i_];
+        if (!unit_.m_Alive || unit_.m_Faction != Faction::Enemy ||
+            (defs_[i_] != nullptr && defs_[i_]->m_Presence))
+            continue;
+
+        const Vec2 start_ = m_MoveStarts[i_];
+        Vec2 move_ = unit_.m_Position - start_;
+        Vec2 avoid_{};
+        bool active_ = false;
+        for (const Source& source_ : sources_) {
+            if (source_.m_Unit == &unit_ || source_.m_Unit->m_Faction != unit_.m_Faction)
+                continue;
+            const f32 radius_ = source_.m_Presence.m_Radius;
+            if (Distance(start_, source_.m_Position) >= radius_ &&
+                Distance(unit_.m_Position, source_.m_Position) >= radius_)
+                continue;
+
+            active_ = true;
+            const f32 distance_ = Distance(start_, source_.m_Position);
+            const Vec2 away_ = distance_ >= 0.001f
+                                   ? (start_ - source_.m_Position) * (1.0f / distance_)
+                                   : Vec2{1.0f, 0.0f};
+            const f32 inward_ = -Dot(move_, away_);
+            const f32 allowed_ = std::max(0.0f, distance_ - radius_);
+            if (inward_ > allowed_) {
+                // Redirect inward walking around the superior while continuing at normal speed.
+                const f32 blocked_ = inward_ - allowed_;
+                Vec2 tangent_{-away_.y, away_.x};
+                if (Dot(move_, tangent_) < 0.0f)
+                    tangent_ = -tangent_;
+                move_ += away_ * blocked_ + tangent_ * blocked_;
+            }
+            const f32 remaining_ = std::max(0.0f, radius_ - distance_);
+            const f32 step_ = std::min(remaining_,
+                                       unit_.m_Speed * source_.m_Presence.m_Strength * kSimDt);
+            avoid_ += away_ * step_;
+        }
+        if (!active_)
+            continue;
+
+        const f32 maxStep_ = unit_.m_Speed * kSimDt;
+        move_ += avoid_;
+        if (Length(move_) > maxStep_)
+            move_ = Normalize(move_) * maxStep_;
+        const Vec2 proposed_ = ClampToArena(start_ + move_, unit_.m_Radius);
+
+        // Do not make room by walking into the player's army or the player.
+        bool blockedByOpponent_ = false;
+        for (const Unit& other_ : m_State.m_Units) {
+            if (!other_.m_Alive || other_.m_Faction == unit_.m_Faction)
+                continue;
+            const f32 next_ = Distance(proposed_, other_.m_Position);
+            if (next_ < unit_.m_Radius + other_.m_Radius &&
+                next_ < Distance(unit_.m_Position, other_.m_Position)) {
+                blockedByOpponent_ = true;
+                break;
+            }
+        }
+        if (blockedByOpponent_)
+            continue;
+
+        unit_.m_Position = proposed_;
+        unit_.m_Velocity = move_ * static_cast<f32>(kSimHz);
+        m_PresenceActive[i_] = true;
+    }
+}
+
+void Sim::LimitPresenceMovement()
+{
+    for (usize i_ = 0; i_ < m_PresenceActive.size(); ++i_) {
+        if (!m_PresenceActive[i_])
+            continue;
+        Unit& unit_ = m_State.m_Units[i_];
+        const Vec2 delta_ = unit_.m_Position - m_MoveStarts[i_];
+        const f32 maxStep_ = unit_.m_Speed * kSimDt;
+        if (Length(delta_) > maxStep_) {
+            unit_.m_Position =
+                ClampToArena(m_MoveStarts[i_] + Normalize(delta_) * maxStep_, unit_.m_Radius);
+        }
+    }
+}
+
 void Sim::SeparateUnits()
 {
+    const bool presence_ = !m_MoveStarts.empty();
+    if (presence_)
+        ApplyPresence();
     for (usize i_ = 0; i_ < m_State.m_Units.size(); ++i_) {
         Unit& a_ = m_State.m_Units[i_];
         if (!a_.m_Alive)
@@ -796,6 +921,8 @@ void Sim::SeparateUnits()
         }
     }
     SoftPushAlliesFromPlayer();
+    if (presence_)
+        LimitPresenceMovement();
 }
 
 void Sim::SoftPushAlliesFromPlayer()
