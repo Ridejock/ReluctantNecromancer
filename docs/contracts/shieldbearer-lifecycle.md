@@ -32,3 +32,9 @@ Original ImageGen shieldbearer lifecycle concept by Dot using the approved origi
 - Crown fall x9–38/y10–39 (centre x≈24.7); both corpses x4–43/y31–47; low pose to row 42; kneel contacts on row 39.
 - Watch item: the kneel's mass sits left of centre (mean x≈17 vs idle ≈24), so the body slides about 7 px right on activation (infantry kneel: under 1 px). Keep it if it reads as standing up in motion at real speed. If it snaps, the fix is to pull in the trailing boot and shift the kneel about 5 px right, keeping knee contact on row 39.
 - Minor: the defeated Undead reads as a helmet-and-shield heap; it's transient, so check it only in the crowd capture.
+
+## Revision v2 (Jan 1, 2027, approved by Ervin)
+The engine capture showed the v1 kneel popping +6.09 px sideways into idle. In v2 the kneel cell (cell 1) is shifted 6 px right, pixel-identical otherwise: no redraw, palette or timing change. Kneel bbox x8–35/y10–39, mean x ≈23.2 (low ≈23.7, idle ≈24.4). Knee/boot contact is still row 39. The low cell is unchanged. v1 is kept in _superseded_shield_raise_v1/.
+
+## Standard lifecycle acceptance check (from now on)
+Low, kneel and standing idle must line up horizontally (mean opaque x within about 1 px at native scale), in addition to no vertical hop and no head flip.

@@ -43,7 +43,8 @@ enum class CaptureStage : Rn::u8 {
     Shieldbearer,
     ShieldbearerWalk,
     ShieldbearerMelee,
-    ShieldbearerLife
+    ShieldbearerLife,
+    ArcherLife
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -581,21 +582,28 @@ private:
                             unit_.m_Id, {600.0f + dir_.x * 110.0f, 375.0f + dir_.y * 110.0f});
                 }
             }
-        } else if (m_Stage == CaptureStage::ShieldbearerLife) {
+        } else if (m_Stage == CaptureStage::ShieldbearerLife || m_Stage == CaptureStage::ArcherLife) {
+            const bool archerLife_ = m_Stage == CaptureStage::ArcherLife;
+            const std::string crownLife_ = archerLife_ ? "crown_archer" : "crown_shieldbearer";
+            const std::string undeadLife_ = archerLife_ ? "undead_archer" : "undead_shieldbearer";
             if (m_StageTick == 0) {
                 sim_.DebugSetPlayerPosition({400.0f, 360.0f});
                 if (g_LifeShot == "crowd") {
                     sim_.DebugSetPlayerPosition({220.0f, 560.0f});
-                    sim_.DebugSpawn("crown_shieldbearer", {500.0f, 300.0f});
+                    sim_.DebugSpawn(crownLife_, {500.0f, 300.0f});
                     sim_.DebugSpawn("crown_infantry", {580.0f, 340.0f});
-                    sim_.DebugSpawn("undead_shieldbearer", {500.0f, 400.0f});
+                    if (archerLife_) {
+                        sim_.DebugSpawn("crown_archer", {440.0f, 350.0f});
+                        sim_.DebugSpawn("crown_shieldbearer", {580.0f, 290.0f});
+                    }
+                    sim_.DebugSpawn(undeadLife_, {500.0f, 400.0f});
                     sim_.DebugSpawn("undead_infantry", {580.0f, 440.0f});
                     m_StageShotAt = 18;
                 } else if (g_LifeShot == "death" || g_LifeShot == "deathgone") {
-                    sim_.DebugSpawn("undead_shieldbearer", {520.0f, 360.0f});
+                    sim_.DebugSpawn(undeadLife_, {520.0f, 360.0f});
                     m_StageShotAt = g_LifeShot == "death" ? 8 : 54;
                 } else {
-                    const u32 enemy_ = sim_.DebugSpawn("crown_shieldbearer", {520.0f, 360.0f});
+                    const u32 enemy_ = sim_.DebugSpawn(crownLife_, {520.0f, 360.0f});
                     sim_.DebugDamage(enemy_, 100);
                     m_StageShotAt = g_LifeShot == "corpse" ? 16 : 36;
                 }
@@ -608,7 +616,7 @@ private:
             }
             if ((g_LifeShot == "death" || g_LifeShot == "deathgone") && m_StageTick == 2) {
                 for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
-                    if (unit_.m_Alive && unit_.m_DefId == "undead_shieldbearer")
+                    if (unit_.m_Alive && unit_.m_DefId == undeadLife_)
                         sim_.DebugDamage(unit_.m_Id, 100);
                 }
             }
@@ -1760,6 +1768,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::ShieldbearerMelee;
             else if (std::strcmp(name_, "shieldbearerlife") == 0)
                 g_Stage = CaptureStage::ShieldbearerLife;
+            else if (std::strcmp(name_, "archerlife") == 0)
+                g_Stage = CaptureStage::ArcherLife;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
