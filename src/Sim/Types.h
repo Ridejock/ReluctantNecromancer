@@ -104,9 +104,24 @@ struct SweepDef {
     f32 m_Knockback = 7.0f;
 };
 
+enum class GroundPhase : u8 { None, Gather, Invocation, Release, Recovery };
+
+// Sanctified Ground cast. Timings are in simulation ticks.
+struct GroundDef {
+    f32 m_Radius = 48.0f;
+    i32 m_Damage = 3;
+    i32 m_TickIntervalTicks = 24;
+    i32 m_LifetimeTicks = 144;
+    i32 m_GatherTicks = 10;
+    i32 m_InvocationTicks = 32;
+    i32 m_ReleaseTicks = 6;
+    i32 m_RecoveryTicks = 18;
+};
+
 struct AttackTypeDef {
     std::string m_Id;
     SweepDef m_Sweep;
+    std::optional<GroundDef> m_Ground;
 };
 
 // The hit area and the telegraph share this geometry.
@@ -160,6 +175,7 @@ struct UnitDef {
     f32 m_Hysteresis = 0.0f;
     std::optional<PresenceDef> m_Presence;
     std::optional<SweepDef> m_Sweep;
+    std::optional<GroundDef> m_Ground;
 };
 
 struct SoulBoltDef {

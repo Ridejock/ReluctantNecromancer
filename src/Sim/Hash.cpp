@@ -81,6 +81,18 @@ u64 HashState(const SimState& state)
             MixI(hash_, unit_.m_SweepStruck ? 1 : 0);
             MixI(hash_, static_cast<i32>(unit_.m_SweepSerial));
         }
+        if (unit_.m_CastPhase != GroundPhase::None || unit_.m_CastSerial != 0 || unit_.m_ZoneActive) {
+            MixI(hash_, static_cast<i32>(unit_.m_CastPhase));
+            MixI(hash_, unit_.m_CastTicks);
+            MixF(hash_, unit_.m_CastPoint.x);
+            MixF(hash_, unit_.m_CastPoint.y);
+            MixF(hash_, unit_.m_CastDirection.x);
+            MixF(hash_, unit_.m_CastDirection.y);
+            MixI(hash_, static_cast<i32>(unit_.m_CastSerial));
+            MixI(hash_, unit_.m_ZoneActive ? 1 : 0);
+            MixI(hash_, unit_.m_ZoneAge);
+            MixI(hash_, static_cast<i32>(unit_.m_ZonePulses));
+        }
     }
     for (const Corpse& corpse_ : state.m_Corpses) {
         MixI(hash_, static_cast<i32>(corpse_.m_Id));

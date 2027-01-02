@@ -28,12 +28,13 @@ struct UnitSpriteDef {
     std::string m_Raise;
     std::string m_Sweep;
     i32 m_SweepWindupFrameMs = 235;
+    std::string m_GroundCast;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
     // Per-unit override; empty uses the atlas default.
     std::optional<f32> m_WalkPixelsPerFrame;
     // Resolved presentation geometry, indexed by SpriteSheet. Empty means use the atlas defaults.
-    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Sweep) + 1> m_SheetCells{};
+    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::GroundCast) + 1> m_SheetCells{};
 };
 
 struct UnitRingDef {
@@ -157,6 +158,7 @@ private:
         i32 m_SeenHitTick = -1;
         i32 m_AttackColumn = -1;
         i32 m_SweepColumn = -1;
+        i32 m_GroundColumn = -1;
         i32 m_AttackTicks = 0;
         bool m_CombatFacing = false;
         bool m_SwingLocked = false;

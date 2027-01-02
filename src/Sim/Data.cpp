@@ -290,14 +290,63 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
             if (!RequireObject(it_.value(), typePath_, error) ||
                 !RejectUnknown(it_.value(),
                                {"kind", "radius", "arcDegrees", "damage", "braceMs", "windupMs",
-                                "sweepMs", "recoveryMs", "knockback"},
+                                "sweepMs", "recoveryMs", "knockback", "tickMs", "lifetimeMs",
+                                "gatherMs", "invocationMs", "releaseMs"},
                                typePath_, error))
                 return false;
             std::string kind_;
             if (!ReadString(it_.value(), "kind", typePath_, kind_, error))
                 return false;
+            if (kind_ == "ground") {
+                if (!RejectUnknown(it_.value(),
+                                   {"kind", "radius", "damage", "tickMs", "lifetimeMs", "gatherMs",
+                                    "invocationMs", "releaseMs", "recoveryMs"},
+                                   typePath_, error))
+                    return false;
+                GroundDef ground_;
+                f32 tick_ = 0.0f, lifetime_ = 0.0f, gather_ = 0.0f, invocation_ = 0.0f;
+                f32 release_ = 0.0f, recovery_ = 0.0f;
+                if (!ReadNumber(it_.value(), "radius", typePath_, ground_.m_Radius, error) ||
+                    !ReadInt(it_.value(), "damage", typePath_, ground_.m_Damage, error) ||
+                    !ReadNumber(it_.value(), "tickMs", typePath_, tick_, error) ||
+                    !ReadNumber(it_.value(), "lifetimeMs", typePath_, lifetime_, error) ||
+                    !ReadNumber(it_.value(), "gatherMs", typePath_, gather_, error) ||
+                    !ReadNumber(it_.value(), "invocationMs", typePath_, invocation_, error) ||
+                    !ReadNumber(it_.value(), "releaseMs", typePath_, release_, error) ||
+                    !ReadNumber(it_.value(), "recoveryMs", typePath_, recovery_, error))
+                    return false;
+                if (!(ground_.m_Radius > 0.0f))
+                    return Fail(error, typePath_ + ".radius", "must be positive");
+                if (ground_.m_Damage < 0)
+                    return Fail(error, typePath_ + ".damage", "must not be negative");
+                const std::array<std::tuple<const char*, f32, i32*>, 6> groundTimings_{{
+                    {"tickMs", tick_, &ground_.m_TickIntervalTicks},
+                    {"lifetimeMs", lifetime_, &ground_.m_LifetimeTicks},
+                    {"gatherMs", gather_, &ground_.m_GatherTicks},
+                    {"invocationMs", invocation_, &ground_.m_InvocationTicks},
+                    {"releaseMs", release_, &ground_.m_ReleaseTicks},
+                    {"recoveryMs", recovery_, &ground_.m_RecoveryTicks},
+                }};
+                for (const auto& [name_, ms_, ticks_] : groundTimings_) {
+                    if (!ConvertInterval(ms_ / 1000.0f, *ticks_, false, typePath_ + "." + name_, error))
+                        return false;
+                }
+                // The zone must tick at least once, and the last tick must fall before it expires.
+                if (ground_.m_LifetimeTicks <= ground_.m_TickIntervalTicks)
+                    return Fail(error, typePath_ + ".lifetimeMs", "must be longer than tickMs");
+                AttackTypeDef type_;
+                type_.m_Id = it_.key();
+                type_.m_Ground = ground_;
+                catalog.m_AttackTypes.push_back(type_);
+                continue;
+            }
             if (kind_ != "sweep")
                 return Fail(error, typePath_ + ".kind", "unknown attack kind '" + kind_ + "'");
+            if (!RejectUnknown(it_.value(),
+                               {"kind", "radius", "arcDegrees", "damage", "braceMs", "windupMs",
+                                "sweepMs", "recoveryMs", "knockback"},
+                               typePath_, error))
+                return false;
             SweepDef sweep_;
             f32 brace_ = 0.0f, windup_ = 0.0f, sweepMs_ = 0.0f, recovery_ = 0.0f;
             if (!ReadNumber(it_.value(), "radius", typePath_, sweep_.m_Radius, error) ||
@@ -327,7 +376,7 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                 if (!ConvertInterval(ms_ / 1000.0f, *ticks_, false, typePath_ + "." + name_, error))
                     return false;
             }
-            catalog.m_AttackTypes.push_back({it_.key(), sweep_});
+            catalog.m_AttackTypes.push_back({it_.key(), sweep_, std::nullopt});
         }
     }
     if (!RequireField(root, "units", path_, error))
@@ -400,8 +449,11 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
             if (found_ == nullptr)
                 return Fail(error, itemPath_ + ".attackType", "unknown attack type '" + type_ + "'");
             if (def_.m_Faction != Faction::Enemy)
-                return Fail(error, itemPath_ + ".attackType", "sweep is only valid on Crown enemy units");
-            def_.m_Sweep = found_->m_Sweep;
+                return Fail(error, itemPath_ + ".attackType", "attack types are only valid on Crown enemy units");
+            if (found_->m_Ground)
+                def_.m_Ground = found_->m_Ground;
+            else
+                def_.m_Sweep = found_->m_Sweep;
         }
         if (item_.contains("presence")) {
             const std::string presencePath_ = itemPath_ + ".presence";

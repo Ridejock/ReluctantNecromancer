@@ -47,6 +47,15 @@ struct Unit {
     Vec2 m_SweepDirection{0.0f, 1.0f};
     bool m_SweepStruck = false;
     u32 m_SweepSerial = 0;
+    // Sanctified Ground state. Only units whose definition has a ground cast use it.
+    GroundPhase m_CastPhase = GroundPhase::None;
+    i32 m_CastTicks = 0;
+    Vec2 m_CastPoint;
+    Vec2 m_CastDirection{0.0f, 1.0f};
+    u32 m_CastSerial = 0;
+    bool m_ZoneActive = false;
+    i32 m_ZoneAge = 0;
+    u32 m_ZonePulses = 0;
 };
 
 struct Corpse {
@@ -151,6 +160,9 @@ private:
     void ResolveAttacks();
     void UpdateSweeps();
     void StrikeSweep(Unit& unit, const SweepDef& sweep);
+    void UpdateGroundCasts();
+    void UpdateGroundZones();
+    void PulseGroundZone(Unit& caster, const GroundDef& ground);
     void KnockBack(Unit& victim, const Vec2& direction, f32 distance);
     void UpdateProjectiles();
     void ResolveDeaths();

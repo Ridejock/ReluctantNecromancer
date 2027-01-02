@@ -474,7 +474,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RejectUnknown(it_.value(),
                            {"idle", "walk", "death", "raise", "characterHeight", "attack",
                             "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
-                            "previewOnly", "sweep", "sweepWindupFrameMs", "walkPixelsPerFrame", "note"},
+                            "previewOnly", "sweep", "sweepWindupFrameMs", "groundCast", "walkPixelsPerFrame", "note"},
                            unitPath_, error))
             return false;
         bool previewOnly_ = false;
@@ -495,6 +495,9 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             return false;
         if (it_.value().contains("walk") &&
             !ReadString(it_.value(), "walk", unitPath_, unit_.m_Walk, error))
+            return false;
+        if (it_.value().contains("groundCast") &&
+            !ReadString(it_.value(), "groundCast", unitPath_, unit_.m_GroundCast, error))
             return false;
         if (it_.value().contains("sweep") &&
             !ReadString(it_.value(), "sweep", unitPath_, unit_.m_Sweep, error))
@@ -539,8 +542,9 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             !validateGeometry_(unitCell_, unitPath_))
             return false;
 
-        const std::array<std::pair<const char*, SpriteSheet>, 6> sheets_{{{"idle", SpriteSheet::Idle},
+        const std::array<std::pair<const char*, SpriteSheet>, 7> sheets_{{{"idle", SpriteSheet::Idle},
                                                                           {"sweep", SpriteSheet::Sweep},
+                                                                          {"groundCast", SpriteSheet::GroundCast},
                                                                           {"walk", SpriteSheet::Walk},
                                                                           {"attack", SpriteSheet::Attack},
                                                                           {"death", SpriteSheet::Death},
@@ -550,7 +554,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (hasGeometry_) {
             if (!RequireObject(it_.value().at("sheetGeometry"), unitPath_ + ".sheetGeometry", error) ||
                 !RejectUnknown(it_.value().at("sheetGeometry"),
-                               {"idle", "walk", "attack", "death", "raise", "sweep"},
+                               {"idle", "walk", "attack", "death", "raise", "sweep", "groundCast"},
                                unitPath_ + ".sheetGeometry", error))
                 return false;
         }
@@ -578,7 +582,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                 return false;
             }
             // The sweep sheet has its own fixed 64 px cells unless sheetGeometry.sweep says otherwise.
-            if (sheet_ == SpriteSheet::Sweep && !geometry_.contains(name_))
+            if ((sheet_ == SpriteSheet::Sweep || sheet_ == SpriteSheet::GroundCast) &&
+                !geometry_.contains(name_))
                 cell_ = SpriteCell{64, 64, 32, 63};
             unit_.m_SheetCells[static_cast<usize>(sheet_)] = cell_;
         }
@@ -616,6 +621,11 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             !RequireSprite(assetRoot, unit_.m_Sweep, sheetWidth_(SpriteSheet::Sweep, 5),
                            static_cast<i64>(cellFor_(SpriteSheet::Sweep).m_Height) * 3,
                            unitPath_ + ".sweep", error))
+            return false;
+        if (!unit_.m_GroundCast.empty() &&
+            !RequireSprite(assetRoot, unit_.m_GroundCast, sheetWidth_(SpriteSheet::GroundCast, 4),
+                           static_cast<i64>(cellFor_(SpriteSheet::GroundCast).m_Height) * 3,
+                           unitPath_ + ".groundCast", error))
             return false;
         if (!unit_.m_Death.empty()) {
             const bool raisable_ = catalogUnit_ != nullptr && !catalogUnit_->m_RaisesTo.empty();
