@@ -60,7 +60,7 @@ The camera keeps the existing letterbox and uses integer nearest sampling at 1×
 
 `Collision_CANDIDATE_NOT_APPROVED` never feeds movement, pathing or combat. Nothing under `src/Sim` includes terrain headers.
 
-Selective collision is opt-in for playtest only, via `--terrain-collision`. Normal play leaves it off. Each prop in `burial_grounds_prop_regions.json` has a required boolean `solid`. When the switch is on, solid props block units at their ground `footprintRect`, not at the full sprite height. The mausoleum, pillars and low walls are solid. Headstones and grave slabs are not. A missing or non-boolean `solid` fails with a path in the error string.
+Selective collision is on in normal play. Start with `--no-terrain-collision` to turn it off. Each prop in `burial_grounds_prop_regions.json` has a required boolean `solid`. When the switch is on, solid props block units at their ground `footprintRect`, not at the full sprite height. The mausoleum, pillars and low walls are solid. Headstones and grave slabs are not. A missing or non-boolean `solid` fails with a path in the error string.
 
 F2 draws solid ground footprints in red. While collision is off, non-solid candidate footprints are drawn faintly so the selective set can be compared.
 
