@@ -433,7 +433,7 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
                             "attackRange", "attackInterval", "aggroRange", "raisesTo", "slotCost",
                             "projectileSpeed", "projectileRadius", "windup", "preferredRange",
                             "minRange", "repositionDistance", "hysteresis", "presence",
-                            "attackType"},
+                            "attackType", "bossDefeat"},
                            itemPath_, error))
             return false;
 
@@ -469,6 +469,11 @@ bool LoadUnits(const Json& root, Catalog& catalog, std::string& error)
             return false;
         if (!ReadNumber(item_, "aggroRange", itemPath_, def_.m_AggroRange, error))
             return false;
+        if (item_.contains("bossDefeat") &&
+            !ReadBool(item_, "bossDefeat", itemPath_, def_.m_BossDefeat, error))
+            return false;
+        if (def_.m_BossDefeat && item_.contains("raisesTo"))
+            return Fail(error, itemPath_ + ".raisesTo", "a boss defeat unit cannot be raised");
         if (item_.contains("raisesTo")) {
             if (!ReadString(item_, "raisesTo", itemPath_, def_.m_RaisesTo, error, false))
                 return false;
