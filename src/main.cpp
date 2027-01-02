@@ -62,7 +62,7 @@ enum class CaptureStage : Rn::u8 {
     Capacity
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
-enum class CapturePose : Rn::u8 { Walk, Cast };
+enum class CapturePose : Rn::u8 { Walk, Cast, Hit, Death };
 enum class CaptureFacing : Rn::u8 { South, East, North, West };
 
 CaptureStage g_Stage = CaptureStage::None;
@@ -241,7 +241,9 @@ protected:
         m_IdleTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Idle, texOpts_);
         m_WalkTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Walk, texOpts_);
         m_CastTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Cast, texOpts_);
-        if (!m_IdleTex || !m_WalkTex || !m_CastTex) {
+        m_HitTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Hit.m_Sprite, texOpts_);
+        m_DeathTex = GetAssets().Load<Emerald::Texture>(m_SpriteDef.m_Death.m_Sprite, texOpts_);
+        if (!m_IdleTex || !m_WalkTex || !m_CastTex || !m_HitTex || !m_DeathTex) {
             EM_ERROR("Failed to load protagonist textures");
             Quit();
             return;
@@ -725,6 +727,8 @@ private:
         if (!MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Idle, m_IdleGrayTex) ||
             !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Walk, m_WalkGrayTex) ||
             !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Cast, m_CastGrayTex) ||
+            !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Hit.m_Sprite, m_HitGrayTex) ||
+            !MakeGrayTexture(assetRoot_ / m_SpriteDef.m_Death.m_Sprite, m_DeathGrayTex) ||
             !MakeGrayTexture(mapPath_.parent_path() / m_TerrainAtlas.m_Image, m_TerrainGrayTex) ||
             !MakeGrayUnitTextures(assetRoot_)) {
             error = "failed to build grayscale textures";
@@ -906,6 +910,27 @@ private:
                         }
                     }
                 }
+            }
+        } else if (m_Stage == CaptureStage::Player &&
+                   (g_Pose == CapturePose::Hit || g_Pose == CapturePose::Death)) {
+            const Rn::Vec2 dir_ = FacingDelta(g_Facing);
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({640.0f, 360.0f});
+                m_Sprite.Reset();
+                m_Sprite.Start(m_SpriteDef);
+            }
+            if (player_ != nullptr) {
+                frame_.m_Aim = {player_->m_Position.x + 260.0f, player_->m_Position.y + 180.0f};
+                if (m_StageTick < 6) {
+                    frame_.m_MoveX = dir_.x;
+                    frame_.m_MoveY = dir_.y;
+                }
+                if (m_StageTick == 10 && player_->m_Alive) {
+                    sim_.DebugSetArrow(player_->m_Position, {}, 1.0f, Rn::Faction::Enemy, 10);
+                    m_StageShotAt = m_StageTick;
+                }
+                if (g_Pose == CapturePose::Death && m_StageTick == 12 && player_->m_Alive)
+                    sim_.DebugDamage(player_->m_Id, player_->m_Health);
             }
         } else if (m_Stage == CaptureStage::Player) {
             const Rn::Vec2 dir_ = FacingDelta(g_Facing);
@@ -1974,7 +1999,7 @@ private:
 
         const Rn::Unit* player_ = sim_.Player();
         const bool hideMarks_ = m_Stage == CaptureStage::Map || m_Stage == CaptureStage::Sort;
-        if (!hideMarks_ && player_ != nullptr) {
+        if (!hideMarks_ && player_ != nullptr && player_->m_Alive) {
             const bool inRange_ =
                 Rn::Distance(player_->m_Position, m_Aim) <= catalog_.m_Combat.m_Raise.m_CastRange;
             const Emerald::Vec4 ring_ =
@@ -2071,7 +2096,7 @@ private:
         }
         for (Rn::usize i_ = 0; i_ < state.m_Units.size(); ++i_) {
             const Rn::Unit& unit_ = state.m_Units[i_];
-            if (!unit_.m_Alive)
+            if (!m_Sprite.ShowsUnit(unit_))
                 continue;
             if (unit_.m_Faction == Rn::Faction::Player) {
                 m_DrawItems.push_back({unit_.m_Position.y, Rn::DrawKind::Player,
@@ -2689,6 +2714,12 @@ private:
 
     void DrawUnit(Emerald::Renderer2D& renderer, const Rn::Unit& unit)
     {
+        // The fallen necromancer is a retained body only: no marker or health bar.
+        if (unit.m_Faction == Rn::Faction::Player && !unit.m_Alive) {
+            if (m_Sprite.ShowsUnit(unit))
+                DrawPlayerSprite(renderer, unit, 0.0f);
+            return;
+        }
         const f32 scale_ = 1.55f;
         const f32 r_ = unit.m_Radius * scale_;
         Emerald::Vec4 fill_ = Paint({0.8f, 0.8f, 0.8f, 1.0f});
@@ -2903,7 +2934,13 @@ private:
     {
         const Rn::SpritePose pose_ = m_Sprite.Pose();
         const Emerald::Texture* texture_ = nullptr;
-        if (pose_.m_Sheet == Rn::SpriteSheet::Walk)
+        if (pose_.m_Sheet == Rn::SpriteSheet::Hit)
+            texture_ = (m_Grayscale && m_HitGrayTex) ? &*m_HitGrayTex
+                                                    : (m_HitTex ? &*m_HitTex : nullptr);
+        else if (pose_.m_Sheet == Rn::SpriteSheet::Death)
+            texture_ = (m_Grayscale && m_DeathGrayTex) ? &*m_DeathGrayTex
+                                                      : (m_DeathTex ? &*m_DeathTex : nullptr);
+        else if (pose_.m_Sheet == Rn::SpriteSheet::Walk)
             texture_ = (m_Grayscale && m_WalkGrayTex) ? &*m_WalkGrayTex
                                                      : (m_WalkTex ? &*m_WalkTex : nullptr);
         else if (pose_.m_Sheet == Rn::SpriteSheet::Cast)
@@ -2922,11 +2959,12 @@ private:
         Emerald::SpriteOptions options_{};
         const f32 scale_ = static_cast<f32>(m_SpriteDef.m_Scale);
         options_.Scale = {scale_, scale_};
-        const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(m_SpriteDef.Cell());
+        const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(m_Sprite.PoseCell());
         options_.Origin = {origin_.x, origin_.y};
         options_.FlipX = pose_.m_FlipX;
         options_.PixelSnap = true;
-        if (m_SpriteDef.m_Marker.m_Enabled) {
+        const Rn::Vec2 position_ = m_Sprite.Dead() ? m_Sprite.Foot() : unit.m_Position;
+        if (m_SpriteDef.m_Marker.m_Enabled && !m_Sprite.Dead()) {
             const Rn::PlayerMarkerDef& marker_ = m_SpriteDef.m_Marker;
             f32 alpha_ = marker_.m_Color.m_A;
             if (m_Effects.Reduce())
@@ -2935,13 +2973,13 @@ private:
                                 Paint({marker_.m_Color.m_R, marker_.m_Color.m_G, marker_.m_Color.m_B, alpha_}),
                                 20);
         }
-        renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), options_);
-        if (hit > 0.0f) {
+        renderer.DrawSprite(sprite_, ToEmerald(position_), options_);
+        if (hit > 0.0f && !m_Sprite.Dead()) {
             const Rn::FxColor flash_ = m_Effects.HitFlashColor(unit.m_Id);
             Emerald::SpriteOptions flashOpts_ = options_;
             flashOpts_.Tint = Paint({flash_.m_R, flash_.m_G, flash_.m_B, hit});
             renderer.SetBlendMode(Emerald::BlendMode::Additive);
-            renderer.DrawSprite(sprite_, ToEmerald(unit.m_Position), flashOpts_);
+            renderer.DrawSprite(sprite_, ToEmerald(position_), flashOpts_);
             renderer.SetBlendMode(Emerald::BlendMode::Alpha);
         }
     }
@@ -3124,7 +3162,9 @@ private:
         const i32 stripLines_ = m_ShowControls ? 3 : 0;
         const f32 stripTop_ =
             static_cast<f32>(pixels.y) - margin_ - static_cast<f32>(stripLines_) * lineH_;
-        if (state_.m_FeedbackTicks > 0) {
+        const bool deathPlaying_ = state_.m_Phase == Rn::BattlePhase::Defeat && m_Sprite.Dead() &&
+                                   !m_Sprite.DefeatScreenReady();
+        if (state_.m_FeedbackTicks > 0 && !deathPlaying_) {
             const f32 feedbackY_ = stripLines_ > 0 ? stripTop_ - lineH_
                                                   : static_cast<f32>(pixels.y) - margin_ - lineH_;
             Emerald::DrawDebugText(renderer, {28.0f, feedbackY_}, state_.m_Feedback,
@@ -3161,7 +3201,7 @@ private:
                                        "ENTER CONTINUE   F RELEASE", {0.85f, 0.92f, 0.70f, banner_}, 2);
             }
         }
-        if (state_.m_Phase == Rn::BattlePhase::Defeat) {
+        if (state_.m_Phase == Rn::BattlePhase::Defeat && !deathPlaying_) {
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 70.0f, 48.0f},
                                    "DEFEAT", {0.95f, 0.40f, 0.32f, banner_}, 3);
             Emerald::DrawDebugText(renderer, {static_cast<f32>(pixels.x) * 0.5f - 70.0f, 78.0f},
@@ -3200,6 +3240,8 @@ private:
     Emerald::AssetHandle<Emerald::Texture> m_IdleTex;
     Emerald::AssetHandle<Emerald::Texture> m_WalkTex;
     Emerald::AssetHandle<Emerald::Texture> m_CastTex;
+    Emerald::AssetHandle<Emerald::Texture> m_HitTex;
+    Emerald::AssetHandle<Emerald::Texture> m_DeathTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitWalkTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitAttackTex;
@@ -3221,6 +3263,8 @@ private:
     std::optional<Emerald::Texture> m_IdleGrayTex;
     std::optional<Emerald::Texture> m_WalkGrayTex;
     std::optional<Emerald::Texture> m_CastGrayTex;
+    std::optional<Emerald::Texture> m_HitGrayTex;
+    std::optional<Emerald::Texture> m_DeathGrayTex;
     std::optional<Emerald::Texture> m_TerrainGrayTex;
     std::string m_LoadedTerrain;
     Rn::TerrainAtlas m_TerrainAtlas;
@@ -3337,6 +3381,10 @@ int main(int argc, char** argv)
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "cast") == 0)
                 g_Pose = CapturePose::Cast;
+            else if (std::strcmp(name_, "hit") == 0)
+                g_Pose = CapturePose::Hit;
+            else if (std::strcmp(name_, "death") == 0)
+                g_Pose = CapturePose::Death;
             else
                 g_Pose = CapturePose::Walk;
         } else if (std::strcmp(argv[i_], "--facing") == 0 && i_ + 1 < argc) {
