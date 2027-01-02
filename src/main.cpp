@@ -44,7 +44,8 @@ enum class CaptureStage : Rn::u8 {
     ShieldbearerWalk,
     ShieldbearerMelee,
     ShieldbearerLife,
-    ArcherLife
+    ArcherLife,
+    Commander
 };
 enum class CaptureMelee : Rn::u8 { First, Repeat, Invuln, Interrupt, Crowd, West };
 enum class CapturePose : Rn::u8 { Walk, Cast };
@@ -59,6 +60,7 @@ std::string g_ShotPath;
 std::string g_LifeShot = "fall";
 bool g_ReduceFx = false;
 bool g_HoldStage = false;
+bool g_FacingSpecified = false;
 
 Rn::Vec2 FacingDelta(CaptureFacing facing)
 {
@@ -201,6 +203,23 @@ protected:
                     return;
                 }
                 m_UnitRaiseTex[unit_.m_Id] = raise_;
+            }
+        }
+        if (g_Stage == CaptureStage::Commander) {
+            // Capture-only presentation preview. No Commander gameplay unit is shipped yet.
+            const Rn::UnitDef* base_ = m_Catalog.FindUnit("crown_infantry");
+            if (m_Catalog.FindUnit("royal_commander") == nullptr && base_ != nullptr) {
+                Rn::UnitDef preview_ = *base_;
+                preview_.m_Id = "royal_commander";
+                preview_.m_RaisesTo.clear();
+                m_Catalog.m_Units.push_back(preview_);
+            }
+            for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
+                if (unit_.m_Role == Rn::UnitRole::Player)
+                    continue;
+                unit_.m_Speed = 0.0f;
+                unit_.m_AttackDamage = 0;
+                unit_.m_AggroRange = 0.0f;
             }
         }
         if (!m_Campaign.Start(m_Catalog, error_)) {
@@ -804,6 +823,73 @@ private:
                         sim_.DebugForceTarget(unit_.m_Id, m_StageNorthFoe);
                 }
             }
+        } else if (m_Stage == CaptureStage::Commander) {
+            if (m_StageTick == 0) {
+                sim_.DebugSetPlayerPosition({150.0f, 680.0f});
+                struct Placement {
+                    const char* m_Unit;
+                    f32 m_X;
+                    f32 m_Y;
+                };
+                std::vector<Placement> placements_;
+                if (g_LifeShot == "lineup") {
+                    placements_ = {
+                        {"crown_infantry", 484.0f, 400.0f},
+                        {"crown_archer", 528.0f, 400.0f},
+                        {"crown_shieldbearer", 572.0f, 400.0f},
+                        {"royal_commander", 624.0f, 400.0f},
+                        {"undead_infantry", 676.0f, 400.0f},
+                        {"undead_archer", 720.0f, 400.0f},
+                        {"undead_shieldbearer", 764.0f, 400.0f},
+                    };
+                } else if (g_LifeShot == "behind" || g_LifeShot == "front") {
+                    const f32 offset_ = g_LifeShot == "behind" ? -12.0f : 12.0f;
+                    // Spawn the Commander first in one case and last in the other;
+                    // foot position, not spawn order, must determine draw order.
+                    if (g_LifeShot == "behind")
+                        placements_.push_back({"royal_commander", 620.0f, 380.0f});
+                    placements_.push_back({"crown_infantry", 606.0f, 380.0f + offset_});
+                    placements_.push_back({"undead_shieldbearer", 636.0f, 380.0f + offset_});
+                    if (g_LifeShot == "front")
+                        placements_.push_back({"royal_commander", 620.0f, 380.0f});
+                } else {
+                    // 620,380 center. "dense" packs the same army closer together.
+                    const f32 spacing_ = g_LifeShot == "dense" ? 0.75f : 1.0f;
+                    const std::vector<Placement> crowd_ = {
+                        {"crown_archer", -56.0f, -58.0f},
+                        {"undead_shieldbearer", 0.0f, -66.0f},
+                        {"crown_infantry", 56.0f, -58.0f},
+                        {"crown_shieldbearer", -88.0f, -22.0f},
+                        {"crown_infantry", -32.0f, -30.0f},
+                        {"undead_archer", 34.0f, -30.0f},
+                        {"undead_infantry", 88.0f, -22.0f},
+                        {"undead_archer", -104.0f, 12.0f},
+                        {"crown_archer", -48.0f, 2.0f},
+                        {"royal_commander", 0.0f, 0.0f},
+                        {"crown_infantry", 48.0f, 2.0f},
+                        {"undead_shieldbearer", 104.0f, 12.0f},
+                        {"undead_infantry", -76.0f, 36.0f},
+                        {"crown_shieldbearer", -26.0f, 40.0f},
+                        {"undead_shieldbearer", 28.0f, 38.0f},
+                        {"crown_archer", 78.0f, 36.0f},
+                    };
+                    for (const Placement& placement_ : crowd_)
+                        placements_.push_back({placement_.m_Unit, 620.0f + spacing_ * placement_.m_X,
+                                               380.0f + spacing_ * placement_.m_Y});
+                }
+                for (const Placement& placement_ : placements_) {
+                    const Rn::Vec2 position_{std::round(placement_.m_X), std::round(placement_.m_Y)};
+                    const u32 id_ = sim_.DebugSpawn(placement_.m_Unit, position_);
+                    m_StagePositions[id_] = position_;
+                }
+                m_StageShotAt = 40;
+            }
+            const Rn::Vec2 dir_ =
+                FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
+            for (const auto& [id_, position_] : m_StagePositions) {
+                sim_.DebugSetUnitPosition(id_, position_);
+                m_UnitSprites.DebugAttack(id_, position_, position_ + dir_);
+            }
         } else if (m_Stage == CaptureStage::InfantryMelee) {
             if (m_StageTick == 0) {
                 sim_.DebugSetPlayerPosition({640.0f, 520.0f});
@@ -1161,8 +1247,9 @@ private:
     {
         std::vector<Rn::u32> ids_;
         m_UnitSprites.CollectUndeadDeaths(ids_);
-        const Rn::SpriteCell cell_ = m_UnitSprites.LifecycleCell();
         for (Rn::u32 id_ : ids_) {
+            const Rn::SpriteCell cell_ =
+                m_UnitSprites.LifecycleCell(m_UnitSprites.UndeadDeathDefId(id_));
             Rn::SpritePose pose_{};
             if (!m_UnitSprites.UndeadDeathPose(id_, pose_))
                 continue;
@@ -1204,7 +1291,7 @@ private:
         const auto deathTex_ = m_UnitDeathTex.find(corpse.m_SourceUnit);
         if (m_UnitSprites.CorpsePose(corpse, m_Campaign.GetSim().GetState().m_Tick, corpsePose_) &&
             deathTex_ != m_UnitDeathTex.end() && deathTex_->second) {
-            const Rn::SpriteCell cell_ = m_UnitSprites.LifecycleCell();
+            const Rn::SpriteCell cell_ = m_UnitSprites.LifecycleCell(corpse.m_SourceUnit);
             const f32 cellW_ = static_cast<f32>(cell_.m_Width);
             const f32 cellH_ = static_cast<f32>(cell_.m_Height);
             Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*deathTex_->second)
@@ -1368,14 +1455,13 @@ private:
                             const Rn::UnitSpriteDef& spriteDef, f32 hit)
     {
         Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
-        Rn::SpriteCell cell_ = m_UnitSpriteDef.Cell();
         const Emerald::Texture* texture_ = nullptr;
         const bool lifecycleRise_ =
             m_UnitSprites.RaisePose(unit, m_Catalog.m_Combat.m_Raise.m_RiseTicks, pose_);
+        const Rn::SpriteCell cell_ = m_UnitSpriteDef.CellFor(spriteDef, pose_.m_Sheet);
         if (lifecycleRise_) {
             const auto raiseIt_ = m_UnitRaiseTex.find(spriteDef.m_Id);
             texture_ = raiseIt_ != m_UnitRaiseTex.end() && raiseIt_->second ? &*raiseIt_->second : nullptr;
-            cell_ = m_UnitSprites.LifecycleCell();
         } else {
             const auto& texMap_ = pose_.m_Sheet == Rn::SpriteSheet::Attack
                                       ? m_UnitAttackTex
@@ -1721,6 +1807,7 @@ private:
     Rn::Vec2 m_StageHoldCrown{};
     Rn::Vec2 m_StageHoldUndead{};
     u32 m_StageNorthFoe = 0;
+    std::unordered_map<u32, Rn::Vec2> m_StagePositions;
     i32 m_StageRiseAt = -1;
     bool m_StageReleased = false;
     bool m_StageShotDone = false;
@@ -1770,6 +1857,8 @@ int main(int argc, char** argv)
                 g_Stage = CaptureStage::ShieldbearerLife;
             else if (std::strcmp(name_, "archerlife") == 0)
                 g_Stage = CaptureStage::ArcherLife;
+            else if (std::strcmp(name_, "commander") == 0)
+                g_Stage = CaptureStage::Commander;
         } else if (std::strcmp(argv[i_], "--melee") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
             if (std::strcmp(name_, "repeat") == 0)
@@ -1792,6 +1881,7 @@ int main(int argc, char** argv)
                 g_Pose = CapturePose::Walk;
         } else if (std::strcmp(argv[i_], "--facing") == 0 && i_ + 1 < argc) {
             const char* name_ = argv[++i_];
+            g_FacingSpecified = true;
             if (std::strcmp(name_, "s") == 0 || std::strcmp(name_, "south") == 0)
                 g_Facing = CaptureFacing::South;
             else if (std::strcmp(name_, "n") == 0 || std::strcmp(name_, "north") == 0)

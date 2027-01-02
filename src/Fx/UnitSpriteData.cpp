@@ -1,6 +1,8 @@
 #include "UnitSpriteData.h"
 
+#include <array>
 #include <cmath>
+#include <utility>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
@@ -275,8 +277,8 @@ bool ReadRing(const Json& object, const char* key, const std::string& path, Unit
     return true;
 }
 
-bool RequireSprite(const std::filesystem::path& assetRoot, const std::string& relative, i32 expectW,
-                   i32 expectH, const std::string& path, std::string& error)
+bool RequireSprite(const std::filesystem::path& assetRoot, const std::string& relative, i64 expectW,
+                   i64 expectH, const std::string& path, std::string& error)
 {
     if (!SafeAssetPath(relative, path, error))
         return false;
@@ -469,13 +471,21 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         const std::string unitPath_ = "unitSprites.units." + it_.key();
         if (!RequireObject(it_.value(), unitPath_, error))
             return false;
-        if (!RejectUnknown(it_.value(), {"idle", "walk", "death", "raise", "characterHeight", "attack"},
+        if (!RejectUnknown(it_.value(),
+                           {"idle", "walk", "death", "raise", "characterHeight", "attack",
+                            "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
+                            "previewOnly"},
                            unitPath_, error))
             return false;
+        bool previewOnly_ = false;
+        if (it_.value().contains("previewOnly") &&
+            !ReadBool(it_.value(), "previewOnly", unitPath_, previewOnly_, error))
+            return false;
         const UnitDef* catalogUnit_ = catalog.FindUnit(it_.key());
-        if (catalogUnit_ == nullptr)
+        if (catalogUnit_ == nullptr && !previewOnly_)
             return Fail(error, unitPath_, "unresolved unit reference '" + it_.key() + "'");
-        if (catalogUnit_->m_Role != UnitRole::Infantry && catalogUnit_->m_Role != UnitRole::Archer &&
+        if (catalogUnit_ != nullptr && catalogUnit_->m_Role != UnitRole::Infantry &&
+            catalogUnit_->m_Role != UnitRole::Archer &&
             catalogUnit_->m_Role != UnitRole::Shieldbearer)
             return Fail(error, unitPath_,
                         "sprite is only defined for infantry, archers and shieldbearers");
@@ -492,26 +502,99 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (it_.value().contains("raise") &&
             !ReadString(it_.value(), "raise", unitPath_, unit_.m_Raise, error))
             return false;
+        auto readGeometry_ = [&](const Json& object, const std::string& path, SpriteCell& cell) {
+            const std::array<std::pair<const char*, i32*>, 4> fields_{{
+                {"cellWidth", &cell.m_Width},
+                {"cellHeight", &cell.m_Height},
+                {"anchorX", &cell.m_AnchorX},
+                {"anchorY", &cell.m_AnchorY},
+            }};
+            for (const auto& [key_, value_] : fields_) {
+                if (object.contains(key_) && !ReadInt(object, key_, path, *value_, error))
+                    return false;
+            }
+            return true;
+        };
+        auto validateGeometry_ = [&](const SpriteCell& cell, const std::string& path) {
+            if (cell.m_Width <= 0 || cell.m_Height <= 0)
+                return Fail(error, path, "cell size must be positive");
+            if (cell.m_AnchorX < 0 || cell.m_AnchorX >= cell.m_Width)
+                return Fail(error, path + ".anchorX", "must lie inside the cell");
+            if (cell.m_AnchorY < 0 || cell.m_AnchorY >= cell.m_Height)
+                return Fail(error, path + ".anchorY", "must lie inside the cell");
+            return true;
+        };
+
+        SpriteCell unitCell_ = def.Cell();
+        if (!readGeometry_(it_.value(), unitPath_, unitCell_) ||
+            !validateGeometry_(unitCell_, unitPath_))
+            return false;
+
+        const std::array<std::pair<const char*, SpriteSheet>, 5> sheets_{{{"idle", SpriteSheet::Idle},
+                                                                          {"walk", SpriteSheet::Walk},
+                                                                          {"attack", SpriteSheet::Attack},
+                                                                          {"death", SpriteSheet::Death},
+                                                                          {"raise", SpriteSheet::Raise}}};
+        const bool hasGeometry_ = it_.value().contains("sheetGeometry");
+        Json emptyGeometry_ = Json::object();
+        if (hasGeometry_) {
+            if (!RequireObject(it_.value().at("sheetGeometry"), unitPath_ + ".sheetGeometry", error) ||
+                !RejectUnknown(it_.value().at("sheetGeometry"),
+                               {"idle", "walk", "attack", "death", "raise"},
+                               unitPath_ + ".sheetGeometry", error))
+                return false;
+        }
+        const Json& geometry_ = hasGeometry_ ? it_.value().at("sheetGeometry") : emptyGeometry_;
+        for (const auto& [name_, sheet_] : sheets_) {
+            const bool lifecycle_ = sheet_ == SpriteSheet::Death || sheet_ == SpriteSheet::Raise;
+            SpriteCell cell_ = unitCell_;
+            if (lifecycle_) {
+                if (!it_.value().contains("anchorX"))
+                    cell_.m_AnchorX = def.m_LifecycleAnchorX;
+                if (!it_.value().contains("anchorY"))
+                    cell_.m_AnchorY = def.m_LifecycleAnchorY;
+            }
+            const std::string sheetPath_ = unitPath_ + ".sheetGeometry." + name_;
+            if (geometry_.contains(name_)) {
+                const Json& override_ = geometry_.at(name_);
+                if (!RequireObject(override_, sheetPath_, error) ||
+                    !RejectUnknown(override_, {"cellWidth", "cellHeight", "anchorX", "anchorY"},
+                                   sheetPath_, error) ||
+                    !readGeometry_(override_, sheetPath_, cell_) ||
+                    !validateGeometry_(cell_, sheetPath_))
+                    return false;
+            } else if (lifecycle_ && it_.value().contains(name_) &&
+                       !validateGeometry_(cell_, unitPath_ + "." + name_)) {
+                return false;
+            }
+            unit_.m_SheetCells[static_cast<usize>(sheet_)] = cell_;
+        }
+        auto cellFor_ = [&](SpriteSheet sheet) -> const SpriteCell& {
+            return *unit_.m_SheetCells[static_cast<usize>(sheet)];
+        };
+        auto sheetWidth_ = [&](SpriteSheet sheet, i32 columns) -> i64 {
+            return static_cast<i64>(cellFor_(sheet).m_Width) * columns;
+        };
+
         if (!ReadInt(it_.value(), "characterHeight", unitPath_, unit_.m_CharacterHeight, error))
             return false;
-        if (unit_.m_CharacterHeight <= 0 || unit_.m_CharacterHeight > def.m_CellHeight)
+        if (unit_.m_CharacterHeight <= 0 || unit_.m_CharacterHeight > cellFor_(SpriteSheet::Idle).m_Height)
             return Fail(error, unitPath_ + ".characterHeight", "must be between 1 and cellHeight");
-        if (!RequireSprite(assetRoot, unit_.m_Idle, def.m_CellWidth * 3, def.m_CellHeight,
+        if (!RequireSprite(assetRoot, unit_.m_Idle, sheetWidth_(SpriteSheet::Idle, 3), cellFor_(SpriteSheet::Idle).m_Height,
                            unitPath_ + ".idle", error))
             return false;
         if (!unit_.m_Walk.empty() &&
-            !RequireSprite(assetRoot, unit_.m_Walk, def.m_CellWidth * def.m_WalkFrames,
-                           def.m_CellHeight * 3, unitPath_ + ".walk", error))
+            !RequireSprite(assetRoot, unit_.m_Walk, sheetWidth_(SpriteSheet::Walk, def.m_WalkFrames), static_cast<i64>(cellFor_(SpriteSheet::Walk).m_Height) * 3, unitPath_ + ".walk", error))
             return false;
         if (!unit_.m_Death.empty()) {
-            const i32 deathW_ =
-                catalogUnit_->m_RaisesTo.empty() ? def.m_CellWidth : def.m_CellWidth * 2;
-            if (!RequireSprite(assetRoot, unit_.m_Death, deathW_, def.m_CellHeight, unitPath_ + ".death",
+            const bool raisable_ = catalogUnit_ != nullptr && !catalogUnit_->m_RaisesTo.empty();
+            const i64 deathW_ = sheetWidth_(SpriteSheet::Death, raisable_ ? 2 : 1);
+            if (!RequireSprite(assetRoot, unit_.m_Death, deathW_, cellFor_(SpriteSheet::Death).m_Height, unitPath_ + ".death",
                                error))
                 return false;
         }
         if (!unit_.m_Raise.empty() &&
-            !RequireSprite(assetRoot, unit_.m_Raise, def.m_CellWidth * 2, def.m_CellHeight,
+            !RequireSprite(assetRoot, unit_.m_Raise, sheetWidth_(SpriteSheet::Raise, 2), cellFor_(SpriteSheet::Raise).m_Height,
                            unitPath_ + ".raise", error))
             return false;
         if (it_.value().contains("attack")) {
@@ -534,8 +617,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                 unit_.m_Attack.m_StrikeMs < 1 || unit_.m_Attack.m_StrikeMs > 2000 ||
                 unit_.m_Attack.m_RecoveryMs < 1 || unit_.m_Attack.m_RecoveryMs > 2000)
                 return Fail(error, attackPath_, "timings must be integers from 1 to 2000 ms");
-            if (!RequireSprite(assetRoot, unit_.m_Attack.m_Sprite, def.m_CellWidth * 3,
-                               def.m_CellHeight * 3, attackPath_ + ".sprite", error))
+            if (!RequireSprite(assetRoot, unit_.m_Attack.m_Sprite, sheetWidth_(SpriteSheet::Attack, 3),
+                               static_cast<i64>(cellFor_(SpriteSheet::Attack).m_Height) * 3, attackPath_ + ".sprite", error))
                 return false;
         }
         def.m_Units.push_back(unit_);
