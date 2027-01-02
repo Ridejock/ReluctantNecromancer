@@ -31,6 +31,8 @@ struct UnitSpriteDef {
     std::string m_GroundCast;
     i32 m_CastInvocationFrameMs = 270;
     std::string m_Severance;
+    i32 m_SeveranceChannelFrameMs = 500;
+    i32 m_TopClearance = 0;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
     // Per-unit override; empty uses the atlas default.
@@ -44,6 +46,14 @@ struct UnitRingDef {
     f32 m_RadiusPad = 2.0f;
     f32 m_RadiusGrow = 0.0f;
     SpriteColor m_Color{0.45f, 0.95f, 0.72f, 0.28f};
+};
+
+// Broken-link dormancy glyph above a stunned unit. Segments are offsets from the glyph center
+// at scale 1; the glyph is drawn at scale, with a dark outline of outlinePx.
+struct SeveranceGlyphDef {
+    f32 m_Scale = 1.0f;
+    f32 m_OffsetY = -58.0f;
+    i32 m_OutlinePx = 0;
 };
 
 struct UnitTintDef {
@@ -83,6 +93,7 @@ struct UnitSpriteAtlasDef {
     i32 m_RaiseLowMs = 180;
     i32 m_UndeadDeathMs = 700;
     UnitRingDef m_AllyRing;
+    SeveranceGlyphDef m_SeveranceGlyph;
     UnitRingDef m_WindupRing{1.15f, 3.0f, 6.0f, {0.95f, 0.90f, 0.40f, 0.70f}};
     UnitTintDef m_UndeadTint;
     std::vector<UnitSpriteDef> m_Units;
@@ -102,6 +113,11 @@ struct UnitSpriteAtlasDef {
 
 // Staff ring center in the displayed cell; West is mirrored.
 [[nodiscard]] SpritePoint GroundCastRingAnchor(const SpritePose& pose);
+
+// Severance sheet columns: gather, channel A, channel B, release, recovery.
+// Channel A shows from the channel start, switches once to B at the tick nearest frameMs,
+// and holds B until release.
+[[nodiscard]] i32 SeveranceSpriteColumn(const Unit& unit, const SeveranceDef& severance, i32 frameMs);
 
 struct SweepTelegraph {
     SweepSector m_Sector;

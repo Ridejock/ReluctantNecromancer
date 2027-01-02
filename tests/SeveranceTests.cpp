@@ -1,8 +1,10 @@
 #include "Test.h"
 
+#include "Fx/UnitSpriteData.h"
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -421,4 +423,48 @@ TEST(SeveranceIsDeterministic)
         return hashes_;
     };
     CHECK(run_() == run_());
+}
+
+TEST(SeveranceChannelSwitchesOnceToBAndHolds)
+{
+    Rn::UnitSpriteAtlasDef sprites_;
+    Rn::Catalog catalog_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, error_));
+    CHECK(Rn::LoadUnitSprites(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json", RN_ROOT_DIR, catalog_,
+                              sprites_, error_));
+    const Rn::UnitSpriteDef* paladin_ = sprites_.Find("first_paladin");
+    CHECK(paladin_ != nullptr);
+    if (paladin_ == nullptr)
+        return;
+    CHECK_EQ(paladin_->m_SeveranceChannelFrameMs, 500);
+    CHECK_EQ(paladin_->m_TopClearance, 96);
+
+    const Rn::Catalog fixture_ = Fixture();
+    const Rn::SeveranceDef& severance_ = *fixture_.FindUnit(kStandIn)->m_Severance;
+    Rn::Unit sample_;
+    sample_.m_SeverancePhase = Rn::SeverancePhase::Gather;
+    CHECK_EQ(Rn::SeveranceSpriteColumn(sample_, severance_, paladin_->m_SeveranceChannelFrameMs), 0);
+    sample_.m_SeverancePhase = Rn::SeverancePhase::Channel;
+    // At 60 Hz, 500 ms is exactly tick 30 of the channel: A for elapsed 0-29, B from 30 on.
+    int switches_ = 0;
+    int previous_ = -1;
+    for (int elapsed_ = 0; elapsed_ < severance_.m_ChannelTicks; ++elapsed_) {
+        sample_.m_SeveranceTicks = severance_.m_ChannelTicks - elapsed_;
+        const int column_ = Rn::SeveranceSpriteColumn(sample_, severance_, paladin_->m_SeveranceChannelFrameMs);
+        CHECK_EQ(column_, elapsed_ < 30 ? 1 : 2);
+        if (previous_ >= 0 && column_ != previous_)
+            ++switches_;
+        previous_ = column_;
+    }
+    CHECK_EQ(switches_, 1);
+    // The switch follows the data field: 250 ms is tick 15.
+    for (int elapsed_ = 0; elapsed_ < severance_.m_ChannelTicks; ++elapsed_) {
+        sample_.m_SeveranceTicks = severance_.m_ChannelTicks - elapsed_;
+        CHECK_EQ(Rn::SeveranceSpriteColumn(sample_, severance_, 250), elapsed_ < 15 ? 1 : 2);
+    }
+    sample_.m_SeverancePhase = Rn::SeverancePhase::Release;
+    CHECK_EQ(Rn::SeveranceSpriteColumn(sample_, severance_, 500), 3);
+    sample_.m_SeverancePhase = Rn::SeverancePhase::Recovery;
+    CHECK_EQ(Rn::SeveranceSpriteColumn(sample_, severance_, 500), 4);
 }

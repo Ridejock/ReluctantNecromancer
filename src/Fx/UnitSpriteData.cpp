@@ -324,7 +324,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                         "walkPixelsPerFrame", "walkMinDistance", "riseStartAlpha", "riseStartReveal",
                         "riseFxDim", "riseReadFraction", "lifecycleAnchorX", "lifecycleAnchorY",
                         "fallMs", "raiseLowMs", "undeadDeathMs", "allyRing", "windupRing",
-                        "undeadTint", "units"},
+                        "undeadTint", "severanceGlyph", "units"},
                        "unitSprites", error))
         return false;
     if (!ReadInt(root_, "cellWidth", "unitSprites", def.m_CellWidth, error))
@@ -442,6 +442,23 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         return Fail(error, "unitSprites.undeadDeathMs", "must be an integer from 1 to 2000");
     if (!(def.m_RiseReadFraction > 0.0f) || def.m_RiseReadFraction > 1.0f)
         return Fail(error, "unitSprites.riseReadFraction", "must be in (0, 1]");
+    if (root_.contains("severanceGlyph")) {
+        const Json& glyph_ = root_["severanceGlyph"];
+        if (!RequireObject(glyph_, "unitSprites.severanceGlyph", error) ||
+            !RejectUnknown(glyph_, {"scale", "offsetY", "outlinePx"}, "unitSprites.severanceGlyph", error))
+            return false;
+        if (glyph_.contains("scale") &&
+            !ReadNumber(glyph_, "scale", "unitSprites.severanceGlyph", def.m_SeveranceGlyph.m_Scale, error))
+            return false;
+        if (glyph_.contains("offsetY") &&
+            !ReadNumber(glyph_, "offsetY", "unitSprites.severanceGlyph", def.m_SeveranceGlyph.m_OffsetY, error))
+            return false;
+        if (glyph_.contains("outlinePx") &&
+            !ReadInt(glyph_, "outlinePx", "unitSprites.severanceGlyph", def.m_SeveranceGlyph.m_OutlinePx, error))
+            return false;
+        if (def.m_SeveranceGlyph.m_Scale <= 0.0f || def.m_SeveranceGlyph.m_OutlinePx < 0)
+            return Fail(error, "unitSprites.severanceGlyph", "scale must be positive and outlinePx not negative");
+    }
     if (!ReadRing(root_, "allyRing", "unitSprites", def.m_AllyRing, error))
         return false;
     if (!ReadRing(root_, "windupRing", "unitSprites", def.m_WindupRing, error))
@@ -475,6 +492,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                            {"idle", "walk", "death", "raise", "characterHeight", "attack",
                             "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
                             "previewOnly", "sweep", "sweepWindupFrameMs", "groundCast", "castInvocationFrameMs", "severance",
+                            "severanceChannelFrameMs", "topClearance",
                             "walkPixelsPerFrame", "note"},
                            unitPath_, error))
             return false;
@@ -517,6 +535,18 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                 return false;
             if (unit_.m_CastInvocationFrameMs <= 0)
                 return Fail(error, unitPath_ + ".castInvocationFrameMs", "must be positive");
+        }
+        if (it_.value().contains("severanceChannelFrameMs")) {
+            if (!ReadInt(it_.value(), "severanceChannelFrameMs", unitPath_, unit_.m_SeveranceChannelFrameMs, error))
+                return false;
+            if (unit_.m_SeveranceChannelFrameMs <= 0)
+                return Fail(error, unitPath_ + ".severanceChannelFrameMs", "must be positive");
+        }
+        if (it_.value().contains("topClearance")) {
+            if (!ReadInt(it_.value(), "topClearance", unitPath_, unit_.m_TopClearance, error))
+                return false;
+            if (unit_.m_TopClearance < 0)
+                return Fail(error, unitPath_ + ".topClearance", "must not be negative");
         }
         if (it_.value().contains("death") &&
             !ReadString(it_.value(), "death", unitPath_, unit_.m_Death, error))

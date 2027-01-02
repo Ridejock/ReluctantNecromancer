@@ -312,15 +312,17 @@ SpritePoint GroundCastRingAnchor(const SpritePose& pose)
 }
 
 // Severance sheet columns: gather, channel A, channel B, release, recovery.
-i32 SeveranceSpriteColumn(const Unit& unit, const SeveranceDef& severance)
+i32 SeveranceSpriteColumn(const Unit& unit, const SeveranceDef& severance, i32 frameMs)
 {
     switch (unit.m_SeverancePhase) {
     case SeverancePhase::Gather:
         return 0;
     case SeverancePhase::Channel: {
-        // Display only: A/B every 125 ms from the simulation channel ticks.
+        // Display only: A from the channel start, one switch to B at the tick nearest
+        // frameMs, then B until release.
         const i64 elapsed_ = MaxI(0, severance.m_ChannelTicks - unit.m_SeveranceTicks);
-        return (elapsed_ * 1000 / (static_cast<i64>(kSimHz) * 125)) % 2 == 0 ? 1 : 2;
+        const i64 switchTick_ = (static_cast<i64>(frameMs) * kSimHz + 500) / 1000;
+        return elapsed_ >= switchTick_ ? 2 : 1;
     }
     case SeverancePhase::Release:
         return 3;
@@ -409,7 +411,7 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
             const SeveranceDef fallback_;
             const SeveranceDef& severance_ =
                 def_ != nullptr && def_->m_Severance ? *def_->m_Severance : fallback_;
-            pose_.m_SeveranceColumn = SeveranceSpriteColumn(unit_, severance_);
+            pose_.m_SeveranceColumn = SeveranceSpriteColumn(unit_, severance_, sprite_->m_SeveranceChannelFrameMs);
             // Face the locked target direction.
             const Vec2 dir_ = unit_.m_SeveranceDirection;
             pose_.m_Facing = std::abs(dir_.x) > std::abs(dir_.y)
