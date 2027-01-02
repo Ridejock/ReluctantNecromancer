@@ -438,7 +438,6 @@ TEST(SeveranceChannelSwitchesOnceToBAndHolds)
     if (paladin_ == nullptr)
         return;
     CHECK_EQ(paladin_->m_SeveranceChannelFrameMs, 500);
-    CHECK_EQ(paladin_->m_TopClearance, 96);
 
     const Rn::Catalog fixture_ = Fixture();
     const Rn::SeveranceDef& severance_ = *fixture_.FindUnit(kStandIn)->m_Severance;

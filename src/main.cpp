@@ -1494,18 +1494,36 @@ private:
         for (const Rn::Unit& unit_ : state_.m_Units) {
             if (!unit_.m_Alive || !Rn::IsDormant(unit_))
                 continue;
-            // Broken-link glyph above the unit: two separated chain halves.
-            const Emerald::Vec2 g_ = ToEmerald(unit_.m_Position) + Emerald::Vec2{0.0f, -58.0f};
+            // Broken-link glyph above the unit: two separated chain halves, with a dark outline.
+            // It sits above the sprite, so the ally ownership ring at the feet stays visible.
+            const Rn::SeveranceGlyphDef& glyph_ = m_UnitSpriteDef.m_SeveranceGlyph;
+            const f32 k_ = glyph_.m_Scale;
+            const Emerald::Vec2 g_ = ToEmerald(unit_.m_Position) + Emerald::Vec2{0.0f, glyph_.m_OffsetY};
             const Emerald::Vec4 ivory_{0.97f, 0.94f, 0.84f, 0.95f * reduce_};
             const Emerald::Vec4 amber_{0.95f, 0.70f, 0.25f, 0.95f * reduce_};
-            renderer.DrawLine(g_ + Emerald::Vec2{-9.0f, -3.0f}, g_ + Emerald::Vec2{-4.0f, -3.0f}, ivory_);
-            renderer.DrawLine(g_ + Emerald::Vec2{-9.0f, 3.0f}, g_ + Emerald::Vec2{-4.0f, 3.0f}, ivory_);
-            renderer.DrawLine(g_ + Emerald::Vec2{-9.0f, -3.0f}, g_ + Emerald::Vec2{-9.0f, 3.0f}, ivory_);
-            renderer.DrawLine(g_ + Emerald::Vec2{-4.0f, -3.0f}, g_ + Emerald::Vec2{-3.0f, -1.0f}, ivory_);
-            renderer.DrawLine(g_ + Emerald::Vec2{4.0f, -3.0f}, g_ + Emerald::Vec2{9.0f, -3.0f}, amber_);
-            renderer.DrawLine(g_ + Emerald::Vec2{4.0f, 3.0f}, g_ + Emerald::Vec2{9.0f, 3.0f}, amber_);
-            renderer.DrawLine(g_ + Emerald::Vec2{9.0f, -3.0f}, g_ + Emerald::Vec2{9.0f, 3.0f}, amber_);
-            renderer.DrawLine(g_ + Emerald::Vec2{4.0f, 3.0f}, g_ + Emerald::Vec2{3.0f, 1.0f}, amber_);
+            const Emerald::Vec4 dark_{0.06f, 0.05f, 0.04f, 0.95f * reduce_};
+            const Emerald::Vec2 seg_[][2] = {
+                {{-9.0f, -3.0f}, {-4.0f, -3.0f}}, {{-9.0f, 3.0f}, {-4.0f, 3.0f}},
+                {{-9.0f, -3.0f}, {-9.0f, 3.0f}},  {{-4.0f, -3.0f}, {-3.0f, -1.0f}},
+                {{4.0f, -3.0f}, {9.0f, -3.0f}},   {{4.0f, 3.0f}, {9.0f, 3.0f}},
+                {{9.0f, -3.0f}, {9.0f, 3.0f}},    {{4.0f, 3.0f}, {3.0f, 1.0f}},
+            };
+            for (i32 pass_ = glyph_.m_OutlinePx > 0 ? 0 : 1; pass_ < 2; ++pass_) {
+                for (usize i_ = 0; i_ < std::size(seg_); ++i_) {
+                    const Emerald::Vec2 a_ = g_ + seg_[i_][0] * k_;
+                    const Emerald::Vec2 b_ = g_ + seg_[i_][1] * k_;
+                    const Emerald::Vec4 color_ = pass_ == 0 ? dark_ : (i_ < 4 ? ivory_ : amber_);
+                    if (pass_ == 1) {
+                        renderer.DrawLine(a_, b_, color_);
+                        continue;
+                    }
+                    const f32 o_ = static_cast<f32>(glyph_.m_OutlinePx);
+                    for (i32 dy_ = -1; dy_ <= 1; ++dy_)
+                        for (i32 dx_ = -1; dx_ <= 1; ++dx_)
+                            renderer.DrawLine(a_ + Emerald::Vec2{dx_ * o_, dy_ * o_},
+                                              b_ + Emerald::Vec2{dx_ * o_, dy_ * o_}, color_);
+                }
+            }
         }
     }
 
