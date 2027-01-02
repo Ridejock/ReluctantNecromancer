@@ -157,5 +157,37 @@
         "recoveryMs": 220
       }
     }
+  },
+  "bossDefeats": {
+    "fadeMs": 600,
+    "units": {
+      "royal_commander": {
+        "sprite": "assets/sprites/royal_commander_defeat.png",
+        "buckleMs": 180,
+        "cellWidth": 64,
+        "cellHeight": 64,
+        "anchorX": 32,
+        "anchorY": 55,
+        "mirrorEast": true
+      },
+      "royal_priestess": {
+        "sprite": "assets/sprites/royal_priestess_defeat.png",
+        "buckleMs": 140,
+        "cellWidth": 64,
+        "cellHeight": 64,
+        "anchorX": 32,
+        "anchorY": 55,
+        "mirrorEast": true
+      },
+      "first_paladin": {
+        "sprite": "assets/sprites/first_paladin_defeat.png",
+        "buckleMs": 300,
+        "cellWidth": 96,
+        "cellHeight": 96,
+        "anchorX": 48,
+        "anchorY": 87,
+        "mirrorEast": false
+      }
+    }
   }
 }

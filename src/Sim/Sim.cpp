@@ -1572,8 +1572,27 @@ void Sim::KillUnit(Unit& unit)
     unit.m_Health = 0;
     unit.m_State = UnitState::Dead;
     unit.m_Velocity = {};
+    const UnitDef* def_ = m_Catalog.FindUnit(unit.m_DefId);
+    if (def_ != nullptr && def_->m_BossDefeat) {
+        // A defeated boss leaves no corpse and stops every attack, telegraph and zone at once.
+        unit.m_SweepPhase = SweepPhase::None;
+        unit.m_SweepTicks = 0;
+        unit.m_CastPhase = GroundPhase::None;
+        unit.m_CastTicks = 0;
+        unit.m_ZoneActive = false;
+        // Cancel pending Divine Severance immediately. Stuns already applied to Undead
+        // belong to those units and run out on their own timers.
+        unit.m_SeverancePhase = SeverancePhase::None;
+        unit.m_SeveranceTicks = 0;
+        unit.m_SeveranceCenter = {};
+        unit.m_SeveranceDirection = {0.0f, 1.0f};
+        unit.m_SeveranceCooldown = 0;
+        unit.m_SeveranceSerial = 0;
+        unit.m_WindupTicks = 0;
+        unit.m_TargetId = 0;
+        return;
+    }
     if (unit.m_Faction == Faction::Enemy) {
-        const UnitDef* def_ = m_Catalog.FindUnit(unit.m_DefId);
         Corpse corpse_;
         corpse_.m_Id = m_State.m_NextId++;
         corpse_.m_SourceUnit = unit.m_DefId;

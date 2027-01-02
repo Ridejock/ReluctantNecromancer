@@ -41,6 +41,46 @@ struct UnitSpriteDef {
     std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Severance) + 1> m_SheetCells{};
 };
 
+// One boss defeat sheet: buckle, then the final pose, placed by its own anchor.
+struct BossDefeatDef {
+    std::string m_Id;
+    std::string m_Sprite;
+    i32 m_BuckleMs = 180;
+    SpriteCell m_Cell{64, 64, 32, 55};
+    // Commander and Priestess are drawn facing screen-left; mirror once if defeated facing East.
+    bool m_MirrorEast = true;
+};
+
+struct BossDefeatAtlasDef {
+    i32 m_FadeMs = 600;
+    std::vector<BossDefeatDef> m_Units;
+
+    [[nodiscard]] const BossDefeatDef* Find(const std::string& id) const;
+};
+
+// A fallen boss body. Presentation only; it is not a corpse and cannot be raised or selected.
+struct BossDefeatBody {
+    u32 m_Id = 0;
+    std::string m_DefId;
+    Vec2 m_Position;
+    i32 m_StartTick = 0;
+    bool m_FlipX = false;
+};
+
+struct BossDefeatPose {
+    i32 m_Column = 0;
+    bool m_FlipX = false;
+    f32 m_Alpha = 1.0f;
+};
+
+// Buckle for buckleMs (rounded to ticks), then the final pose held until the act transition fade.
+// Returns false once the body has fully faded.
+[[nodiscard]] bool GetBossDefeatPose(const BossDefeatBody& body, const BossDefeatDef& def, i32 tick,
+                                     i32 fadeStartTick, i32 fadeMs, BossDefeatPose& pose);
+
+// Top-left of the defeat cell so its own anchor sits on the unchanged world position.
+[[nodiscard]] Vec2 BossDefeatTopLeft(const Vec2& position, const SpriteCell& cell, bool flipX);
+
 struct UnitRingDef {
     f32 m_RadiusScale = 1.15f;
     f32 m_RadiusPad = 2.0f;
@@ -97,6 +137,7 @@ struct UnitSpriteAtlasDef {
     UnitRingDef m_WindupRing{1.15f, 3.0f, 6.0f, {0.95f, 0.90f, 0.40f, 0.70f}};
     UnitTintDef m_UndeadTint;
     std::vector<UnitSpriteDef> m_Units;
+    BossDefeatAtlasDef m_BossDefeats;
 
     [[nodiscard]] const UnitSpriteDef* Find(const std::string& id) const;
     [[nodiscard]] SpriteCell Cell() const;
@@ -134,6 +175,8 @@ public:
     void Start(const UnitSpriteAtlasDef& def);
     void Reset();
     void Observe(const SimState& state, const Catalog* catalog = nullptr);
+    // Starts the boss body fade. Presentation only; nothing in the simulation waits on it.
+    void BeginActTransition(i32 tick);
 
     [[nodiscard]] const UnitSpriteAtlasDef& Def() const { return m_Def; }
     [[nodiscard]] bool HasSprite(const std::string& defId) const;
@@ -144,6 +187,8 @@ public:
     [[nodiscard]] bool Walking(u32 unitId) const;
     [[nodiscard]] i32 AttackColumn(u32 unitId) const;
     [[nodiscard]] RisePresentation Rise(const Unit& unit, i32 riseDuration) const;
+    [[nodiscard]] const std::vector<BossDefeatBody>& BossBodies() const { return m_BossBodies; }
+    [[nodiscard]] bool BossBodyPose(const BossDefeatBody& body, i32 tick, BossDefeatPose& pose) const;
     // Lifecycle pose for a rising undead infantry unit. Column 0 is the low pose,
     // column 1 is the kneel. Returns false when the unit is not in that rise.
     [[nodiscard]] bool RaisePose(const Unit& unit, i32 riseDuration, SpritePose& pose) const;
@@ -220,6 +265,7 @@ private:
     void ApplyFacing(PoseState& pose, const Vec2& delta, bool overrideHold, bool instant = false);
     void ApplyWalk(PoseState& pose, f32 dist);
     void ObserveLifecycle(const SimState& state);
+    void ObserveBossDefeats(const SimState& state);
     [[nodiscard]] i32 HoldTicks() const;
     [[nodiscard]] const Unit* FindUnit(const SimState& state, u32 id) const;
 
@@ -233,6 +279,10 @@ private:
     std::unordered_map<u32, bool> m_PrevRising;
     BattlePhase m_PrevPhase = BattlePhase::Playing;
     bool m_HavePhase = false;
+    std::vector<BossDefeatBody> m_BossBodies;
+    std::unordered_map<u32, SpriteFacing> m_BossFacings;
+    i32 m_BossFadeStartTick = -1;
+    i32 m_LastObserveTick = -1;
 };
 
 } // namespace Rn

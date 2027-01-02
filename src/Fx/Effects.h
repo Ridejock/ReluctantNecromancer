@@ -3,6 +3,7 @@
 #include "Sim/Sim.h"
 
 #include <unordered_map>
+#include <string>
 #include <vector>
 
 namespace Rn {
@@ -256,6 +257,8 @@ public:
     void SetBoltDrawDecay(f32 decay);
     void SetMuzzlePresentation(f32 offsetPx, f32 radius);
     void Observe(const SimState& state);
+    // Boss defeats leave a body instead of the enemy death burst and ring.
+    void SetBossDefeatIds(std::vector<std::string> ids);
     void Tick();
 
     [[nodiscard]] bool Enabled() const { return m_Enabled; }
@@ -301,6 +304,7 @@ private:
         Vec2 m_Position;
         f32 m_Radius = 10.0f;
         i32 m_WindupTicks = 0;
+        std::string m_DefId;
     };
     struct ProjSnap {
         u32 m_Id = 0;
@@ -373,6 +377,7 @@ private:
     std::vector<TimedMark> m_Casts;
     std::vector<TimedMark> m_Flashes;
     std::vector<TimedMark> m_Rings;
+    std::vector<std::string> m_BossDefeatIds;
     std::vector<TimedMark> m_Glints;
     std::vector<TrailPoint> m_Trails;
     std::vector<FogPuff> m_Fog;

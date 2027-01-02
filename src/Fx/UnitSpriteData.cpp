@@ -324,7 +324,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
                         "walkPixelsPerFrame", "walkMinDistance", "riseStartAlpha", "riseStartReveal",
                         "riseFxDim", "riseReadFraction", "lifecycleAnchorX", "lifecycleAnchorY",
                         "fallMs", "raiseLowMs", "undeadDeathMs", "allyRing", "windupRing",
-                        "undeadTint", "severanceGlyph", "units"},
+                        "undeadTint", "severanceGlyph", "units", "bossDefeats"},
                        "unitSprites", error))
         return false;
     if (!ReadInt(root_, "cellWidth", "unitSprites", def.m_CellWidth, error))
@@ -717,6 +717,54 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (def.Find(catalogUnit_.m_Id) == nullptr)
             return Fail(error, "unitSprites.units." + catalogUnit_.m_Id,
                         "unresolved unit reference '" + catalogUnit_.m_Id + "'");
+    }
+
+    if (root_.contains("bossDefeats")) {
+        const std::string path_ = "unitSprites.bossDefeats";
+        if (!RequireObject(root_.at("bossDefeats"), path_, error) ||
+            !RejectUnknown(root_.at("bossDefeats"), {"fadeMs", "units"}, path_, error))
+            return false;
+        const Json& defeats_ = root_.at("bossDefeats");
+        if (!ReadInt(defeats_, "fadeMs", path_, def.m_BossDefeats.m_FadeMs, error))
+            return false;
+        if (def.m_BossDefeats.m_FadeMs < 1 || def.m_BossDefeats.m_FadeMs > 5000)
+            return Fail(error, path_ + ".fadeMs", "must be an integer from 1 to 5000 ms");
+        if (!RequireField(defeats_, "units", path_, error) ||
+            !RequireObject(defeats_.at("units"), path_ + ".units", error))
+            return false;
+        const Json& defeatUnits_ = defeats_.at("units");
+        for (auto it_ = defeatUnits_.begin(); it_ != defeatUnits_.end(); ++it_) {
+            const std::string unitPath_ = path_ + ".units." + it_.key();
+            if (!RequireObject(it_.value(), unitPath_, error) ||
+                !RejectUnknown(it_.value(),
+                               {"sprite", "buckleMs", "cellWidth", "cellHeight", "anchorX", "anchorY",
+                                "mirrorEast"},
+                               unitPath_, error))
+                return false;
+            BossDefeatDef defeat_;
+            defeat_.m_Id = it_.key();
+            if (!ReadString(it_.value(), "sprite", unitPath_, defeat_.m_Sprite, error) ||
+                !ReadInt(it_.value(), "buckleMs", unitPath_, defeat_.m_BuckleMs, error) ||
+                !ReadInt(it_.value(), "cellWidth", unitPath_, defeat_.m_Cell.m_Width, error) ||
+                !ReadInt(it_.value(), "cellHeight", unitPath_, defeat_.m_Cell.m_Height, error) ||
+                !ReadInt(it_.value(), "anchorX", unitPath_, defeat_.m_Cell.m_AnchorX, error) ||
+                !ReadInt(it_.value(), "anchorY", unitPath_, defeat_.m_Cell.m_AnchorY, error) ||
+                !ReadBool(it_.value(), "mirrorEast", unitPath_, defeat_.m_MirrorEast, error))
+                return false;
+            if (defeat_.m_BuckleMs < 1 || defeat_.m_BuckleMs > 2000)
+                return Fail(error, unitPath_ + ".buckleMs", "must be an integer from 1 to 2000 ms");
+            const SpriteCell& cell_ = defeat_.m_Cell;
+            if (cell_.m_Width <= 0 || cell_.m_Height <= 0)
+                return Fail(error, unitPath_, "cell size must be positive");
+            if (cell_.m_AnchorX < 0 || cell_.m_AnchorX >= cell_.m_Width || cell_.m_AnchorY < 0 ||
+                cell_.m_AnchorY >= cell_.m_Height)
+                return Fail(error, unitPath_, "anchor must lie inside the cell");
+            // Two columns: buckle and final pose. One canonical orientation, so one row.
+            if (!RequireSprite(assetRoot, defeat_.m_Sprite, static_cast<i64>(cell_.m_Width) * 2,
+                               cell_.m_Height, unitPath_ + ".sprite", error))
+                return false;
+            def.m_BossDefeats.m_Units.push_back(defeat_);
+        }
     }
     return true;
 }

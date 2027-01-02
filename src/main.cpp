@@ -161,6 +161,16 @@ protected:
             Quit();
             return;
         }
+        for (const Rn::BossDefeatDef& defeat_ : m_UnitSpriteDef.m_BossDefeats.m_Units) {
+            Emerald::AssetHandle<Emerald::Texture> tex_ =
+                GetAssets().Load<Emerald::Texture>(defeat_.m_Sprite, texOpts_);
+            if (!tex_) {
+                EM_ERROR("Failed to load unit texture {}", defeat_.m_Sprite);
+                Quit();
+                return;
+            }
+            m_BossDefeatTex[defeat_.m_Id] = tex_;
+        }
         for (const Rn::UnitSpriteDef& unit_ : m_UnitSpriteDef.m_Units) {
             Emerald::AssetHandle<Emerald::Texture> idle_ =
                 GetAssets().Load<Emerald::Texture>(unit_.m_Idle, texOpts_);
@@ -300,6 +310,24 @@ protected:
                     }
                 }
             }
+            if (g_LifeShot.rfind("boss-defeat", 0) == 0) {
+                // Capture-only stand-ins borrow Crown infantry stats; no boss HP is invented.
+                const Rn::UnitDef* standInBase_ = m_Catalog.FindUnit("crown_infantry");
+                for (const char* id_ : {"royal_commander", "royal_priestess", "first_paladin"}) {
+                    if (m_Catalog.FindUnit(id_) == nullptr && standInBase_ != nullptr) {
+                        Rn::UnitDef preview_ = *standInBase_;
+                        preview_.m_Id = id_;
+                        preview_.m_RaisesTo.clear();
+                        m_Catalog.m_Units.push_back(preview_);
+                    }
+                    for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
+                        if (unit_.m_Id == id_) {
+                            unit_.m_BossDefeat = true;
+                            unit_.m_RaisesTo.clear();
+                        }
+                    }
+                }
+            }
             if (const Rn::UnitDef* standIn_ = m_Catalog.FindUnit("crown_infantry"))
                 m_StagePreviewSpeed = standIn_->m_Speed;
             for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
@@ -329,6 +357,12 @@ protected:
         m_Camera.GetShakeParams().Decay = m_EffectsDef.m_Camera.m_ShakeDecay;
         m_Camera.Snap();
         m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+        {
+            std::vector<std::string> bossIds_;
+            for (const Rn::BossDefeatDef& defeat_ : m_UnitSpriteDef.m_BossDefeats.m_Units)
+                bossIds_.push_back(defeat_.m_Id);
+            m_Effects.SetBossDefeatIds(std::move(bossIds_));
+        }
         if (g_ReduceFx) {
             m_ReduceFx = true;
             m_Effects.SetReduce(true);
@@ -410,6 +444,12 @@ protected:
             (frame_.m_Retry && phaseBefore_ != Rn::BattlePhase::Playing) || frame_.m_Retry) {
             const Rn::EncounterDef& encounter_ = m_Campaign.GetSim().GetCatalog().m_Encounter;
             m_Effects.Start(m_EffectsDef, encounter_.m_ArenaWidth, encounter_.m_ArenaHeight);
+        {
+            std::vector<std::string> bossIds_;
+            for (const Rn::BossDefeatDef& defeat_ : m_UnitSpriteDef.m_BossDefeats.m_Units)
+                bossIds_.push_back(defeat_.m_Id);
+            m_Effects.SetBossDefeatIds(std::move(bossIds_));
+        }
             m_Effects.SetBoltDrawDecay(m_SpriteDef.m_BoltDrawDecay);
         m_Effects.SetMuzzlePresentation(m_SpriteDef.m_MuzzleOffsetPx, m_SpriteDef.m_MuzzleRadius);
             m_Sprite.Start(m_SpriteDef);
@@ -935,7 +975,31 @@ private:
                     f32 m_Y;
                 };
                 std::vector<Placement> placements_;
-                if (g_LifeShot == "lineup") {
+                if (g_LifeShot.rfind("boss-defeat", 0) == 0) {
+                    if (g_LifeShot == "boss-defeat-crowd") {
+                        placements_ = {
+                            {"royal_commander", 560.0f, 372.0f},
+                            {"royal_priestess", 640.0f, 366.0f},
+                            {"first_paladin", 720.0f, 374.0f},
+                            {"crown_infantry", 530.0f, 350.0f},
+                            {"undead_infantry", 590.0f, 344.0f},
+                            {"crown_shieldbearer", 676.0f, 346.0f},
+                            {"undead_shieldbearer", 748.0f, 352.0f},
+                            {"crown_archer", 546.0f, 404.0f},
+                            {"undead_infantry", 606.0f, 410.0f},
+                            {"undead_archer", 664.0f, 402.0f},
+                            {"crown_infantry", 724.0f, 412.0f},
+                            {"undead_shieldbearer", 770.0f, 396.0f},
+                        };
+                    } else {
+                        const char* boss_ = g_LifeShot.rfind("boss-defeat-priestess", 0) == 0
+                                                ? "royal_priestess"
+                                                : (g_LifeShot.rfind("boss-defeat-paladin", 0) == 0
+                                                       ? "first_paladin"
+                                                       : "royal_commander");
+                        placements_ = {{boss_, 620.0f, 380.0f}};
+                    }
+                } else if (g_LifeShot == "lineup") {
                     placements_ = {
                         {"crown_infantry", 484.0f, 400.0f},
                         {"crown_archer", 528.0f, 400.0f},
@@ -1205,6 +1269,34 @@ private:
                                      unit_->m_SweepTicks, unit_->m_SweepDirection.x,
                                      unit_->m_SweepDirection.y);
                 }
+            } else if (g_LifeShot.rfind("boss-defeat", 0) == 0) {
+                constexpr i32 kDefeatTick = 30;
+                constexpr i32 kTransitionTick = 150;
+                const Rn::Vec2 bossDir_ =
+                    FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
+                for (const auto& [id_, position_] : m_StagePositions) {
+                    sim_.DebugSetUnitPosition(id_, position_);
+                    const Rn::Unit* unit_ = sim_.FindUnit(id_);
+                    if (unit_ == nullptr)
+                        continue;
+                    const bool boss_ = unit_->m_DefId == "royal_commander" ||
+                                       unit_->m_DefId == "royal_priestess" ||
+                                       unit_->m_DefId == "first_paladin";
+                    if (!boss_)
+                        continue;
+                    if (unit_->m_Alive)
+                        m_UnitSprites.DebugAttack(id_, position_, position_ + bossDir_);
+                    if (m_StageTick == kDefeatTick && unit_->m_Alive)
+                        sim_.DebugDamage(id_, unit_->m_Health);
+                    const Rn::Unit* after_ = sim_.FindUnit(id_);
+                    std::fprintf(stderr, "BOSS %d %u %s %.3f %.3f %d %d %zu\n", m_StageTick, id_,
+                                 unit_->m_DefId.c_str(), unit_->m_Position.x, unit_->m_Position.y,
+                                 after_ != nullptr && after_->m_Alive ? 1 : 0,
+                                 static_cast<int>(sim_.GetState().m_Phase),
+                                 sim_.GetState().m_Corpses.size());
+                }
+                if (m_StageTick == kTransitionTick)
+                    m_UnitSprites.BeginActTransition(sim_.GetState().m_Tick);
             } else if (IsBossWalkPreview(g_LifeShot)) {
                 // Only this capture stage moves the preview; Observe derives the animation.
                 constexpr i32 kWalkTicks = 8;
@@ -1434,11 +1526,24 @@ private:
             item_.m_Player = unit_.m_Faction == Rn::Faction::Player;
             order_.push_back(item_);
         }
+        // Fallen boss bodies sort with the living units by their unchanged ground position.
+        for (const Rn::BossDefeatBody& body_ : m_UnitSprites.BossBodies()) {
+            Rn::SpriteDrawItem item_;
+            item_.m_Id = body_.m_Id;
+            item_.m_FootY = body_.m_Position.y;
+            order_.push_back(item_);
+        }
         Rn::SortUnitsByFeet(order_);
         for (const Rn::SpriteDrawItem& item_ : order_) {
             const Rn::Unit* unit_ = sim_.FindUnit(item_.m_Id);
-            if (unit_ != nullptr && unit_->m_Alive)
+            if (unit_ != nullptr && unit_->m_Alive) {
                 DrawUnit(renderer, *unit_);
+                continue;
+            }
+            for (const Rn::BossDefeatBody& body_ : m_UnitSprites.BossBodies()) {
+                if (body_.m_Id == item_.m_Id)
+                    DrawBossDefeat(renderer, body_);
+            }
         }
 
         DrawAirEffects(renderer);
@@ -1859,6 +1964,27 @@ private:
             renderer.DrawRect(p + Emerald::Vec2{-6.0f * scale, -6.0f * scale},
                               {12.0f * scale, 12.0f * scale}, color);
         }
+    }
+
+    void DrawBossDefeat(Emerald::Renderer2D& renderer, const Rn::BossDefeatBody& body)
+    {
+        const Rn::BossDefeatDef* def_ = m_UnitSpriteDef.m_BossDefeats.Find(body.m_DefId);
+        const auto tex_ = m_BossDefeatTex.find(body.m_DefId);
+        Rn::BossDefeatPose pose_{};
+        if (def_ == nullptr || tex_ == m_BossDefeatTex.end() || !tex_->second ||
+            !m_UnitSprites.BossBodyPose(body, m_Campaign.GetSim().GetState().m_Tick, pose_))
+            return;
+        const f32 cellW_ = static_cast<f32>(def_->m_Cell.m_Width);
+        const f32 cellH_ = static_cast<f32>(def_->m_Cell.m_Height);
+        Emerald::Sprite sprite_ = Emerald::Sprite::FromTexture(*tex_->second)
+                                      .Crop({static_cast<f32>(pose_.m_Column) * cellW_, 0.0f}, {cellW_, cellH_});
+        Emerald::SpriteOptions options_{};
+        const Rn::Vec2 origin_ = Rn::SpriteOriginNorm(def_->m_Cell);
+        options_.Origin = {origin_.x, origin_.y};
+        options_.FlipX = pose_.m_FlipX;
+        options_.PixelSnap = true;
+        options_.Tint = {1.0f, 1.0f, 1.0f, pose_.m_Alpha};
+        renderer.DrawSprite(sprite_, ToEmerald(body.m_Position), options_);
     }
 
     void DrawUndeadDeaths(Emerald::Renderer2D& renderer)
@@ -2422,6 +2548,7 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitSeveranceTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitDeathTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitRaiseTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_BossDefeatTex;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
     Rn::Vec2 m_Aim{640.0f, 360.0f};
     bool m_Paused = false;

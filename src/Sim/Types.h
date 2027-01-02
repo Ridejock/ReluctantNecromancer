@@ -191,6 +191,8 @@ struct UnitDef {
     std::optional<SweepDef> m_Sweep;
     std::optional<GroundDef> m_Ground;
     std::optional<SeveranceDef> m_Severance;
+    // Boss defeat: not raisable, and death stops its attacks, telegraphs and zone.
+    bool m_BossDefeat = false;
 };
 
 struct SoulBoltDef {

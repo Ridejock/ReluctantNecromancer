@@ -188,3 +188,20 @@ The warning is a thin amber/ivory ring with eight radial ray markers and a progr
 The optional per-unit `topClearance` (world px, First Paladin 96) is presentation only: while a live unit stands closer to the arena top than its clearance, the camera view grows upward by the shortfall and is letterboxed at the sides, so that much room stays above its ground anchor. Sprite anchors and the simulation are unchanged.
 
 Capture preview: `--stage commander --life paladin-severance --facing s|e|n|w`, or `--life paladin-severance-crowd`.
+
+### Boss defeats
+
+`data/unit_sprites.json` has a top-level `bossDefeats` object, keyed by unit id, so it does not depend on a standing sprite entry. `fadeMs` is the act-transition fade. Each unit has `sprite`, `buckleMs`, `cellWidth`, `cellHeight`, `anchorX`, `anchorY` and `mirrorEast`. Unknown fields fail. Each sheet is two columns (buckle, final pose) and one row.
+
+| Unit | Sheet | Cell | Defeat anchor | Buckle |
+|---|---|---|---|---|
+| royal_commander | 128x64 | 64x64 | (32,55) | 180 ms |
+| royal_priestess | 128x64 | 64x64 | (32,55) | 140 ms |
+| first_paladin | 192x96 | 96x96 | (48,87) | 300 ms |
+
+The defeat anchor is 8 px above the standing anchor. The body is placed by its own anchor on the unit's unchanged world position, so the ground line stays put. The buckle shows for `buckleMs`, rounded to the nearest simulation tick (11, 8 and 18 ticks at 60 Hz), then the final pose holds. Commander and Priestess are drawn facing screen-left and mirror once if the boss was facing East at defeat; the mirror then holds. The Paladin faces South and never mirrors.
+
+A unit opts in with `bossDefeat: true` in `units.json`. No shipping unit does. On death it leaves no corpse, so it cannot be raised, and its sweep, Sanctified Ground cast, active zone and Divine Severance stop at once. Stuns already applied by Divine Severance keep running until they expire. The body is presentation only. It holds until `UnitSprites::BeginActTransition`, then fades over `fadeMs`. Nothing in the simulation waits on it, and there is no act-transition caller yet outside the capture preview.
+
+Capture preview: `--stage commander --life boss-defeat`, `boss-defeat-priestess`, `boss-defeat-paladin` or `boss-defeat-crowd`, with `--facing s|e|n|w`. The preview gives Crown infantry stand-ins the boss ids and the defeat flag, kills them on stage tick 30, and starts the fade on stage tick 150.
+

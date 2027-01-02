@@ -37,6 +37,42 @@ SpriteCell UnitSpriteAtlasDef::CellFor(const UnitSpriteDef& unit, SpriteSheet sh
     return cell_;
 }
 
+const BossDefeatDef* BossDefeatAtlasDef::Find(const std::string& id) const
+{
+    for (const BossDefeatDef& def_ : m_Units) {
+        if (def_.m_Id == id)
+            return &def_;
+    }
+    return nullptr;
+}
+
+bool GetBossDefeatPose(const BossDefeatBody& body, const BossDefeatDef& def, i32 tick,
+                       i32 fadeStartTick, i32 fadeMs, BossDefeatPose& pose)
+{
+    const i32 elapsed_ = MaxI(0, tick - body.m_StartTick);
+    const i32 buckleTicks_ = SecondsToTicks(static_cast<f32>(def.m_BuckleMs) / 1000.0f);
+    pose.m_Column = elapsed_ < buckleTicks_ ? 0 : 1;
+    pose.m_FlipX = body.m_FlipX;
+    pose.m_Alpha = 1.0f;
+    if (fadeStartTick >= 0 && tick > fadeStartTick) {
+        const i32 fadeTicks_ = SecondsToTicks(static_cast<f32>(fadeMs) / 1000.0f);
+        const i32 faded_ = tick - fadeStartTick;
+        if (faded_ >= fadeTicks_)
+            return false;
+        pose.m_Alpha = 1.0f - static_cast<f32>(faded_) / static_cast<f32>(fadeTicks_);
+    }
+    return true;
+}
+
+Vec2 BossDefeatTopLeft(const Vec2& position, const SpriteCell& cell, bool flipX)
+{
+    // Mirroring flips the cell about its anchor, so the anchor stays on the position either way.
+    (void)flipX;
+    const f32 scale_ = static_cast<f32>(cell.m_Scale);
+    return {position.x - static_cast<f32>(cell.m_AnchorX) * scale_,
+            position.y - static_cast<f32>(cell.m_AnchorY) * scale_};
+}
+
 void UnitSprites::Start(const UnitSpriteAtlasDef& def)
 {
     m_Def = def;
@@ -53,6 +89,16 @@ void UnitSprites::Reset()
     m_PrevConsumed.clear();
     m_PrevRising.clear();
     m_HavePhase = false;
+    m_BossBodies.clear();
+    m_BossFacings.clear();
+    m_BossFadeStartTick = -1;
+    m_LastObserveTick = -1;
+}
+
+void UnitSprites::BeginActTransition(i32 tick)
+{
+    if (m_BossFadeStartTick < 0)
+        m_BossFadeStartTick = tick;
 }
 
 bool UnitSprites::HasSprite(const std::string& defId) const
@@ -360,6 +406,7 @@ SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool r
 
 void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
 {
+    m_LastObserveTick = state.m_Tick;
     std::unordered_map<u32, PoseState> next_;
     next_.reserve(state.m_Units.size());
     for (const Unit& unit_ : state.m_Units) {
@@ -592,9 +639,12 @@ void UnitSprites::Observe(const SimState& state, const Catalog* catalog)
         }
         pose_.m_Prev = unit_.m_Position;
         next_[unit_.m_Id] = pose_;
+        if (m_Def.m_BossDefeats.Find(unit_.m_DefId) != nullptr)
+            m_BossFacings[unit_.m_Id] = pose_.m_Facing;
     }
     m_Poses.swap(next_);
     ObserveLifecycle(state);
+    ObserveBossDefeats(state);
 }
 
 SpriteCell UnitSprites::LifecycleCell() const
@@ -697,6 +747,46 @@ bool UnitSprites::CorpseHiddenByRise(const SimState& state, const Corpse& corpse
             return true;
     }
     return false;
+}
+
+void UnitSprites::ObserveBossDefeats(const SimState& state)
+{
+    // A restarted encounter starts its ticks over; drop bodies from the previous run.
+    if (m_LastObserveTick >= 0 && state.m_Tick < m_LastObserveTick) {
+        m_BossBodies.clear();
+        m_BossFacings.clear();
+        m_BossFadeStartTick = -1;
+    }
+    for (const Unit& unit_ : state.m_Units) {
+        if (unit_.m_Alive)
+            continue;
+        const BossDefeatDef* def_ = m_Def.m_BossDefeats.Find(unit_.m_DefId);
+        if (def_ == nullptr)
+            continue;
+        bool known_ = false;
+        for (const BossDefeatBody& body_ : m_BossBodies)
+            known_ = known_ || body_.m_Id == unit_.m_Id;
+        if (known_)
+            continue;
+        BossDefeatBody body_;
+        body_.m_Id = unit_.m_Id;
+        body_.m_DefId = unit_.m_DefId;
+        body_.m_Position = unit_.m_Position;
+        body_.m_StartTick = state.m_Tick;
+        const auto facing_ = m_BossFacings.find(unit_.m_Id);
+        // Chosen once, at defeat, and held through both frames.
+        body_.m_FlipX = def_->m_MirrorEast && facing_ != m_BossFacings.end() &&
+                        facing_->second == SpriteFacing::East;
+        m_BossBodies.push_back(body_);
+    }
+}
+
+bool UnitSprites::BossBodyPose(const BossDefeatBody& body, i32 tick, BossDefeatPose& pose) const
+{
+    const BossDefeatDef* def_ = m_Def.m_BossDefeats.Find(body.m_DefId);
+    if (def_ == nullptr)
+        return false;
+    return GetBossDefeatPose(body, *def_, tick, m_BossFadeStartTick, m_Def.m_BossDefeats.m_FadeMs, pose);
 }
 
 void UnitSprites::ObserveLifecycle(const SimState& state)
