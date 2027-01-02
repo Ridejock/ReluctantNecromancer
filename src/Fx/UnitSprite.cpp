@@ -22,6 +22,19 @@ SpriteCell UnitSpriteAtlasDef::Cell() const
     return cell_;
 }
 
+SpriteCell UnitSpriteAtlasDef::CellFor(const UnitSpriteDef& unit, SpriteSheet sheet) const
+{
+    const usize index_ = static_cast<usize>(sheet);
+    if (index_ < unit.m_SheetCells.size() && unit.m_SheetCells[index_])
+        return *unit.m_SheetCells[index_];
+    SpriteCell cell_ = Cell();
+    if (sheet == SpriteSheet::Death || sheet == SpriteSheet::Raise) {
+        cell_.m_AnchorX = m_LifecycleAnchorX;
+        cell_.m_AnchorY = m_LifecycleAnchorY;
+    }
+    return cell_;
+}
+
 void UnitSprites::Start(const UnitSpriteAtlasDef& def)
 {
     m_Def = def;
@@ -428,6 +441,12 @@ SpriteCell UnitSprites::LifecycleCell() const
     cell_.m_AnchorX = m_Def.m_LifecycleAnchorX;
     cell_.m_AnchorY = m_Def.m_LifecycleAnchorY;
     return cell_;
+}
+
+SpriteCell UnitSprites::LifecycleCell(const std::string& id) const
+{
+    const UnitSpriteDef* sprite_ = m_Def.Find(id);
+    return sprite_ != nullptr ? m_Def.CellFor(*sprite_, SpriteSheet::Death) : LifecycleCell();
 }
 
 bool UnitSprites::RaisePose(const Unit& unit, i32 riseDuration, SpritePose& pose) const

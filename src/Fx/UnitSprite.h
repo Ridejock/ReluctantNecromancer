@@ -3,6 +3,8 @@
 #include "SpriteAtlas.h"
 #include "Sim/Sim.h"
 
+#include <array>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -26,6 +28,8 @@ struct UnitSpriteDef {
     std::string m_Raise;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
+    // Resolved presentation geometry, indexed by SpriteSheet. Empty means use the atlas defaults.
+    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Raise) + 1> m_SheetCells{};
 };
 
 struct UnitRingDef {
@@ -78,6 +82,7 @@ struct UnitSpriteAtlasDef {
 
     [[nodiscard]] const UnitSpriteDef* Find(const std::string& id) const;
     [[nodiscard]] SpriteCell Cell() const;
+    [[nodiscard]] SpriteCell CellFor(const UnitSpriteDef& unit, SpriteSheet sheet) const;
 };
 
 // Presentation-only infantry sprites. Reads sim snapshots and never writes sim state.
@@ -109,6 +114,7 @@ public:
     // True when this corpse is the one consumed by a raise that is still rising.
     [[nodiscard]] bool CorpseHiddenByRise(const SimState& state, const Corpse& corpse) const;
     [[nodiscard]] SpriteCell LifecycleCell() const;
+    [[nodiscard]] SpriteCell LifecycleCell(const std::string& id) const;
     [[nodiscard]] bool ShowHealthBar(i32 health, i32 maxHealth) const;
 
     // Test helper that still goes through the same facing rule.

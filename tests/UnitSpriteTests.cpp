@@ -2890,3 +2890,289 @@ TEST(ShieldbearerVisualAttackFitsInterval)
     CHECK(crownMs_ < 1150);
     CHECK(undeadMs_ < 1150);
 }
+
+TEST(RoyalCommanderIdleUsesUnitAndSheetGeometry)
+{
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    const Rn::UnitSpriteDef* commander_ = def_.Find("royal_commander");
+    CHECK(commander_ != nullptr);
+    if (commander_ == nullptr)
+        return;
+    const Rn::SpriteCell cell_ = def_.CellFor(*commander_, Rn::SpriteSheet::Idle);
+    CHECK_EQ(cell_.m_Width, 64);
+    CHECK_EQ(cell_.m_Height, 64);
+    CHECK_EQ(cell_.m_AnchorX, 32);
+    CHECK_EQ(cell_.m_AnchorY, 63);
+    CHECK_EQ(cell_.m_Scale, 1);
+    CHECK_EQ(commander_->m_CharacterHeight, 58);
+    CHECK(commander_->m_Idle == "assets/sprites/royal_commander_idle.png");
+    CHECK(commander_->m_Walk.empty());
+    CHECK(!commander_->m_Attack.Enabled());
+    CHECK(commander_->m_Death.empty());
+    CHECK(commander_->m_Raise.empty());
+    CHECK(def_.Find("undead_royal_commander") == nullptr);
+
+    const Rn::SpriteCell infantry_ =
+        def_.CellFor(*def_.Find("crown_infantry"), Rn::SpriteSheet::Idle);
+    CHECK_EQ(infantry_.m_Width, 48);
+    CHECK_EQ(infantry_.m_Height, 48);
+    CHECK_EQ(infantry_.m_AnchorX, 24);
+    CHECK_EQ(infantry_.m_AnchorY, 47);
+    Rn::UnitSprites sprites_;
+    sprites_.Start(def_);
+    const Rn::SpriteCell life_ = sprites_.LifecycleCell("undead_infantry");
+    CHECK_EQ(life_.m_Width, 48);
+    CHECK_EQ(life_.m_Height, 48);
+    CHECK_EQ(life_.m_AnchorX, 24);
+    CHECK_EQ(life_.m_AnchorY, 39);
+
+    const Rn::Vec2 foot_{320.0f, 240.0f};
+    const Rn::Vec2 anchored_ = Rn::LocalToWorld(foot_, 32, 63, cell_);
+    CHECK(anchored_.x == foot_.x && anchored_.y == foot_.y);
+    const Rn::Vec2 topLeft_ = Rn::SpriteCellTopLeft(foot_, cell_);
+    CHECK(topLeft_.x == 288.0f && topLeft_.y == 177.0f);
+    const Rn::SpritePose west_ = Rn::IdleSpritePose(Rn::SpriteFacing::West);
+    CHECK_EQ(west_.m_Column, Rn::IdleSpritePose(Rn::SpriteFacing::East).m_Column);
+    CHECK(west_.m_FlipX);
+
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-commander-sprite";
+    std::filesystem::create_directories(dir_);
+    const auto path_ = dir_ / "unit_sprites.json";
+    const std::string base_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    std::string error_;
+    auto load_ = [&](const std::string& from, const std::string& to, Rn::UnitSpriteAtlasDef& out) {
+        std::string text_ = base_;
+        CHECK(ReplaceOnce(text_, from, to));
+        WriteFile(path_, text_);
+        error_.clear();
+        return Rn::LoadUnitSprites(path_, RN_ROOT_DIR, catalog_, out, error_);
+    };
+
+    Rn::UnitSpriteAtlasDef changed_;
+    const std::string marker_ = "\"previewOnly\": true,";
+    CHECK(load_(marker_, marker_ + "\n      \"sheetGeometry\": { \"walk\": { \"cellWidth\": 80, "
+                "\"cellHeight\": 72, \"anchorX\": 40, \"anchorY\": 70 } },", changed_));
+    if (changed_.Find("royal_commander") != nullptr) {
+        const Rn::SpriteCell walk_ =
+            changed_.CellFor(*changed_.Find("royal_commander"), Rn::SpriteSheet::Walk);
+        CHECK_EQ(walk_.m_Width, 80);
+        CHECK_EQ(walk_.m_Height, 72);
+        CHECK_EQ(walk_.m_AnchorX, 40);
+        CHECK_EQ(walk_.m_AnchorY, 70);
+    }
+
+    const std::string undead_ = "\"idle\": \"assets/sprites/undead_infantry_idle.png\",";
+    CHECK(load_(undead_, undead_ + "\n      \"sheetGeometry\": { "
+                "\"death\": { \"anchorX\": 20, \"anchorY\": 35 }, "
+                "\"raise\": { \"anchorX\": 22, \"anchorY\": 37 } },", changed_));
+    sprites_.Start(changed_);
+    CHECK_EQ(sprites_.LifecycleCell("undead_infantry").m_AnchorX, 20);
+    CHECK_EQ(sprites_.LifecycleCell("undead_infantry").m_AnchorY, 35);
+    if (changed_.Find("undead_infantry") != nullptr) {
+        const Rn::SpriteCell raise_ =
+            changed_.CellFor(*changed_.Find("undead_infantry"), Rn::SpriteSheet::Raise);
+        CHECK_EQ(raise_.m_AnchorX, 22);
+        CHECK_EQ(raise_.m_AnchorY, 37);
+    }
+
+    CHECK(!load_("\"anchorX\": 32", "\"anchorX\": 64", changed_));
+    CHECK(!load_("\"cellWidth\": 64", "\"cellWidth\": 0", changed_));
+    CHECK(!load_("\"cellWidth\": 64", "\"cellWidth\": 48", changed_));
+    CHECK(!load_(marker_, marker_ + "\n      \"sheetGeometry\": { \"idle\": { \"anchorY\": 64 } },",
+                 changed_));
+    CHECK(!load_(marker_, marker_ + "\n      \"sheetGeometry\": { \"unknown\": {} },", changed_));
+
+    if (catalog_.FindUnit("royal_commander") == nullptr) {
+        CHECK(!load_("\"previewOnly\": true", "\"previewOnly\": false", changed_));
+        CHECK(error_.find("unresolved unit reference") != std::string::npos);
+    }
+    CHECK(!load_("\"royal_commander\": {", "\"necromancer\": {", changed_));
+}
+
+TEST(RoyalCommanderMissingWalkAndAttackUseIdle)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    if (catalog_.FindUnit("royal_commander") == nullptr) {
+        Rn::UnitDef commander_ = *catalog_.FindUnit("crown_infantry");
+        commander_.m_Id = "royal_commander";
+        commander_.m_RaisesTo.clear();
+        catalog_.m_Units.push_back(commander_);
+    }
+    Rn::Sim sim_;
+    std::string error_;
+    CHECK(sim_.Start(catalog_, error_));
+    Rn::UnitSprites sprites_;
+    sprites_.Start(LoadUnitSpritesOrDie());
+    const u32 id_ = sim_.DebugSpawn("royal_commander", {700.0f, 360.0f});
+    Rn::SimState state_ = sim_.GetState();
+    sprites_.Observe(state_);
+
+    auto find_ = [&](Rn::SimState& state) -> Rn::Unit& {
+        for (Rn::Unit& unit_ : state.m_Units) {
+            if (unit_.m_Id == id_)
+                return unit_;
+        }
+        return state.m_Units.front();
+    };
+    struct Direction {
+        Rn::Vec2 m_Delta;
+        i32 m_Column;
+        bool m_Flip;
+    };
+    const std::vector<Direction> directions_ = {
+        {{0.0f, 12.0f}, 0, false},
+        {{12.0f, 0.0f}, 1, false},
+        {{0.0f, -12.0f}, 2, false},
+        {{-12.0f, 0.0f}, 1, true},
+    };
+    for (const Direction& direction_ : directions_) {
+        sprites_.Start(LoadUnitSpritesOrDie());
+        find_(state_).m_State = Rn::UnitState::Idle;
+        sprites_.Observe(state_);
+        for (int i_ = 0; i_ < 120; ++i_) {
+            find_(state_).m_Position += direction_.m_Delta;
+            ++state_.m_Tick;
+            sprites_.Observe(state_);
+        }
+        CHECK(sprites_.Walking(id_));
+        Rn::SpritePose pose_ = sprites_.Pose(id_);
+        CHECK(pose_.m_Sheet == Rn::SpriteSheet::Idle);
+        CHECK_EQ(pose_.m_Column, direction_.m_Column);
+        CHECK_EQ(pose_.m_FlipX, direction_.m_Flip);
+
+        for (const Rn::UnitState attack_ : {Rn::UnitState::Windup, Rn::UnitState::Attack}) {
+            find_(state_).m_State = attack_;
+            ++state_.m_Tick;
+            sprites_.Observe(state_);
+            pose_ = sprites_.Pose(id_);
+            CHECK(pose_.m_Sheet == Rn::SpriteSheet::Idle);
+        }
+    }
+
+    sim_.DebugDamage(id_, 100000);
+    sprites_.Observe(sim_.GetState());
+    CHECK(sim_.GetState().m_Corpses.empty());
+    CHECK_EQ(sim_.CountEligibleCorpses(), 0);
+}
+
+TEST(RoyalCommanderArtDoesNotDriveGameplay)
+{
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    std::erase_if(catalog_.m_Units,
+                  [](const Rn::UnitDef& unit) { return unit.m_Id == "royal_commander"; });
+    Rn::UnitDef commander_ = *catalog_.FindUnit("crown_infantry");
+    commander_.m_Id = "royal_commander";
+    commander_.m_Health = 80;
+    commander_.m_Speed = 77.0f;
+    commander_.m_Radius = 13.0f;
+    commander_.m_AttackRange = 29.0f;
+    commander_.m_AttackDamage = 7;
+    commander_.m_RaisesTo.clear();
+    catalog_.m_Units.push_back(commander_);
+
+    std::string alternateText_ =
+        ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    CHECK(ReplaceOnce(alternateText_, "assets/sprites/royal_commander_idle.png",
+                      "assets/sprites/crown_infantry_idle.png"));
+    CHECK(ReplaceOnce(alternateText_, "\"characterHeight\": 58", "\"characterHeight\": 20"));
+    CHECK(ReplaceOnce(alternateText_, "\"cellWidth\": 64", "\"cellWidth\": 48"));
+    CHECK(ReplaceOnce(alternateText_, "\"cellHeight\": 64", "\"cellHeight\": 48"));
+    CHECK(ReplaceOnce(alternateText_, "\"anchorX\": 32", "\"anchorX\": 20"));
+    CHECK(ReplaceOnce(alternateText_, "\"anchorY\": 63", "\"anchorY\": 40"));
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-commander-gameplay";
+    std::filesystem::create_directories(dir_);
+    WriteFile(dir_ / "unit_sprites.json", alternateText_);
+
+    auto run_ = [&](int mode) {
+        Rn::UnitSpriteAtlasDef def_;
+        std::string error_;
+        const std::filesystem::path path_ =
+            mode == 2 ? dir_ / "unit_sprites.json"
+                      : std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json";
+        CHECK(Rn::LoadUnitSprites(path_, RN_ROOT_DIR, catalog_, def_, error_));
+        Rn::Sim sim_;
+        CHECK(sim_.Start(catalog_, error_));
+        Rn::UnitSprites sprites_;
+        sprites_.Start(def_);
+        sim_.DebugSetPlayerPosition({400.0f, 360.0f});
+        const u32 id_ = sim_.DebugSpawn("royal_commander", {520.0f, 360.0f});
+        const Rn::Unit* unit_ = sim_.FindUnit(id_);
+        CHECK(unit_ != nullptr);
+        if (unit_ != nullptr) {
+            CHECK_EQ(unit_->m_Health, 80);
+            CHECK_EQ(unit_->m_MaxHealth, 80);
+            CHECK(unit_->m_Speed == 77.0f);
+            CHECK(unit_->m_Radius == 13.0f);
+            CHECK(unit_->m_AttackRange == 29.0f);
+            CHECK_EQ(unit_->m_AttackDamage, 7);
+        }
+        std::vector<Rn::u64> hashes_;
+        for (int i_ = 0; i_ < 180; ++i_) {
+            Rn::InputFrame input_;
+            input_.m_Aim = {700.0f, 360.0f};
+            input_.m_Fire = (i_ % 20) == 0;
+            sim_.Step(input_);
+            const Rn::u64 before_ = sim_.Hash();
+            if (mode != 0)
+                sprites_.Observe(sim_.GetState());
+            CHECK_EQ(sim_.Hash(), before_);
+            hashes_.push_back(before_);
+        }
+        return hashes_;
+    };
+    const std::vector<Rn::u64> none_ = run_(0);
+    CHECK(run_(1) == none_);
+    CHECK(run_(2) == none_);
+}
+
+TEST(RoyalPriestessIdleIsPreviewOnly)
+{
+    const Rn::UnitSpriteAtlasDef def_ = LoadUnitSpritesOrDie();
+    const Rn::UnitSpriteDef* priestess_ = def_.Find("royal_priestess");
+    CHECK(priestess_ != nullptr);
+    if (priestess_ == nullptr)
+        return;
+    const Rn::SpriteCell cell_ = def_.CellFor(*priestess_, Rn::SpriteSheet::Idle);
+    CHECK_EQ(cell_.m_Width, 64);
+    CHECK_EQ(cell_.m_Height, 64);
+    CHECK_EQ(cell_.m_AnchorX, 32);
+    CHECK_EQ(cell_.m_AnchorY, 63);
+    CHECK_EQ(cell_.m_Scale, 1);
+    CHECK_EQ(priestess_->m_CharacterHeight, 48);
+    CHECK(priestess_->m_Idle == "assets/sprites/royal_priestess_idle.png");
+    CHECK(priestess_->m_Walk.empty());
+    CHECK(!priestess_->m_Attack.Enabled());
+    CHECK(priestess_->m_Death.empty());
+    CHECK(priestess_->m_Raise.empty());
+    CHECK(def_.Find("undead_royal_priestess") == nullptr);
+
+    Rn::Catalog catalog_ = LoadCatalogOrDie();
+    CHECK(catalog_.FindUnit("royal_priestess") == nullptr);
+    std::string text_ = ReadAll(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    CHECK(ReplaceOnce(text_, R"("royal_priestess": {
+      "previewOnly": true,)", R"("royal_priestess": {
+      "previewOnly": false,)"));
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-priestess-sprite";
+    std::filesystem::create_directories(dir_);
+    WriteFile(dir_ / "unit_sprites.json", text_);
+    Rn::UnitSpriteAtlasDef changed_;
+    std::string error_;
+    CHECK(!Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, catalog_, changed_, error_));
+    CHECK(error_.find("unresolved unit reference") != std::string::npos);
+
+    Rn::UnitDef preview_ = *catalog_.FindUnit("crown_infantry");
+    preview_.m_Id = "royal_priestess";
+    preview_.m_RaisesTo.clear();
+    catalog_.m_Units.push_back(preview_);
+    Rn::Sim sim_;
+    CHECK(sim_.Start(catalog_, error_));
+    const u32 id_ = sim_.DebugSpawn("royal_priestess", {700.0f, 360.0f});
+    CHECK(id_ != 0);
+    Rn::UnitSprites sprites_;
+    sprites_.Start(def_);
+    sprites_.Observe(sim_.GetState());
+    CHECK(sprites_.Pose(id_).m_Sheet == Rn::SpriteSheet::Idle);
+    sim_.DebugDamage(id_, 100000);
+    CHECK(sim_.GetState().m_Corpses.empty());
+}

@@ -2,7 +2,7 @@
 
 This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, the archer placeholders with the locked idle and walk sheets, and the shieldbearer placeholders with the locked idle, walk, and melee sheets. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
 
-Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md`, `docs/contracts/shieldbearer-sprite.md`, `docs/contracts/shieldbearer-walk.md`, `docs/contracts/shieldbearer-attack.md`, `docs/contracts/shieldbearer-lifecycle.md` and `docs/contracts/archer-lifecycle.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
+Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md`, `docs/contracts/shieldbearer-sprite.md`, `docs/contracts/shieldbearer-walk.md`, `docs/contracts/shieldbearer-attack.md`, `docs/contracts/shieldbearer-lifecycle.md` and `docs/contracts/archer-lifecycle.md` and `docs/contracts/royal-commander-sprite.md` and `docs/contracts/royal-priestess-sprite.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
 
 ## Assets
 
@@ -31,9 +31,37 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-
 | `assets/sprites/undead_archer_death.png` | 48×48, transient defeat | 38×18 footprint |
 | `assets/sprites/undead_archer_raise.png` | 96×48, low then kneel | lifecycle anchor `(24, 39)` |
 
-West is the East cell drawn with Emerald `FlipX`, which mirrors the whole 48×48 cell. Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
+| `assets/sprites/royal_commander_idle.png` | 192×64, three 64×64 cells: South / East / North | 58 px |
 
-Each unit is placed by the fixed cell anchor `(24, 47)` at the sim feet. Placement never uses the lowest opaque pixel or trimmed bounds: Undead blade tips reach row 47 and are not foot anchors. Crown cloth stays red; Undead skin stays grey-green.
+| `assets/sprites/royal_priestess_idle.png` | 192×64, three 64×64 cells: South / East / North | 48 px |
+
+West is the East cell drawn with Emerald `FlipX`, which mirrors the whole cell (`x = cellWidth - 1 - x`). Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
+
+Standard troops are placed by the default cell anchor `(24, 47)` at the sim feet. The Royal Commander and Royal Priestess use 64×64 cells and anchor `(32, 63)`. Placement never uses the lowest opaque pixel or trimmed bounds: Undead blade tips reach row 47 and are not foot anchors. Crown cloth stays red; Undead skin stays grey-green.
+
+## Per-unit and per-sheet geometry
+
+Top-level `cellWidth`, `cellHeight`, `anchorX` and `anchorY` are the defaults. Death and raise sheets default to `lifecycleAnchorX` and `lifecycleAnchorY`. A unit may set any of `cellWidth`, `cellHeight`, `anchorX` and `anchorY` to override those values for all of its sheets. Its optional `sheetGeometry` object can override the same fields for an individual `idle`, `walk`, `attack`, `death` or `raise` sheet. The loader validates each sheet against its resolved cell size, and the renderer uses that geometry for cropping and placement. These values affect presentation only; hitboxes, reach, speed, health and damage come from the simulation catalog.
+
+## Royal Commander
+
+The Royal Commander idle art is approved by Ervin. No Royal Commander gameplay unit exists yet, so its sprite entry is marked `previewOnly: true`. This allows that sprite to load before a matching unit exists in `data/units.json`; other unresolved unit references still fail. Once `royal_commander` is added to the catalog, the same sprite entry is used, provided the unit has one of the supported sprite roles. The normal game does not spawn a Commander.
+
+Walking and attacking use the existing fallback for missing animations: the Idle sprite for the current facing. He cannot be raised, and there is no Undead variant or raise art. Death art has not been supplied.
+
+`--stage commander` is a stationary capture preview. Its in-memory Commander borrows Crown infantry stats but cannot be raised. Add `--life lineup`, `--life behind`, `--life front` or `--life dense` to change the default mixed-army crowd, and `--facing s|e|n|w` for direction (South by default).
+
+```
+ReluctantNecromancer --stage commander --shot commander-crowd.png
+ReluctantNecromancer --stage commander --life lineup --facing w --shot commander-west.png
+ReluctantNecromancer --stage commander --life priestess-lineup --facing w --shot priestess-west.png
+```
+
+## Royal Priestess
+
+The revised Royal Priestess idle art is approved by Ervin. Like the Commander, she is `previewOnly: true`: there is no Priestess gameplay unit, Undead variant or raise art. Her 64×64 cells and anchor `(32, 63)` use the same per-unit geometry. Her body is 42 px tall, and her raised staff makes the full artwork 48 px tall.
+
+Use the same capture stage with `--life priestess-crowd`, `priestess-dense`, `priestess-lineup`, `priestess-behind` or `priestess-front`, and `--facing s|e|n|w`. The in-memory preview borrows Crown infantry stats and cannot be raised.
 
 ## Facing and animation
 
