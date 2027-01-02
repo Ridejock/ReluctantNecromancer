@@ -854,7 +854,7 @@ private:
                         placements_.push_back({"royal_commander", 620.0f, 380.0f});
                 } else {
                     // 620,380 center. "dense" packs the same army closer together.
-                    const f32 spacing_ = g_LifeShot == "dense" ? 0.75f : 1.0f;
+                    const f32 spacing_ = g_LifeShot == "dense" ? 0.52f : 0.70f;
                     const std::vector<Placement> crowd_ = {
                         {"crown_archer", -56.0f, -58.0f},
                         {"undead_shieldbearer", 0.0f, -66.0f},
