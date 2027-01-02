@@ -71,6 +71,16 @@ The amber/ivory telegraph is drawn during brace and wind-up from the same sector
 
 Capture preview: `--stage commander --life commander-sweep --facing s|e|n|w` places one undead target in the requested direction. `--life commander-sweep-crowd` places a mixed crowd. Both give the preview Commander the dormant sweep only for that capture.
 
+### Royal Priestess cast
+
+`assets/sprites/royal_priestess_cast.png` is 256x192: rows South, East, North and columns gather, invocation, release, recovery, in 64x64 cells with anchor (32, 63). West mirrors East. The optional `groundCast` field on a sprite entry names this sheet. The drawn column is the unit's simulation cast phase.
+
+`data/units.json` defines dormant `attackTypes.sanctified_ground`. No shipping unit uses it. A Crown enemy may opt in with `"attackType": "sanctified_ground"`. The ground point locks on the target's position when the cast starts. Gather, invocation, release and recovery last 10, 32, 6 and 18 ticks (160, 540, 100 and 300 ms). The zone activates on entry to release, has radius 48 px and lasts 144 ticks (2.4 s). It deals 3 damage to each raised Undead whose center is inside it at zone ages 24, 48, 72, 96 and 120 ticks, and never at expiry. One zone per caster at a time. Death before release cancels the pending zone; a zone already active keeps its own lifetime. Crown units and the necromancer are never damaged by it.
+
+The floor marker is ivory and gold. During gather and invocation it is a thin circle with four radial sun marks and a broken inner ring. While active it is a double ring with inward ticks, and it fades over the last 24 ticks. Reduced effects lower its opacity but keep the outlines. On release a small gold light appears at the staff ring anchor.
+
+Capture preview: `--stage commander --life priestess-cast --facing s|e|n|w`, or `--life priestess-cast-crowd`.
+
 ## Royal Priestess
 
 The revised Royal Priestess idle art is approved by Ervin. Like the Commander, she is `previewOnly: true`: there is no Priestess gameplay unit, Undead variant or raise art. Her 64×64 cells and anchor `(32, 63)` use the same per-unit geometry. Her body is 42 px tall, and her raised staff makes the full artwork 48 px tall.

@@ -10,6 +10,17 @@
       "sweepMs": 120,
       "recoveryMs": 700,
       "knockback": 7
+    },
+    "sanctified_ground": {
+      "kind": "ground",
+      "radius": 48,
+      "damage": 3,
+      "tickMs": 400,
+      "lifetimeMs": 2400,
+      "gatherMs": 160,
+      "invocationMs": 540,
+      "releaseMs": 100,
+      "recoveryMs": 300
     }
   },
   "units": [

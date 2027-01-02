@@ -63,6 +63,7 @@
     "royal_priestess": {
       "previewOnly": true,
       "idle": "assets/sprites/royal_priestess_idle.png",
+      "groundCast": "assets/sprites/royal_priestess_cast.png",
       "walk": "assets/sprites/royal_priestess_walk.png",
       "walkPixelsPerFrame": 8.4,
       "note": "Preview tuning only: 8.4 px/frame = 105 px/s stand-in (Crown infantry) x 80 ms. Retune to the real speed when this becomes a gameplay unit.",

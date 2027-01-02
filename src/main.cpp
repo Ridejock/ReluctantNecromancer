@@ -200,6 +200,16 @@ protected:
                 }
                 m_UnitSweepTex[unit_.m_Id] = sweep_;
             }
+            if (!unit_.m_GroundCast.empty()) {
+                Emerald::AssetHandle<Emerald::Texture> cast_ =
+                    GetAssets().Load<Emerald::Texture>(unit_.m_GroundCast, texOpts_);
+                if (!cast_) {
+                    EM_ERROR("Failed to load unit texture {}", unit_.m_GroundCast);
+                    Quit();
+                    return;
+                }
+                m_UnitGroundCastTex[unit_.m_Id] = cast_;
+            }
             if (!unit_.m_Death.empty()) {
                 Emerald::AssetHandle<Emerald::Texture> death_ =
                     GetAssets().Load<Emerald::Texture>(unit_.m_Death, texOpts_);
@@ -250,6 +260,17 @@ protected:
                     }
                 }
             }
+            if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
+                // Capture-only stand-in: Crown infantry stats plus the dormant Sanctified Ground cast.
+                for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
+                    if (unit_.m_Id != "royal_priestess")
+                        continue;
+                    for (const Rn::AttackTypeDef& type_ : m_Catalog.m_AttackTypes) {
+                        if (type_.m_Id == "sanctified_ground")
+                            unit_.m_Ground = type_.m_Ground;
+                    }
+                }
+            }
             if (const Rn::UnitDef* standIn_ = m_Catalog.FindUnit("crown_infantry"))
                 m_StagePreviewSpeed = standIn_->m_Speed;
             for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
@@ -257,7 +278,9 @@ protected:
                     continue;
                 unit_.m_Speed = 0.0f;
                 unit_.m_AttackDamage = 0;
-                unit_.m_AggroRange = 0.0f;
+                // The cast preview needs its aggro range so the stand-in can start a cast.
+                if (!(g_LifeShot.rfind("priestess-cast", 0) == 0 && unit_.m_Id == "royal_priestess"))
+                    unit_.m_AggroRange = 0.0f;
             }
         }
         if (!m_Campaign.Start(m_Catalog, error_)) {
@@ -363,7 +386,8 @@ protected:
         m_Sprite.Observe(m_Campaign.GetSim().GetState(),
                          m_Stage != CaptureStage::None ? frame_.m_Aim : aim_);
         m_Sprite.Tick();
-        if (m_Stage == CaptureStage::Commander && g_LifeShot.rfind("commander-sweep", 0) != 0) {
+        if (m_Stage == CaptureStage::Commander && g_LifeShot.rfind("commander-sweep", 0) != 0 &&
+            g_LifeShot.rfind("priestess-cast", 0) != 0) {
             // Keep the capture preview at its authored positions despite crowd separation.
             for (const auto& [id_, position_] : m_StagePositions) {
                 m_Campaign.GetSim().DebugSetUnitPosition(id_, position_);
@@ -1015,6 +1039,31 @@ private:
                         placements_.push_back({"undead_infantry", center_.x + dir_.x * 40.0f,
                                                center_.y + dir_.y * 40.0f});
                     }
+                } else if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
+                    const Rn::Vec2 dir_ =
+                        FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
+                    const Rn::Vec2 center_{620.0f, 380.0f};
+                    placements_ = {{"royal_priestess", center_.x, center_.y}};
+                    // The locked point is the target's position, placed ahead in the facing.
+                    const Rn::Vec2 point_ = center_ + dir_ * 70.0f;
+                    if (g_LifeShot == "priestess-cast-crowd") {
+                        const f32 angles_[] = {0.0f, 50.0f, 110.0f, 170.0f, 230.0f, 290.0f, 25.0f, 200.0f};
+                        const f32 dists_[] = {6.0f, 30.0f, 36.0f, 28.0f, 40.0f, 34.0f, 62.0f, 70.0f};
+                        const char* kinds_[] = {"undead_infantry", "undead_shieldbearer", "undead_infantry",
+                                                "undead_archer", "undead_infantry", "undead_shieldbearer",
+                                                "undead_infantry", "undead_infantry"};
+                        for (usize i_ = 0; i_ < std::size(angles_); ++i_) {
+                            const f32 a_ = angles_[i_] * 3.14159265f / 180.0f;
+                            placements_.push_back({kinds_[i_], point_.x + std::cos(a_) * dists_[i_],
+                                                   point_.y + std::sin(a_) * dists_[i_]});
+                        }
+                        placements_.push_back({"crown_infantry", point_.x - dir_.y * 22.0f,
+                                               point_.y + dir_.x * 22.0f});
+                        placements_.push_back({"crown_shieldbearer", point_.x + dir_.x * 20.0f + dir_.y * 26.0f,
+                                               point_.y + dir_.y * 20.0f - dir_.x * 26.0f});
+                    } else {
+                        placements_.push_back({"undead_infantry", point_.x, point_.y});
+                    }
                 } else if (IsBossWalkPreview(g_LifeShot)) {
                     const Rn::Vec2 initial_ =
                         FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
@@ -1029,6 +1078,14 @@ private:
                     const Rn::Vec2 position_{std::round(placement_.m_X), std::round(placement_.m_Y)};
                     const u32 id_ = sim_.DebugSpawn(placement_.m_Unit, position_);
                     m_StagePositions[id_] = position_;
+                    if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
+                        if (std::string(placement_.m_Unit) == "royal_priestess")
+                            m_StageGroundCaster = id_;
+                        else if (m_StageGroundTarget == 0 &&
+                                 std::string(placement_.m_Unit).rfind("undead_", 0) == 0)
+                            m_StageGroundTarget = id_;
+                        sim_.DebugForceTarget(id_, 0);
+                    }
                     if (sweepScene_) {
                         if (std::string(placement_.m_Unit) == "royal_commander")
                             m_StageSweepCommander = id_;
@@ -1049,7 +1106,19 @@ private:
             }
             const Rn::Vec2 dir_ =
                 FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
-            if (g_LifeShot.rfind("commander-sweep", 0) == 0) {
+            if (g_LifeShot.rfind("priestess-cast", 0) == 0) {
+                for (const auto& [id_, position_] : m_StagePositions) {
+                    const Rn::Unit* unit_ = sim_.FindUnit(id_);
+                    sim_.DebugForceTarget(id_, id_ == m_StageGroundCaster ? m_StageGroundTarget : 0);
+                    if (unit_ != nullptr)
+                        std::fprintf(stderr, "GROUND %d %u %s %.3f %.3f %d %d %d %d %.3f %.3f %u\n",
+                                     m_StageTick, id_, unit_->m_DefId.c_str(), unit_->m_Position.x,
+                                     unit_->m_Position.y, unit_->m_Health,
+                                     static_cast<int>(unit_->m_CastPhase), unit_->m_CastTicks,
+                                     unit_->m_ZoneActive ? 1 : 0, unit_->m_CastPoint.x,
+                                     unit_->m_CastPoint.y, unit_->m_ZonePulses);
+                }
+            } else if (g_LifeShot.rfind("commander-sweep", 0) == 0) {
                 for (const auto& [id_, position_] : m_StagePositions) {
                     const Rn::Unit* unit_ = sim_.FindUnit(id_);
                     sim_.DebugForceTarget(id_, id_ == m_StageSweepCommander ? m_StageSweepTarget : 0);
@@ -1227,6 +1296,7 @@ private:
 
         DrawGroundEffects(renderer);
         DrawSweepEffects(renderer);
+        DrawGroundZones(renderer);
 
         for (const Rn::Corpse& corpse_ : state_.m_Corpses) {
             if (corpse_.m_Consumed || m_UnitSprites.CorpseHiddenByRise(state_, corpse_))
@@ -1295,6 +1365,87 @@ private:
         }
         (void)w;
         (void)h;
+    }
+
+    // Sanctified Ground: ivory/gold floor marker at the locked point. The warning shows during
+    // gather and invocation; the active zone uses a different outline until it expires.
+    void DrawGroundZones(Emerald::Renderer2D& renderer)
+    {
+        const Rn::Sim& sim_ = m_Campaign.GetSim();
+        for (const Rn::Unit& unit_ : sim_.GetState().m_Units) {
+            const Rn::UnitDef* def_ = sim_.GetCatalog().FindUnit(unit_.m_DefId);
+            if (def_ == nullptr || !def_->m_Ground)
+                continue;
+            const f32 radius = def_->m_Ground->m_Radius;
+            const f32 reduce_ = m_ReduceFx ? 0.75f : 1.0f;
+            const bool warning_ = unit_.m_Alive && (unit_.m_CastPhase == Rn::GroundPhase::Gather ||
+                                                    unit_.m_CastPhase == Rn::GroundPhase::Invocation);
+            if (warning_) {
+                const bool invocation_ = unit_.m_CastPhase == Rn::GroundPhase::Invocation;
+                DrawGroundMarker(renderer, unit_.m_CastPoint, radius, false, invocation_, reduce_);
+            }
+            if (unit_.m_ZoneActive) {
+                const i32 lifetime_ = def_->m_Ground->m_LifetimeTicks;
+                const f32 fade_ = unit_.m_ZoneAge > lifetime_ - 24
+                                      ? static_cast<f32>(lifetime_ - unit_.m_ZoneAge) / 24.0f
+                                      : 1.0f;
+                DrawGroundMarker(renderer, unit_.m_CastPoint, radius, true, false, reduce_ * fade_);
+            }
+            if (unit_.m_Alive && unit_.m_CastPhase == Rn::GroundPhase::Release)
+                DrawReleaseLight(renderer, unit_, reduce_);
+        }
+    }
+
+    void DrawGroundMarker(Emerald::Renderer2D& renderer, Rn::Vec2 center, f32 radius, bool active,
+                          bool bright, f32 alpha)
+    {
+        const Emerald::Vec2 c_ = ToEmerald(center);
+        const Emerald::Vec4 ivory_ = {0.97f, 0.94f, 0.84f, (bright ? 0.95f : 0.8f) * alpha};
+        const Emerald::Vec4 gold_ = {0.93f, 0.74f, 0.28f, (bright ? 0.9f : 0.7f) * alpha};
+        constexpr f32 kPi = 3.14159265f;
+        auto at_ = [&](f32 angle, f32 r) {
+            return Emerald::Vec2{c_.x + std::cos(angle) * r, c_.y + std::sin(angle) * r};
+        };
+        if (!active) {
+            // Warning: thin circle, four radial sun marks, broken inner ring.
+            renderer.DrawCircle(c_, radius, ivory_, 48);
+            renderer.DrawCircle(c_, radius - 1.0f, gold_, 48);
+            for (i32 i_ = 0; i_ < 4; ++i_) {
+                const f32 a_ = static_cast<f32>(i_) * kPi * 0.5f + kPi * 0.25f;
+                renderer.DrawLine(at_(a_, radius + 2.0f), at_(a_, radius + 8.0f), gold_);
+            }
+            for (i32 i_ = 0; i_ < 8; ++i_) {
+                const f32 a0_ = static_cast<f32>(i_) * kPi * 0.25f + 0.12f;
+                const f32 a1_ = a0_ + kPi * 0.25f - 0.24f;
+                std::vector<Emerald::Vec2> seg_;
+                for (i32 k_ = 0; k_ <= 6; ++k_)
+                    seg_.push_back(at_(a0_ + (a1_ - a0_) * static_cast<f32>(k_) / 6.0f, radius * 0.62f));
+                renderer.DrawPolyline(seg_, ivory_);
+            }
+        } else {
+            // Active: double gold ring with inward ticks, distinct from the warning pattern.
+            renderer.DrawCircle(c_, radius, gold_, 48);
+            renderer.DrawCircle(c_, radius - 3.0f, ivory_, 48);
+            for (i32 i_ = 0; i_ < 12; ++i_) {
+                const f32 a_ = static_cast<f32>(i_) * kPi / 6.0f;
+                renderer.DrawLine(at_(a_, radius - 3.0f), at_(a_, radius - 8.0f), gold_);
+            }
+        }
+    }
+
+    // Decorative light at the staff ring on release, from the contract's effect anchors.
+    void DrawReleaseLight(Emerald::Renderer2D& renderer, const Rn::Unit& unit, f32 reduce)
+    {
+        const Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
+        Rn::Vec2 anchor_{16.0f, 21.0f};
+        if (pose_.m_Row == 1)
+            anchor_ = pose_.m_FlipX ? Rn::Vec2{63.0f - 53.0f, 20.0f} : Rn::Vec2{53.0f, 20.0f};
+        else if (pose_.m_Row == 2)
+            anchor_ = {48.0f, 20.0f};
+        const Emerald::Vec2 p_{unit.m_Position.x + anchor_.x - 32.0f,
+                               unit.m_Position.y + anchor_.y - 63.0f};
+        renderer.DrawCircle(p_, 4.0f, {0.98f, 0.90f, 0.55f, 0.9f * reduce}, 12);
+        renderer.DrawCircle(p_, 2.0f, {1.0f, 0.97f, 0.88f, 0.95f * reduce}, 10);
     }
 
     // Telegraph and arc for sweep attacks. Both use the sector the simulation hits with.
@@ -1759,6 +1910,9 @@ private:
         } else if (pose_.m_Sheet == Rn::SpriteSheet::Sweep) {
             const auto sweepIt_ = m_UnitSweepTex.find(spriteDef.m_Id);
             texture_ = sweepIt_ != m_UnitSweepTex.end() && sweepIt_->second ? &*sweepIt_->second : nullptr;
+        } else if (pose_.m_Sheet == Rn::SpriteSheet::GroundCast) {
+            const auto castIt_ = m_UnitGroundCastTex.find(spriteDef.m_Id);
+            texture_ = castIt_ != m_UnitGroundCastTex.end() && castIt_->second ? &*castIt_->second : nullptr;
         } else {
             const auto& texMap_ = pose_.m_Sheet == Rn::SpriteSheet::Attack
                                       ? m_UnitAttackTex
@@ -2086,6 +2240,7 @@ private:
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitWalkTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitAttackTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitSweepTex;
+    std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitGroundCastTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitDeathTex;
     std::unordered_map<std::string, Emerald::AssetHandle<Emerald::Texture>> m_UnitRaiseTex;
     Emerald::Camera2D m_Camera{{1280.0f, 720.0f}};
@@ -2109,6 +2264,8 @@ private:
     u32 m_StageSweepCommander = 0;
     u32 m_StageSweepTarget = 0;
     f32 m_StageSweepScore = -2.0f;
+    u32 m_StageGroundCaster = 0;
+    u32 m_StageGroundTarget = 0;
     f32 m_StagePreviewSpeed = 0.0f;
     i32 m_StageRiseAt = -1;
     bool m_StageReleased = false;
