@@ -90,6 +90,48 @@ enum class BattlePhase : u8 { Playing, Victory, Defeat };
 enum class UnitState : u8 { Idle, Seek, Attack, Windup, Reposition, Regroup, Hold, Rising, Dead };
 enum class ProjectileKind : u8 { SoulBolt, Arrow };
 
+enum class SweepPhase : u8 { None, Brace, Windup, Sweep, Recovery };
+
+// Frontal sweep attack. Timings are in simulation ticks.
+struct SweepDef {
+    f32 m_Radius = 54.0f;
+    f32 m_ArcDegrees = 180.0f;
+    i32 m_Damage = 18;
+    i32 m_BraceTicks = 11;
+    i32 m_WindupTicks = 28;
+    i32 m_SweepTicks = 7;
+    i32 m_RecoveryTicks = 42;
+    f32 m_Knockback = 7.0f;
+};
+
+struct AttackTypeDef {
+    std::string m_Id;
+    SweepDef m_Sweep;
+};
+
+// The hit area and the telegraph share this geometry.
+struct SweepSector {
+    Vec2 m_Origin;
+    Vec2 m_Direction{0.0f, 1.0f};
+    f32 m_Radius = 0.0f;
+    f32 m_ArcDegrees = 180.0f;
+};
+
+// The target's center is inside the radius, and within half the arc of the direction.
+// A target exactly on the side edge counts as hit.
+[[nodiscard]] inline bool InSweepSector(const SweepSector& sector, const Vec2& point)
+{
+    const Vec2 d_ = point - sector.m_Origin;
+    const f32 reach_ = sector.m_Radius;
+    if (LengthSquared(d_) > reach_ * reach_)
+        return false;
+    const f32 dist_ = Length(d_);
+    if (dist_ <= 0.0001f)
+        return true;
+    const f32 half_ = sector.m_ArcDegrees * 0.5f * 3.14159265358979f / 180.0f;
+    return Dot(d_ * (1.0f / dist_), sector.m_Direction) >= std::cos(half_) - 0.0001f;
+}
+
 struct PresenceDef {
     // Center-to-center distance in pixels; strength is a fraction of the yielding soldier's speed.
     f32 m_Radius = 0.0f;
@@ -117,6 +159,7 @@ struct UnitDef {
     f32 m_RepositionDistance = 0.0f;
     f32 m_Hysteresis = 0.0f;
     std::optional<PresenceDef> m_Presence;
+    std::optional<SweepDef> m_Sweep;
 };
 
 struct SoulBoltDef {
@@ -211,6 +254,8 @@ struct EncounterDef {
 
 struct Catalog {
     std::vector<UnitDef> m_Units;
+    // Named attack types from units.json. Units opt in with "attackType".
+    std::vector<AttackTypeDef> m_AttackTypes;
     CombatDef m_Combat;
     EncounterDef m_Encounter;
     std::vector<EncounterDef> m_Encounters;

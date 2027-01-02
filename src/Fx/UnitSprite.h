@@ -26,12 +26,14 @@ struct UnitSpriteDef {
     std::string m_Walk;
     std::string m_Death;
     std::string m_Raise;
+    std::string m_Sweep;
+    i32 m_SweepWindupFrameMs = 120;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
     // Per-unit override; empty uses the atlas default.
     std::optional<f32> m_WalkPixelsPerFrame;
     // Resolved presentation geometry, indexed by SpriteSheet. Empty means use the atlas defaults.
-    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Raise) + 1> m_SheetCells{};
+    std::array<std::optional<SpriteCell>, static_cast<usize>(SpriteSheet::Sweep) + 1> m_SheetCells{};
 };
 
 struct UnitRingDef {
@@ -87,12 +89,25 @@ struct UnitSpriteAtlasDef {
     [[nodiscard]] SpriteCell CellFor(const UnitSpriteDef& unit, SpriteSheet sheet) const;
 };
 
+// Sweep sheet columns: brace, wind-up A, wind-up B, sweep, recovery.
+// Wind-up alternation reads only the simulation's remaining wind-up ticks.
+[[nodiscard]] i32 SweepSpriteColumn(const Unit& unit, const SweepDef& sweep, i32 frameMs);
+
+struct SweepTelegraph {
+    SweepSector m_Sector;
+    f32 m_EdgeAlpha = 0.0f;
+    f32 m_FillAlpha = 0.0f;
+};
+
+// Only opacity changes during the wind-up; the sector stays the one the strike uses.
+[[nodiscard]] SweepTelegraph GetSweepTelegraph(const Unit& unit, const SweepDef& sweep, bool reduced);
+
 // Presentation-only infantry sprites. Reads sim snapshots and never writes sim state.
 class UnitSprites {
 public:
     void Start(const UnitSpriteAtlasDef& def);
     void Reset();
-    void Observe(const SimState& state);
+    void Observe(const SimState& state, const Catalog* catalog = nullptr);
 
     [[nodiscard]] const UnitSpriteAtlasDef& Def() const { return m_Def; }
     [[nodiscard]] bool HasSprite(const std::string& defId) const;
@@ -141,6 +156,7 @@ private:
         bool m_HasPose = false;
         i32 m_SeenHitTick = -1;
         i32 m_AttackColumn = -1;
+        i32 m_SweepColumn = -1;
         i32 m_AttackTicks = 0;
         bool m_CombatFacing = false;
         bool m_SwingLocked = false;

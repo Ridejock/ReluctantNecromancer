@@ -1,4 +1,17 @@
 {
+  "attackTypes": {
+    "royal_sweep": {
+      "kind": "sweep",
+      "radius": 54,
+      "arcDegrees": 180,
+      "damage": 18,
+      "braceMs": 180,
+      "windupMs": 470,
+      "sweepMs": 120,
+      "recoveryMs": 700,
+      "knockback": 7
+    }
+  },
   "units": [
     {
       "id": "necromancer",

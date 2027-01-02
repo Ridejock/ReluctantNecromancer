@@ -49,6 +49,8 @@
     "royal_commander": {
       "previewOnly": true,
       "idle": "assets/sprites/royal_commander_idle.png",
+      "sweep": "assets/sprites/royal_commander_sweep.png",
+      "sweepWindupFrameMs": 120,
       "walk": "assets/sprites/royal_commander_walk.png",
       "walkPixelsPerFrame": 12.6,
       "note": "Preview tuning only: 12.6 px/frame = 105 px/s stand-in (Crown infantry) x 120 ms. Retune to the real speed when this becomes a gameplay unit.",
