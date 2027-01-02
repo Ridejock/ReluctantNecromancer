@@ -312,10 +312,10 @@ protected:
             }
             if (g_LifeShot.rfind("boss-defeat", 0) == 0) {
                 // Capture-only stand-ins borrow Crown infantry stats; no boss HP is invented.
-                const Rn::UnitDef* base_ = m_Catalog.FindUnit("crown_infantry");
+                const Rn::UnitDef* standInBase_ = m_Catalog.FindUnit("crown_infantry");
                 for (const char* id_ : {"royal_commander", "royal_priestess", "first_paladin"}) {
-                    if (m_Catalog.FindUnit(id_) == nullptr && base_ != nullptr) {
-                        Rn::UnitDef preview_ = *base_;
+                    if (m_Catalog.FindUnit(id_) == nullptr && standInBase_ != nullptr) {
+                        Rn::UnitDef preview_ = *standInBase_;
                         preview_.m_Id = id_;
                         preview_.m_RaisesTo.clear();
                         m_Catalog.m_Units.push_back(preview_);
@@ -1272,7 +1272,7 @@ private:
             } else if (g_LifeShot.rfind("boss-defeat", 0) == 0) {
                 constexpr i32 kDefeatTick = 30;
                 constexpr i32 kTransitionTick = 150;
-                const Rn::Vec2 dir_ =
+                const Rn::Vec2 bossDir_ =
                     FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
                 for (const auto& [id_, position_] : m_StagePositions) {
                     sim_.DebugSetUnitPosition(id_, position_);
@@ -1285,7 +1285,7 @@ private:
                     if (!boss_)
                         continue;
                     if (unit_->m_Alive)
-                        m_UnitSprites.DebugAttack(id_, position_, position_ + dir_);
+                        m_UnitSprites.DebugAttack(id_, position_, position_ + bossDir_);
                     if (m_StageTick == kDefeatTick && unit_->m_Alive)
                         sim_.DebugDamage(id_, unit_->m_Health);
                     const Rn::Unit* after_ = sim_.FindUnit(id_);
