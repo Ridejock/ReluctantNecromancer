@@ -1436,14 +1436,11 @@ private:
     // Decorative light at the staff ring on release, from the contract's effect anchors.
     void DrawReleaseLight(Emerald::Renderer2D& renderer, const Rn::Unit& unit, f32 reduce)
     {
-        const Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
-        Rn::Vec2 anchor_{16.0f, 21.0f};
-        if (pose_.m_Row == 1)
-            anchor_ = pose_.m_FlipX ? Rn::Vec2{63.0f - 53.0f, 20.0f} : Rn::Vec2{53.0f, 20.0f};
-        else if (pose_.m_Row == 2)
-            anchor_ = {48.0f, 20.0f};
-        const Emerald::Vec2 p_{unit.m_Position.x + anchor_.x - 32.0f,
-                               unit.m_Position.y + anchor_.y - 63.0f};
+        Rn::SpritePose pose_ = m_UnitSprites.Pose(unit.m_Id);
+        pose_.m_Column = 3; // Release.
+        const Rn::SpritePoint anchor_ = Rn::GroundCastRingAnchor(pose_);
+        const Emerald::Vec2 p_{unit.m_Position.x + static_cast<float>(anchor_.m_X) - 32.0f,
+                               unit.m_Position.y + static_cast<float>(anchor_.m_Y) - 63.0f};
         renderer.DrawCircle(p_, 4.0f, {0.98f, 0.90f, 0.55f, 0.9f * reduce}, 12);
         renderer.DrawCircle(p_, 2.0f, {1.0f, 0.97f, 0.88f, 0.95f * reduce}, 10);
     }

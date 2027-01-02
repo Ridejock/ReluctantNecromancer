@@ -29,6 +29,7 @@ struct UnitSpriteDef {
     std::string m_Sweep;
     i32 m_SweepWindupFrameMs = 235;
     std::string m_GroundCast;
+    i32 m_CastInvocationFrameMs = 270;
     UnitAttackDef m_Attack;
     i32 m_CharacterHeight = 36;
     // Per-unit override; empty uses the atlas default.
@@ -93,6 +94,13 @@ struct UnitSpriteAtlasDef {
 // Sweep sheet columns: brace, wind-up A, wind-up B, sweep, recovery.
 // Wind-up switches once from A to B, based only on the simulation's remaining wind-up ticks.
 [[nodiscard]] i32 SweepSpriteColumn(const Unit& unit, const SweepDef& sweep, i32 frameMs);
+
+// Ground cast sheet columns: gather, invocation A, invocation B, release, recovery.
+// Invocation switches once from A to B, based only on the simulation's remaining invocation ticks.
+[[nodiscard]] i32 GroundCastSpriteColumn(const Unit& unit, const GroundDef& ground, i32 frameMs);
+
+// Staff ring center in the displayed cell; West is mirrored.
+[[nodiscard]] SpritePoint GroundCastRingAnchor(const SpritePose& pose);
 
 struct SweepTelegraph {
     SweepSector m_Sector;

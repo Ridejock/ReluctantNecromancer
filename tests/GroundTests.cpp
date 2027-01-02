@@ -1,4 +1,6 @@
 #include "Test.h"
+#include "Fx/UnitSpriteData.h"
+#include <array>
 
 #include "Sim/Data.h"
 #include "Sim/Sim.h"
@@ -381,4 +383,205 @@ TEST(GroundIsDeterministic)
     const auto reversed_ = run_(true);
     CHECK(a_.first == b_.first);
     CHECK(a_.second == reversed_.second);
+}
+
+TEST(GroundInvocationSwitchesOnceFromSimulationTicks)
+{
+    const Rn::Catalog catalog_ = Fixture();
+    const Rn::GroundDef& ground_ = *catalog_.FindUnit(kStandIn)->m_Ground;
+    Rn::Catalog shipping_;
+    Rn::UnitSpriteAtlasDef def_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, shipping_, error_));
+    const bool loaded_ = Rn::LoadUnitSprites(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json",
+                                             RN_ROOT_DIR, shipping_, def_, error_);
+    CHECK(loaded_);
+    const Rn::UnitSpriteDef* priestess_ = def_.Find("royal_priestess");
+    CHECK(priestess_ != nullptr);
+    if (!loaded_ || priestess_ == nullptr)
+        return;
+    CHECK_EQ(priestess_->m_CastInvocationFrameMs, 270);
+    Rn::UnitSpriteDef standIn_ = *priestess_;
+    standIn_.m_Id = kStandIn;
+    def_.m_Units.push_back(standIn_);
+
+    // At 60 Hz, 270 ms rounds to nearest tick 16: A for 0-15, B from 16 onward.
+    Rn::Unit sample_;
+    sample_.m_CastPhase = Rn::GroundPhase::Invocation;
+    for (int elapsed_ = 0; elapsed_ <= 40; ++elapsed_) {
+        sample_.m_CastTicks = ground_.m_InvocationTicks - elapsed_;
+        CHECK_EQ(Rn::GroundCastSpriteColumn(sample_, ground_, priestess_->m_CastInvocationFrameMs),
+                 elapsed_ < 16 ? 1 : 2);
+        CHECK_EQ(Rn::GroundCastSpriteColumn(sample_, ground_, 100), elapsed_ < 6 ? 1 : 2);
+    }
+
+    constexpr std::array<Rn::Vec2, 4> directions_{
+        {{0.0f, 40.0f}, {40.0f, 0.0f}, {0.0f, -40.0f}, {-40.0f, 0.0f}}};
+    for (usize d_ = 0; d_ < directions_.size(); ++d_) {
+        Scene scene_(catalog_);
+        const u32 target_ = scene_.Add("still_undead_shieldbearer", directions_[d_].x, directions_[d_].y);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Caster, target_);
+        Rn::UnitSprites sprites_;
+        sprites_.Start(def_);
+        std::array<int, 5> seen_{};
+        int invocation_ = 0;
+        int previous_ = 0;
+        int switches_ = 0;
+        std::vector<int> invocations_;
+        for (int t_ = 0; t_ < 120; ++t_) {
+            scene_.Step();
+            const u64 before_ = scene_.m_Sim.Hash();
+            sprites_.Observe(scene_.m_Sim.GetState(), &scene_.m_Sim.GetCatalog());
+            const Rn::SpritePose pose_ = sprites_.Pose(scene_.m_Caster);
+            // Observing the same state again must not advance the animation.
+            sprites_.Observe(scene_.m_Sim.GetState(), &scene_.m_Sim.GetCatalog());
+            CHECK_EQ(sprites_.Pose(scene_.m_Caster).m_Column, pose_.m_Column);
+            CHECK_EQ(scene_.m_Sim.Hash(), before_);
+            const Rn::Unit& caster_ = scene_.Caster();
+            if (caster_.m_CastPhase == Rn::GroundPhase::None)
+                break;
+            CHECK(pose_.m_Sheet == Rn::SpriteSheet::GroundCast);
+            CHECK_EQ(pose_.m_FlipX, d_ == 3);
+            CHECK_EQ(pose_.m_Row, d_ == 3 ? 1 : static_cast<int>(d_));
+            int expected_ = 0;
+            switch (caster_.m_CastPhase) {
+            case Rn::GroundPhase::Gather:
+                expected_ = 0;
+                break;
+            case Rn::GroundPhase::Invocation:
+                expected_ = invocation_ < 16 ? 1 : 2;
+                ++invocation_;
+                if (!invocations_.empty() && invocations_.back() != pose_.m_Column)
+                    ++switches_;
+                invocations_.push_back(pose_.m_Column);
+                break;
+            case Rn::GroundPhase::Release:
+                expected_ = 3;
+                break;
+            case Rn::GroundPhase::Recovery:
+                expected_ = 4;
+                break;
+            case Rn::GroundPhase::None:
+                break;
+            }
+            CHECK_EQ(pose_.m_Column, expected_);
+            CHECK(pose_.m_Column == previous_ || pose_.m_Column == previous_ + 1);
+            previous_ = pose_.m_Column;
+            if (pose_.m_Column >= 0 && pose_.m_Column < 5)
+                ++seen_[static_cast<usize>(pose_.m_Column)];
+        }
+        CHECK_EQ(invocation_, 32);
+        CHECK_EQ(switches_, 1);
+        CHECK((seen_ == std::array<int, 5>{10, 16, 16, 6, 18}));
+        CHECK(sprites_.Pose(scene_.m_Caster).m_Sheet != Rn::SpriteSheet::GroundCast);
+    }
+}
+
+TEST(GroundCastRingAnchorsFollowDisplayedFrame)
+{
+    constexpr std::array<Rn::SpriteFacing, 4> facings_{
+        {Rn::SpriteFacing::South, Rn::SpriteFacing::East, Rn::SpriteFacing::North, Rn::SpriteFacing::West}};
+    // S, E, N, W; each facing lists gather, invocation A, invocation B, release, recovery.
+    constexpr int expected_[4][5][2] = {
+        {{21, 18}, {17, 12}, {17, 11}, {16, 21}, {22, 19}},
+        {{48, 17}, {49, 12}, {49, 11}, {53, 20}, {47, 19}},
+        {{43, 18}, {47, 12}, {47, 11}, {48, 20}, {42, 19}},
+        {{15, 17}, {14, 12}, {14, 11}, {10, 20}, {16, 19}},
+    };
+
+    const Rn::Catalog catalog_ = Fixture();
+    Rn::Catalog shipping_;
+    Rn::UnitSpriteAtlasDef def_;
+    std::string error_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, shipping_, error_));
+    const bool loaded_ = Rn::LoadUnitSprites(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json",
+                                             RN_ROOT_DIR, shipping_, def_, error_);
+    CHECK(loaded_);
+    const Rn::UnitSpriteDef* priestess_ = def_.Find("royal_priestess");
+    CHECK(priestess_ != nullptr);
+    if (!loaded_ || priestess_ == nullptr)
+        return;
+    Rn::UnitSpriteDef standIn_ = *priestess_;
+    standIn_.m_Id = kStandIn;
+    def_.m_Units.push_back(standIn_);
+    constexpr std::array<Rn::Vec2, 4> directions_{
+        {{0.0f, 40.0f}, {40.0f, 0.0f}, {0.0f, -40.0f}, {-40.0f, 0.0f}}};
+
+    for (usize f_ = 0; f_ < facings_.size(); ++f_) {
+        for (usize c_ = 0; c_ < 5; ++c_) {
+            Rn::SpritePose pose_ = Rn::AttackSpritePose(facings_[f_], static_cast<Rn::i32>(c_));
+            pose_.m_Sheet = Rn::SpriteSheet::GroundCast;
+            const Rn::SpritePoint anchor_ = Rn::GroundCastRingAnchor(pose_);
+            CHECK_EQ(anchor_.m_X, expected_[f_][c_][0]);
+            CHECK_EQ(anchor_.m_Y, expected_[f_][c_][1]);
+        }
+
+        Scene scene_(catalog_);
+        const u32 target_ = scene_.Add("still_undead_shieldbearer", directions_[f_].x, directions_[f_].y);
+        scene_.m_Sim.DebugForceTarget(scene_.m_Caster, target_);
+        Rn::UnitSprites sprites_;
+        sprites_.Start(def_);
+        int invocation_ = 0;
+        for (int t_ = 0; t_ < 120; ++t_) {
+            scene_.Step();
+            if (scene_.Caster().m_CastPhase == Rn::GroundPhase::Release)
+                break;
+            if (scene_.Caster().m_CastPhase != Rn::GroundPhase::Invocation)
+                continue;
+            sprites_.Observe(scene_.m_Sim.GetState(), &scene_.m_Sim.GetCatalog());
+            const Rn::SpritePoint anchor_ = Rn::GroundCastRingAnchor(sprites_.Pose(scene_.m_Caster));
+            const usize column_ = invocation_ < 16 ? 1 : 2;
+            CHECK_EQ(anchor_.m_X, expected_[f_][column_][0]);
+            CHECK_EQ(anchor_.m_Y, expected_[f_][column_][1]);
+            ++invocation_;
+        }
+        CHECK_EQ(invocation_, 32);
+    }
+}
+
+TEST(GroundCastInvocationFrameDataValidates)
+{
+    Rn::Catalog catalog_;
+    std::string loadError_;
+    CHECK(Rn::LoadCatalog(RN_DATA_DIR, catalog_, loadError_));
+    const std::string text_ = ReadText(std::filesystem::path(RN_DATA_DIR) / "unit_sprites.json");
+    const std::string field_ = "\"castInvocationFrameMs\": 270";
+    const usize at_ = text_.find(field_);
+    CHECK(at_ != std::string::npos);
+    if (at_ == std::string::npos)
+        return;
+    const auto dir_ = std::filesystem::temp_directory_path() / "rn-ground-invocation-frame";
+    std::filesystem::create_directories(dir_);
+    struct Case {
+        std::string m_Replacement;
+        bool m_Valid;
+        const char* m_Error;
+    };
+    const std::vector<Case> cases_{{
+        {"\"castInvocationFrameMs\": 0", false, "castInvocationFrameMs"},
+        {"\"castInvocationFrameMs\": -1", false, "castInvocationFrameMs"},
+        {"\"castInvocationFrameMs\": 1.5", false, "castInvocationFrameMs"},
+        {"\"castInvocationFrameMs\": \"fast\"", false, "castInvocationFrameMs"},
+        {"\"castInvocationFrameMs\": null", false, "castInvocationFrameMs"},
+        {"\"castInvocationFrameMs\": 100", true, ""},
+        {"\"castInvocationFrameMs\": 270, \"castInvocationFrameM\": 270", false, "castInvocationFrameM"},
+        {"\"castInvocationFramesMs\": 270", false, "castInvocationFramesMs"},
+    }};
+    for (const Case& case_ : cases_) {
+        std::string changed_ = text_;
+        changed_.replace(at_, field_.size(), case_.m_Replacement);
+        {
+            std::ofstream out_(dir_ / "unit_sprites.json");
+            out_ << changed_;
+        }
+        Rn::UnitSpriteAtlasDef def_;
+        std::string error_;
+        const bool ok_ = Rn::LoadUnitSprites(dir_ / "unit_sprites.json", RN_ROOT_DIR, catalog_, def_, error_);
+        CHECK_EQ(ok_, case_.m_Valid);
+        if (ok_ && def_.Find("royal_priestess") != nullptr)
+            CHECK_EQ(def_.Find("royal_priestess")->m_CastInvocationFrameMs, 100);
+        else
+            CHECK(error_.find(case_.m_Error) != std::string::npos);
+    }
+    std::filesystem::remove_all(dir_);
 }
