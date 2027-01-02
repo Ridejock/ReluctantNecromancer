@@ -171,7 +171,8 @@ void UnitSprites::ApplyFacing(PoseState& pose, const Vec2& delta, bool overrideH
 void UnitSprites::ApplyWalk(PoseState& pose, f32 dist)
 {
     AdvanceWalk(pose.m_WalkDistance, pose.m_WalkFrame, pose.m_Walking, dist,
-                m_Def.m_WalkPixelsPerFrame, m_Def.m_WalkFrames, m_Def.m_WalkMinDistance);
+                pose.m_WalkPixelsPerFrame.value_or(m_Def.m_WalkPixelsPerFrame),
+                m_Def.m_WalkFrames, m_Def.m_WalkMinDistance);
 }
 
 void UnitSprites::ApplyAttack(PoseState& pose, const Unit& unit, const SimState& state,
@@ -255,6 +256,8 @@ void UnitSprites::Observe(const SimState& state)
 
         const bool hadPose_ = pose_.m_HasPose;
         const Vec2 moved_ = hadPose_ ? unit_.m_Position - pose_.m_Prev : Vec2{};
+        const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
+        pose_.m_WalkPixelsPerFrame = sprite_ != nullptr ? sprite_->m_WalkPixelsPerFrame : std::nullopt;
         if (!hadPose_) {
             pose_.m_Prev = unit_.m_Position;
             pose_.m_HasPose = true;
@@ -262,7 +265,6 @@ void UnitSprites::Observe(const SimState& state)
             ApplyWalk(pose_, Length(moved_));
         }
         pose_.m_SweepColumn = -1;
-        const UnitSpriteDef* sprite_ = m_Def.Find(unit_.m_DefId);
         if (sprite_ != nullptr && !sprite_->m_Sweep.empty() && unit_.m_SweepPhase != SweepPhase::None) {
             pose_.m_SweepColumn = static_cast<i32>(unit_.m_SweepPhase) - 1;
             // Face the locked sector, so the pose and the hit area always agree.

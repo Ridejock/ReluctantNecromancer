@@ -2,7 +2,7 @@
 
 This pass replaces the Crown and Undead infantry placeholders with the locked idle, walk, and melee sheets, the archer placeholders with the locked idle and walk sheets, and the shieldbearer placeholders with the locked idle, walk, and melee sheets. The simulation stays untouched: facing, rise presentation and draw order read snapshots and never write unit, hash or campaign state.
 
-Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md`, `docs/contracts/shieldbearer-sprite.md`, `docs/contracts/shieldbearer-walk.md`, `docs/contracts/shieldbearer-attack.md`, `docs/contracts/shieldbearer-lifecycle.md` and `docs/contracts/archer-lifecycle.md` and `docs/contracts/royal-commander-sprite.md` and `docs/contracts/royal-priestess-sprite.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
+Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-sprite-contract.md`, `docs/contracts/shieldbearer-sprite.md`, `docs/contracts/shieldbearer-walk.md`, `docs/contracts/shieldbearer-attack.md`, `docs/contracts/shieldbearer-lifecycle.md` and `docs/contracts/archer-lifecycle.md` and `docs/contracts/royal-commander-sprite.md` and `docs/contracts/royal-priestess-sprite.md` and `docs/contracts/boss-walk.md`. Tuning lives in `data/unit_sprites.json`. Unknown fields, missing fields, bad values, unresolved unit ids and missing sprite files fail at load with a path. Sprite paths must be relative and stay inside the asset root.
 
 ## Assets
 
@@ -30,10 +30,10 @@ Authoritative art rules are in `docs/infantry-sprite-contract.md`, `docs/archer-
 | `assets/sprites/crown_archer_death.png` | 96×48, fall then eligible corpse | 38×18 footprint |
 | `assets/sprites/undead_archer_death.png` | 48×48, transient defeat | 38×18 footprint |
 | `assets/sprites/undead_archer_raise.png` | 96×48, low then kneel | lifecycle anchor `(24, 39)` |
-
 | `assets/sprites/royal_commander_idle.png` | 192×64, three 64×64 cells: South / East / North | 58 px |
-
 | `assets/sprites/royal_priestess_idle.png` | 192×64, three 64×64 cells: South / East / North | 48 px |
+| `assets/sprites/royal_commander_walk.png` | 256×192, four 64×64 cells × South / East / North | 58 px contact, 59 px passing |
+| `assets/sprites/royal_priestess_walk.png` | 256×192, four 64×64 cells × South / East / North | 48 px contact, 49 px passing |
 
 West is the East cell drawn with Emerald `FlipX`, which mirrors the whole cell (`x = cellWidth - 1 - x`). Textures load with nearest-neighbor filtering and no mipmaps. `scale` is **1**.
 
@@ -47,9 +47,9 @@ Top-level `cellWidth`, `cellHeight`, `anchorX` and `anchorY` are the defaults. D
 
 The Royal Commander idle art is approved by Ervin. No Royal Commander gameplay unit exists yet, so its sprite entry is marked `previewOnly: true`. This allows that sprite to load before a matching unit exists in `data/units.json`; other unresolved unit references still fail. Once `royal_commander` is added to the catalog, the same sprite entry is used, provided the unit has one of the supported sprite roles. The normal game does not spawn a Commander.
 
-Walking and attacking use the existing fallback for missing animations: the Idle sprite for the current facing. He cannot be raised, and there is no Undead variant or raise art. Death art has not been supplied.
+He uses the approved walk sheet described below. Attacking uses the existing fallback for missing animations: the Idle sprite for the current facing. He cannot be raised, and there is no Undead variant or raise art. Death art has not been supplied.
 
-`--stage commander` is a stationary capture preview. Its in-memory Commander borrows Crown infantry stats but cannot be raised. Add `--life lineup`, `--life behind`, `--life front` or `--life dense` to change the default mixed-army crowd, and `--facing s|e|n|w` for direction (South by default).
+`--stage commander` is a capture preview, stationary unless a walk scene is selected. Its in-memory Commander borrows Crown infantry stats but cannot be raised. Add `--life lineup`, `--life behind`, `--life front` or `--life dense` to change the default mixed-army crowd, and `--facing s|e|n|w` for direction (South by default).
 
 ```
 ReluctantNecromancer --stage commander --shot commander-crowd.png
@@ -76,6 +76,30 @@ Capture preview: `--stage commander --life commander-sweep --facing s|e|n|w` pla
 The revised Royal Priestess idle art is approved by Ervin. Like the Commander, she is `previewOnly: true`: there is no Priestess gameplay unit, Undead variant or raise art. Her 64×64 cells and anchor `(32, 63)` use the same per-unit geometry. Her body is 42 px tall, and her raised staff makes the full artwork 48 px tall.
 
 Use the same capture stage with `--life priestess-crowd`, `priestess-dense`, `priestess-lineup`, `priestess-behind` or `priestess-front`, and `--facing s|e|n|w`. The in-memory preview borrows Crown infantry stats and cannot be raised.
+
+## Royal Commander and Royal Priestess walks
+
+Ervin approved both boss walk sheets on 2027-01-01. Each is 256×192: four frames (contact, passing, contact, passing) × South / East / North, with 64×64 cells and anchor (32, 63). West mirrors the whole East cell. Both entries remain `previewOnly: true`; the normal game spawns neither boss. See `docs/contracts/boss-walk.md`.
+
+An optional positive per-unit `walkPixelsPerFrame` overrides the atlas default in the same distance-driven animation used by troops. Troops keep the global 7.5 px per frame. An optional per-unit `note` is documentation text and does not affect rendering.
+
+No boss movement speeds are specified yet. The preview uses a documented stand-in speed of 105 px/s, taken from Crown infantry:
+
+| Boss | Proposed preview time per frame | `walkPixelsPerFrame` |
+|---|---|---|
+| Royal Commander | 120 ms | 105 × 0.120 = 12.6 |
+| Royal Priestess | 80 ms | 105 × 0.080 = 8.4 |
+
+These distances are preview tuning only. Retune them to the real boss speeds once the bosses become gameplay units. At 60 Hz, frame changes occur on the nearest following simulation tick.
+
+```
+ReluctantNecromancer --stage commander --life commander-walk --facing s --hide-hud --hold --capture commander-walk --capture-fps 60 --frames 64
+ReluctantNecromancer --stage commander --life priestess-walk --facing e --hide-hud --hold --capture priestess-walk --capture-fps 60 --frames 64
+ReluctantNecromancer --stage commander --life commander-stop-turn --facing s --hide-hud --hold --capture commander-stop-turn --capture-fps 60 --frames 98
+ReluctantNecromancer --stage commander --life priestess-stop-turn --facing s --hide-hud --hold --capture priestess-stop-turn --capture-fps 60 --frames 98
+```
+
+The walk previews move one preview character in a straight line at the stand-in speed. The stop-turn previews repeat a 24-tick cycle for each direction: 8 ticks walking, then stop, and turn in place while idle before walking in the next direction. Stopping shows the exact idle for the current facing; the drawn anchor stays fixed. The passing frames contain the one-pixel upward bob.
 
 ## Facing and animation
 

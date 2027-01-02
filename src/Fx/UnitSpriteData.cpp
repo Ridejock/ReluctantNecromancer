@@ -474,7 +474,7 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RejectUnknown(it_.value(),
                            {"idle", "walk", "death", "raise", "characterHeight", "attack",
                             "cellWidth", "cellHeight", "anchorX", "anchorY", "sheetGeometry",
-                            "previewOnly", "sweep"},
+                            "previewOnly", "sweep", "walkPixelsPerFrame", "note"},
                            unitPath_, error))
             return false;
         bool previewOnly_ = false;
@@ -583,6 +583,19 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
             return static_cast<i64>(cellFor_(sheet).m_Width) * columns;
         };
 
+        if (it_.value().contains("walkPixelsPerFrame")) {
+            f32 pixels_ = 0.0f;
+            if (!ReadNumber(it_.value(), "walkPixelsPerFrame", unitPath_, pixels_, error))
+                return false;
+            if (!(pixels_ > 0.0f))
+                return Fail(error, unitPath_ + ".walkPixelsPerFrame", "must be positive");
+            unit_.m_WalkPixelsPerFrame = pixels_;
+        }
+        if (it_.value().contains("note")) {
+            std::string note_;
+            if (!ReadString(it_.value(), "note", unitPath_, note_, error))
+                return false;
+        }
         if (!ReadInt(it_.value(), "characterHeight", unitPath_, unit_.m_CharacterHeight, error))
             return false;
         if (unit_.m_CharacterHeight <= 0 || unit_.m_CharacterHeight > cellFor_(SpriteSheet::Idle).m_Height)

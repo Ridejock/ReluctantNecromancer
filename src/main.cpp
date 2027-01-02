@@ -73,6 +73,12 @@ Rn::Vec2 FacingDelta(CaptureFacing facing)
     return {0.0f, 1.0f};
 }
 
+bool IsBossWalkPreview(const std::string& life)
+{
+    return life == "commander-walk" || life == "priestess-walk" ||
+           life == "commander-stop-turn" || life == "priestess-stop-turn";
+}
+
 Emerald::Vec2 ToEmerald(const Rn::Vec2& v)
 {
     return {v.x, v.y};
@@ -244,6 +250,8 @@ protected:
                     }
                 }
             }
+            if (const Rn::UnitDef* standIn_ = m_Catalog.FindUnit("crown_infantry"))
+                m_StagePreviewSpeed = standIn_->m_Speed;
             for (Rn::UnitDef& unit_ : m_Catalog.m_Units) {
                 if (unit_.m_Role == Rn::UnitRole::Player)
                     continue;
@@ -357,8 +365,11 @@ protected:
         m_Sprite.Tick();
         if (m_Stage == CaptureStage::Commander && g_LifeShot.rfind("commander-sweep", 0) != 0) {
             // Keep the capture preview at its authored positions despite crowd separation.
-            for (const auto& [id_, position_] : m_StagePositions)
+            for (const auto& [id_, position_] : m_StagePositions) {
                 m_Campaign.GetSim().DebugSetUnitPosition(id_, position_);
+                if (IsBossWalkPreview(g_LifeShot))
+                    m_Campaign.GetSim().DebugForceTarget(id_, 0);
+            }
         }
         m_UnitSprites.Observe(m_Campaign.GetSim().GetState());
         m_Effects.SetCasterPalm(m_Sprite.Palm());
@@ -1004,6 +1015,15 @@ private:
                         placements_.push_back({"undead_infantry", center_.x + dir_.x * 40.0f,
                                                center_.y + dir_.y * 40.0f});
                     }
+                } else if (IsBossWalkPreview(g_LifeShot)) {
+                    const Rn::Vec2 initial_ =
+                        FacingDelta(g_FacingSpecified ? g_Facing : CaptureFacing::South);
+                    const bool stopTurn_ = g_LifeShot.find("-stop-turn") != std::string::npos;
+                    const Rn::Vec2 start_ = Rn::Vec2{620.0f, 380.0f} -
+                                            (stopTurn_ ? Rn::Vec2{} : initial_ * 56.0f);
+                    placements_ = {{g_LifeShot.rfind("priestess-", 0) == 0
+                                        ? "royal_priestess" : "royal_commander",
+                                    start_.x, start_.y}};
                 }
                 for (const Placement& placement_ : placements_) {
                     const Rn::Vec2 position_{std::round(placement_.m_X), std::round(placement_.m_Y)};
@@ -1040,10 +1060,41 @@ private:
                                      unit_->m_SweepTicks, unit_->m_SweepDirection.x,
                                      unit_->m_SweepDirection.y);
                 }
-            } else
-            for (const auto& [id_, position_] : m_StagePositions) {
-                sim_.DebugSetUnitPosition(id_, position_);
-                m_UnitSprites.DebugAttack(id_, position_, position_ + dir_);
+            } else if (IsBossWalkPreview(g_LifeShot)) {
+                // Only this capture stage moves the preview; Observe derives the animation.
+                constexpr i32 kWalkTicks = 8;
+                constexpr i32 kTurnTick = 16;
+                constexpr i32 kSegmentTicks = 24;
+                const bool stopTurn_ = g_LifeShot.find("-stop-turn") != std::string::npos;
+                const i32 facing_ = static_cast<i32>(g_FacingSpecified ? g_Facing : CaptureFacing::South);
+                for (auto& [id_, position_] : m_StagePositions) {
+                    sim_.DebugForceTarget(id_, 0);
+                    if (m_StageTick == 0) {
+                        m_UnitSprites.DebugAttack(id_, position_, position_ + dir_);
+                    } else {
+                        bool moving_ = true;
+                        Rn::Vec2 move_ = dir_;
+                        if (stopTurn_) {
+                            const i32 segment_ = (m_StageTick - 1) / kSegmentTicks;
+                            const i32 phase_ = (m_StageTick - 1) % kSegmentTicks;
+                            move_ = FacingDelta(static_cast<CaptureFacing>((facing_ + segment_) % 4));
+                            moving_ = phase_ < kWalkTicks;
+                            if (phase_ == kTurnTick) {
+                                const Rn::Vec2 next_ = FacingDelta(
+                                    static_cast<CaptureFacing>((facing_ + segment_ + 1) % 4));
+                                m_UnitSprites.DebugAttack(id_, position_, position_ + next_);
+                            }
+                        }
+                        if (moving_)
+                            position_ += move_ * (m_StagePreviewSpeed / static_cast<f32>(Rn::kSimHz));
+                    }
+                    sim_.DebugSetUnitPosition(id_, position_);
+                }
+            } else {
+                for (const auto& [id_, position_] : m_StagePositions) {
+                    sim_.DebugSetUnitPosition(id_, position_);
+                    m_UnitSprites.DebugAttack(id_, position_, position_ + dir_);
+                }
             }
         } else if (m_Stage == CaptureStage::InfantryMelee) {
             if (m_StageTick == 0) {
@@ -2059,6 +2110,7 @@ private:
     u32 m_StageSweepCommander = 0;
     u32 m_StageSweepTarget = 0;
     f32 m_StageSweepScore = -2.0f;
+    f32 m_StagePreviewSpeed = 0.0f;
     i32 m_StageRiseAt = -1;
     bool m_StageReleased = false;
     bool m_StageShotDone = false;
