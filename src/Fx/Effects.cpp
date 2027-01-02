@@ -390,7 +390,7 @@ void Effects::Snapshot(const SimState& state)
     for (const Unit& unit_ : state.m_Units) {
         m_PrevUnits.push_back({unit_.m_Id, unit_.m_Health, unit_.m_Alive, unit_.m_State,
                                unit_.m_Faction, unit_.m_Position, unit_.m_Radius,
-                               unit_.m_WindupTicks});
+                               unit_.m_WindupTicks, unit_.m_DefId});
     }
     m_PrevProjectiles.clear();
     m_PrevProjectiles.reserve(state.m_Projectiles.size());
@@ -597,7 +597,9 @@ void Effects::DetectDeaths(const SimState& state)
         const Unit* now_ = FindUnit(state, prev_.m_Id);
         if (now_ != nullptr && now_->m_Alive)
             continue;
-        if (prev_.m_Faction == Faction::Enemy) {
+        const bool bossDefeat_ = std::find(m_BossDefeatIds.begin(), m_BossDefeatIds.end(), prev_.m_DefId) !=
+                                 m_BossDefeatIds.end();
+        if (prev_.m_Faction == Faction::Enemy && !bossDefeat_) {
             SpawnBurst(prev_.m_Position, {}, ScaledCount(m_Def.m_Death.m_EnemyBurst),
                        m_Def.m_Death.m_EnemyLife, m_Def.m_Death.m_EnemySpeed,
                        m_Def.m_Death.m_ParticleSize, m_Def.m_Death.m_EnemyColor, ParticleKind::Spark,
@@ -893,6 +895,11 @@ bool Effects::HasLiveGlint(u32 unitId) const
             return true;
     }
     return false;
+}
+
+void Effects::SetBossDefeatIds(std::vector<std::string> ids)
+{
+    m_BossDefeatIds = std::move(ids);
 }
 
 } // namespace Rn

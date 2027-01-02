@@ -732,8 +732,8 @@ bool LoadUnitSprites(const std::filesystem::path& path, const std::filesystem::p
         if (!RequireField(defeats_, "units", path_, error) ||
             !RequireObject(defeats_.at("units"), path_ + ".units", error))
             return false;
-        const Json& units_ = defeats_.at("units");
-        for (auto it_ = units_.begin(); it_ != units_.end(); ++it_) {
+        const Json& defeatUnits_ = defeats_.at("units");
+        for (auto it_ = defeatUnits_.begin(); it_ != defeatUnits_.end(); ++it_) {
             const std::string unitPath_ = path_ + ".units." + it_.key();
             if (!RequireObject(it_.value(), unitPath_, error) ||
                 !RejectUnknown(it_.value(),
